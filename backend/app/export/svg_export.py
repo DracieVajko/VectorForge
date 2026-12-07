@@ -1,0 +1,177 @@
+"""Export a VFD document to SVG.
+
+Builds a proper SVG document from the object tree: groups become `<g>`
+elements, children are ordered by `z_index`, primitives keep their native
+geometry (real circles, not path approximations), and styles pass through an
+allowlist so no script or event attribute can leak into the export.
+"""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping
+from typing import Any
+
+from app.formats.document import ProjectDocument, VectorObject
+
+SVG_NS = "http://www.w3.org/2000/svg"
+
+STYLE_ATTRIBUTES = frozenset(
+    {
+        "fill",
+        "fill-rule",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-dasharray",
+        "opacity",
+        "fill-opacity",
+        "stroke-opacity",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "text-anchor",
+    }
+)
+
+
+class ExportError(Exception):
+    """The document cannot be exported."""
+
+
+def path_data(commands: list[Mapping[str, Any]]) -> str:
+    """Convert structured path commands to an SVG `d` attribute."""
+    parts: list[str] = []
+    for command in commands:
+        cmd = str(command.get("cmd", "")).upper()
+        if cmd in ("M", "L"):
+            parts.append(f"{cmd} {command['x']} {command['y']}")
+        elif cmd == "C":
+            parts.append(
+                f"C {command['x1']} {command['y1']} {command['x2']} {command['y2']} "
+                f"{command['x']} {command['y']}"
+            )
+        elif cmd == "Q":
+            parts.append(f"Q {command['x1']} {command['y1']} {command['x']} {command['y']}")
+        elif cmd == "Z":
+            parts.append("Z")
+        else:
+            raise ExportError(f"unsupported path command: {cmd!r}")
+    return " ".join(parts)
+
+
+def _apply_style(element: ET.Element, style: Mapping[str, Any]) -> None:
+    for key, value in style.items():
+        if key in STYLE_ATTRIBUTES:
+            element.set(key, str(value))
+
+
+def _geometry_element(obj: VectorObject) -> ET.Element | None:
+    geometry = obj.geometry
+    kind = str(geometry.get("type", ""))
+
+    if obj.type == "group":
+        return ET.Element("g")
+    if obj.type == "text":
+        element = ET.Element("text")
+        element.set("x", str(geometry.get("x", 0)))
+        element.set("y", str(geometry.get("y", 0)))
+        element.text = str(geometry.get("content", ""))
+        return element
+    if obj.type == "image-reference":
+        # Raster assets are embedded by a later export stage.
+        return None
+
+    if kind == "circle":
+        element = ET.Element("circle")
+        element.set("cx", str(geometry.get("cx", 0)))
+        element.set("cy", str(geometry.get("cy", 0)))
+        element.set("r", str(geometry.get("r", 0)))
+        return element
+    if kind == "ellipse":
+        element = ET.Element("ellipse")
+        element.set("cx", str(geometry.get("cx", 0)))
+        element.set("cy", str(geometry.get("cy", 0)))
+        element.set("rx", str(geometry.get("rx", 0)))
+        element.set("ry", str(geometry.get("ry", 0)))
+        rotation = float(geometry.get("rotation", 0))
+        if rotation:
+            element.set(
+                "transform",
+                f"rotate({rotation} {geometry.get('cx', 0)} {geometry.get('cy', 0)})",
+            )
+        return element
+    if kind == "rect":
+        element = ET.Element("rect")
+        for attr in ("x", "y", "width", "height", "rx", "ry"):
+            if attr in geometry:
+                element.set(attr, str(geometry[attr]))
+        return element
+    if kind == "line":
+        element = ET.Element("line")
+        for attr in ("x1", "y1", "x2", "y2"):
+            element.set(attr, str(geometry.get(attr, 0)))
+        return element
+    if kind == "polygon":
+        element = ET.Element("polygon")
+        points = geometry.get("points", [])
+        element.set(
+            "points",
+            " ".join(
+                f"{p[0]},{p[1]}" if isinstance(p, (list, tuple)) else str(p) for p in points
+            ),
+        )
+        return element
+    if kind == "path":
+        element = ET.Element("path")
+        if "commands" in geometry:
+            element.set("d", path_data(list(geometry.get("commands", []))))
+        elif "d" in geometry:
+            element.set("d", str(geometry["d"]))  # preserved verbatim from import
+        else:
+            return None
+        return element
+    return None
+
+
+def export_svg(
+    document: ProjectDocument,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    view_box: str | None = None,
+) -> str:
+    """Serialize a ProjectDocument as standalone SVG markup."""
+    root = ET.Element("svg", {"xmlns": SVG_NS})
+    if width is not None:
+        root.set("width", str(width))
+    if height is not None:
+        root.set("height", str(height))
+    if view_box is not None:
+        root.set("viewBox", view_box)
+
+    children: dict[str | None, list[VectorObject]] = {}
+    for obj in document.objects.values():
+        children.setdefault(obj.parent_id, []).append(obj)
+    for group in children.values():
+        group.sort(key=lambda o: (o.z_index, o.object_id))
+
+    def append_object(parent: ET.Element, obj: VectorObject) -> None:
+        if not obj.visible:
+            return  # invisible objects hide their whole subtree
+        element = _geometry_element(obj)
+        if element is None:
+            return
+        _apply_style(element, obj.style)
+        if "transform" in obj.extra:
+            element.set("transform", str(obj.extra["transform"]))
+        for child in children.get(obj.object_id, []):
+            append_object(element, child)
+        parent.append(element)
+
+    for obj in children.get(None, []):
+        append_object(root, obj)
+
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="unicode")

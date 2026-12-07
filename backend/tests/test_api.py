@@ -1,0 +1,186 @@
+"""Sidecar API tests: health, auth, CORS contract, hardware, models, workflows."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import SidecarConfig
+from app.main import create_app
+
+TOKEN = "test-session-token-0123456789"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def make_client(**config_overrides) -> TestClient:
+    return TestClient(create_app(SidecarConfig(session_token=TOKEN, **config_overrides)))
+
+
+class TestAuth:
+    def test_health_is_public(self) -> None:
+        response = make_client().get("/health")
+        assert response.status_code == 200
+        assert response.json()["status"] == "ok"
+
+    def test_api_requires_token(self) -> None:
+        response = make_client().get("/api/v1/engines")
+        assert response.status_code == 401
+
+    def test_api_rejects_wrong_token(self) -> None:
+        response = make_client().get(
+            "/api/v1/engines", headers={"Authorization": "Bearer wrong-token-wrong-token"}
+        )
+        assert response.status_code == 401
+
+    def test_api_accepts_valid_token(self) -> None:
+        response = make_client().get("/api/v1/engines", headers=AUTH)
+        assert response.status_code == 200
+        assert response.json() == {"engines": []}
+
+    def test_non_loopback_host_requires_lan_mode(self) -> None:
+        with pytest.raises(ValueError):
+            SidecarConfig(host="0.0.0.0", session_token=TOKEN)
+        config = SidecarConfig(host="0.0.0.0", lan_mode=True, session_token=TOKEN)
+        assert config.lan_mode is True
+
+
+class TestEndpoints:
+    def test_hardware_endpoint(self) -> None:
+        response = make_client().get("/api/v1/hardware", headers=AUTH)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["cores"] >= 1
+        assert "ram_gb" in data
+        assert "max_vram_gb" in data
+
+    def test_models_endpoint_without_catalog(self) -> None:
+        response = make_client().get("/api/v1/models", headers=AUTH)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["available"] == []
+        assert data["installed"] == []
+
+    def test_models_endpoint_with_catalog(self, tmp_path: Path) -> None:
+        payload = b"weights"
+        catalog = tmp_path / "catalog.json"
+        catalog.write_text(
+            '{"models": [{"id": "llm.demo", "name": "Demo", "category": "llm",'
+            ' "license": "MIT", "source_url": "https://example/demo.bin",'
+            f' "sha256": "{hashlib.sha256(payload).hexdigest()}", "size_bytes": {len(payload)},'
+            ' "capabilities": ["llm.chat"], "min_ram_gb": 0.0, "min_vram_gb": 0.0}]}',
+            encoding="utf-8",
+        )
+        client = make_client(catalog_path=str(catalog), models_dir=str(tmp_path / "models"))
+        response = client.get("/api/v1/models", headers=AUTH)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert [m["id"] for m in data["available"]] == ["llm.demo"]
+        assert data["compatible"] == ["llm.demo"]
+
+    def test_providers_endpoint_without_config(self) -> None:
+        response = make_client().get("/api/v1/providers", headers=AUTH)
+        assert response.status_code == 200
+        assert response.json() == {"routes": [], "disabled": []}
+
+    def test_providers_endpoint_with_routing_config(self, tmp_path: Path) -> None:
+        routing = tmp_path / "routing.json"
+        routing.write_text(
+            '{"routing": {"vision_analysis": {"primary": "local_qwen_vl",'
+            ' "fallback": "cloud_gemini", "require_user_approval": true}}}',
+            encoding="utf-8",
+        )
+        response = make_client(routing_path=str(routing)).get("/api/v1/providers", headers=AUTH)
+
+        routes = response.json()["routes"]
+        assert routes == [
+            {
+                "capability": "vision_analysis",
+                "primary": "local_qwen_vl",
+                "fallback": "cloud_gemini",
+                "require_user_approval": True,
+            }
+        ]
+
+    def test_workflow_validation_accepts_dag(self) -> None:
+        definition = {
+            "id": "logo",
+            "nodes": [
+                {"id": "a", "engine": "vision.analysis"},
+                {"id": "b", "engine": "geometry.reconstruct", "inputs": ["a"]},
+            ],
+        }
+        response = make_client().post("/api/v1/workflows/validate", headers=AUTH, json=definition)
+        assert response.status_code == 200
+        assert response.json()["order"] == ["a", "b"]
+
+    def test_workflow_validation_rejects_cycle(self) -> None:
+        definition = {
+            "id": "cyclic",
+            "nodes": [
+                {"id": "a", "engine": "e", "inputs": ["b"]},
+                {"id": "b", "engine": "e", "inputs": ["a"]},
+            ],
+        }
+        response = make_client().post("/api/v1/workflows/validate", headers=AUTH, json=definition)
+        assert response.status_code == 422
+
+
+class TestProjectsApi:
+    def make_project_client(self, tmp_path: Path) -> TestClient:
+        return make_client(projects_dir=str(tmp_path / "projects"))
+
+    def test_project_crud_lifecycle(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+
+        created = client.post("/api/v1/projects", headers=AUTH, json={"name": "Demo"})
+        assert created.status_code == 201
+        project_id = created.json()["project_id"]
+
+        listed = client.get("/api/v1/projects", headers=AUTH)
+        assert [p["project_id"] for p in listed.json()["projects"]] == [project_id]
+
+        detail = client.get(f"/api/v1/projects/{project_id}", headers=AUTH)
+        assert detail.status_code == 200
+        document = detail.json()
+        assert document["name"] == "Demo"
+
+        document["name"] = "Renamed"
+        saved = client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document)
+        assert saved.status_code == 200
+        assert client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()["name"] == "Renamed"
+
+        deleted = client.delete(f"/api/v1/projects/{project_id}", headers=AUTH)
+        assert deleted.status_code == 204
+        assert client.get(f"/api/v1/projects/{project_id}", headers=AUTH).status_code == 404
+
+    def test_missing_project_returns_404(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        assert client.get("/api/v1/projects/prj-missing", headers=AUTH).status_code == 404
+
+    def test_unsafe_project_id_returns_422(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        assert client.get("/api/v1/projects/a..b", headers=AUTH).status_code == 422
+
+    def test_save_rejects_mismatched_id(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post("/api/v1/projects", headers=AUTH, json={}).json()["project_id"]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["project_id"] = "prj-other"
+
+        response = client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document)
+        assert response.status_code == 422
+
+    def test_save_rejects_invalid_document(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post("/api/v1/projects", headers=AUTH, json={}).json()["project_id"]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["objects"] = [
+            {"object_id": "x", "type": "primitive", "parent_id": "ghost"}
+        ]
+
+        response = client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document)
+        assert response.status_code == 422

@@ -1,0 +1,29 @@
+{
+  "project": "VectorForge",
+  "documentation_version": "0.1.0",
+  "status": "specification",
+  "platforms": [
+    "Windows x86_64",
+    "Linux x86_64",
+    "macOS Apple Silicon"
+  ],
+  "desktop_shell": "Tauri 2",
+  "frontend": "React + TypeScript",
+  "worker": "Python sidecar",
+  "models_bundled_in_installer": false,
+  "model_download_policy": "After installation, explicit user selection in Model Center",
+  "native_installers": {
+    "windows": [
+      "NSIS .exe",
+      "MSI"
+    ],
+    "linux": [
+      "AppImage",
+      "DEB",
+      "RPM/Flatpak later"
+    ],
+    "macos": [
+      "Signed and notarized DMG"
+    ]
+  }
+}

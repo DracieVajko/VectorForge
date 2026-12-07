@@ -1,0 +1,27 @@
+{
+  "id": "logo-reconstruction-v1",
+  "mode": "assisted",
+  "nodes": [
+    {
+      "id": "analysis",
+      "engine": "vision.image_analysis",
+      "inputs": ["source_image"]
+    },
+    {
+      "id": "segmentation",
+      "engine": "vision.segmentation",
+      "inputs": ["analysis"]
+    },
+    {
+      "id": "geometry",
+      "engine": "geometry.reconstruction",
+      "inputs": ["segmentation"],
+      "approval_required": true
+    },
+    {
+      "id": "export",
+      "engine": "export.svg",
+      "inputs": ["geometry"]
+    }
+  ]
+}

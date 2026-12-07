@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vectorforge.dev/schemas/vfd-manifest.schema.json",
+  "title": "VFD Manifest",
+  "description": "Manifest stored as manifest.json inside a .vfd project archive (docs/08).",
+  "type": "object",
+  "required": [
+    "format",
+    "format_version",
+    "application_version",
+    "project_id",
+    "created_at",
+    "updated_at",
+    "default_revision"
+  ],
+  "properties": {
+    "format": { "const": "vectorforge" },
+    "format_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "application_version": { "type": "string" },
+    "project_id": { "type": "string" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "default_revision": { "type": "string" },
+    "entries": {
+      "type": "object",
+      "description": "Relative archive path to SHA-256 hex digest.",
+      "additionalProperties": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+    }
+  },
+  "additionalProperties": true
+}

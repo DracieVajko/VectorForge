@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --vf-bg: #0e1116;
+  --vf-panel: #151a21;
+  --vf-border: #232a35;
+  --vf-text: #e6e9ef;
+  --vf-muted: #8b93a1;
+  --vf-accent: #5b8cff;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--vf-bg);
+  color: var(--vf-text);
+  font-family: "Inter", system-ui, sans-serif;
+  overflow: hidden;
+}

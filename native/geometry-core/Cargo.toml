@@ -1,0 +1,8 @@
+[package]
+name = "vectorforge-geometry-core"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic geometry primitives and constraint types for VectorForge"
+
+[lib]
+name = "vectorforge_geometry_core"

@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to this project are documented here. Format based on Keep a Changelog; versioning follows SemVer once releases exist.
+
+## [Unreleased]
+
+### Added
+
+- Initial project scaffold (Phase 0): monorepo layout, documentation pack v0.1.0, Python sidecar skeleton, Rust geometry core skeleton, React desktop UI skeleton, VFD format module and tests.
+- Sidecar security baseline: loopback-only binding config, per-session bearer-token middleware for `/api/*`, restricted CORS origins.
+- API tests for health, authentication and loopback enforcement (10 backend tests total).
+- Safe SVG import/sanitize/export module (`backend/app/formats/svg.py`): allowlisted elements, script and event-handler removal, external-reference blocking, DOCTYPE rejection, size and element limits, with 9 tests.
+- SVG render spike in the desktop UI: file import, client-side sanitization, preview on the canvas and clear action.
+- Native primitive detection (`native/geometry-core/src/primitives.rs`): least-squares circle fit, PCA line fit and tolerance-based `detect_primitive`, with 6 tests.
+- Native contour tooling: Douglas-Peucker simplification and polygon detection (`simplify.rs`), mirror-symmetry detection with ordered-contour correspondence (`symmetry.rs`), 12 tests. Rust suite now 20 tests.
+- Ellipse reconstruction (`ellipse.rs`): Halir-Flusser direct least-squares fit, ellipse distance metric, and ellipse support in `detect_primitive` (6 more tests, 26 Rust tests total).
+- Bézier reconstruction (`bezier.rs`): Schneider's cubic fitting with least-squares control points, de Casteljau split, SVG path commands (7 tests).
+- Constraint solver (`constraints.rs`): iterative projection for equal radius, center alignment, mirror pairs and equal spacing, with a residual report (6 tests; 39 Rust tests total).
+- Workflow engine (`backend/app/core/workflow.py`): validated DAG definitions, deterministic topological order, skip cascade, retry, approval gates, cancellation and source inputs (15 tests; 34 backend tests total).
+- Reconstruction pipeline (`native/svg-core/src/reconstruct.rs`): contour -> simplify -> exact primitive -> polygon -> Bézier -> polyline fallback, emitting native SVG markup with a method report (9 tests; 46 Rust tests total).
+- Model Center (`backend/app/models/`): validated model manifests and catalog, hardware profile detection, RAM/VRAM compatibility filtering, and resumable download with SHA-256 verification, install/remove index (15 tests).
+- Provider system (`backend/app/providers/`): capability routing with fallback and disabled providers, OpenAI-compatible adapter with injectable transport for LM Studio / Ollama / llama.cpp / cloud APIs (14 tests).
+- VFD document model (`backend/app/formats/document.py`): vector objects, typed relationships, constraints, annotation JSONL log, validation, and unknown-field preservation for forward compatibility (11 tests).
+- Sidecar API (`backend/app/main.py`): authenticated endpoints for engines, hardware, models, providers and workflow validation, with per-user data directory configuration (12 API tests).
+- Brand manual generator (`backend/app/documentation/manual.py`): SVG bounding box, geometry-derived construction grid, honest "not provided" gaps, escaped HTML output (11 tests).
+- SVG export from the document model (`backend/app/export/svg_export.py`): grouped object tree, z-order, native primitives, style allowlist, path data (12 tests).
+- Project store and CRUD API (`backend/app/core/projects.py`, `/api/v1/projects`): VFD on disk, id validation against path traversal, list/get/save/delete (13 project tests + 6 API tests).
+- SVG import into the document model (`backend/app/formats/svg_import.py`): path parser normalizing to absolute M/L/C/Q/Z, groups, primitives, text, raw-`d` fallback for arcs (14 tests; 136 backend tests total).
+- Desktop UI: Settings system with Basic/Advanced/Expert levels and 13 sections, Model Center dialog (hardware + catalog + installed models from the sidecar), typed sidecar API client, and the annotation editor recording AI-suggestion vs. user-correction records (build verified).
+- GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
+- Full product brief and instructions in `app.txt`.
+- Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

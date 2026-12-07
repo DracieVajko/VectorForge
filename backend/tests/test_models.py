@@ -1,0 +1,206 @@
+"""Model Center tests: catalog validation, hardware compatibility, install lifecycle."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from app.models.catalog import (
+    CatalogError,
+    ModelCatalog,
+    ModelManifest,
+    load_catalog,
+    manifest_from_dict,
+)
+from app.models.hardware import GpuInfo, HardwareProfile, compatible_models, detect_hardware
+from app.models.manager import (
+    ChecksumError,
+    ModelError,
+    ModelManager,
+    ModelNotFoundError,
+)
+
+PAYLOAD = b"MODEL-WEIGHTS-" * 64
+
+
+def manifest(model_id: str = "vision.qwen3-vl-8b", **overrides) -> ModelManifest:
+    data = {
+        "id": model_id,
+        "name": "Qwen3-VL 8B",
+        "category": "vision",
+        "capabilities": ["vision.understanding", "vision.relationships"],
+        "license": "Apache-2.0",
+        "source_url": "https://models.example/qwen3-vl-8b.bin",
+        "sha256": hashlib.sha256(PAYLOAD).hexdigest(),
+        "size_bytes": len(PAYLOAD),
+        "runtimes": ["ollama", "llama.cpp"],
+        "min_ram_gb": 16.0,
+        "min_vram_gb": 8.0,
+    }
+    data.update(overrides)
+    return manifest_from_dict(data)
+
+
+class FakeFetcher:
+    """Deterministic fetcher: appends PAYLOAD[offset:] and reports chunks."""
+
+    def __init__(self, payload: bytes = PAYLOAD, truncate: bool = False) -> None:
+        self.payload = payload
+        self.truncate = truncate
+        self.offsets: list[int] = []
+
+    def fetch(self, url, destination: Path, offset: int = 0, on_chunk=None) -> int:
+        self.offsets.append(offset)
+        data = self.payload[offset:]
+        if self.truncate:
+            data = data[: max(0, len(data) - 1)]
+        written = 0
+        for start in range(0, len(data), 32):
+            chunk = data[start : start + 32]
+            with open(destination, "ab") as handle:
+                handle.write(chunk)
+            written += len(chunk)
+            if on_chunk:
+                on_chunk(written)
+        return written
+
+
+def make_manager(tmp_path: Path, fetcher=None, catalog: ModelCatalog | None = None) -> ModelManager:
+    return ModelManager(
+        models_dir=tmp_path / "models",
+        catalog=catalog or ModelCatalog((manifest(),)),
+        fetcher=fetcher or FakeFetcher(),
+    )
+
+
+class TestCatalog:
+    def test_manifest_rejects_bad_hash(self) -> None:
+        with pytest.raises(CatalogError):
+            manifest(sha256="abc")
+
+    def test_manifest_rejects_unknown_category(self) -> None:
+        with pytest.raises(CatalogError):
+            manifest(category="magic")
+
+    def test_catalog_queries(self) -> None:
+        catalog = ModelCatalog(
+            (
+                manifest(),
+                manifest("ocr.paddle", category="ocr", capabilities=["ocr.text"]),
+            )
+        )
+        assert catalog.by_id("ocr.paddle").category == "ocr"
+        assert [m.id for m in catalog.by_capability("vision.understanding")] == [
+            "vision.qwen3-vl-8b"
+        ]
+
+    def test_load_catalog_from_json(self, tmp_path: Path) -> None:
+        path = tmp_path / "catalog.json"
+        path.write_text(
+            '{"models": [{"id": "a", "name": "A", "category": "llm", "license": "MIT",'
+            ' "source_url": "https://example/a.bin", "sha256": "' + "0" * 64 + '", "size_bytes": 10}]}',
+            encoding="utf-8",
+        )
+        catalog = load_catalog(path)
+        assert catalog.by_id("a").name == "A"
+
+    def test_load_catalog_rejects_duplicates(self, tmp_path: Path) -> None:
+        entry = (
+            '{"id": "a", "name": "A", "category": "llm", "license": "MIT",'
+            ' "source_url": "https://example/a.bin", "sha256": "' + "0" * 64 + '", "size_bytes": 10}'
+        )
+        path = tmp_path / "catalog.json"
+        path.write_text('{"models": [' + entry + "," + entry + "]}", encoding="utf-8")
+        with pytest.raises(CatalogError):
+            load_catalog(path)
+
+
+class TestHardware:
+    def test_detect_hardware_smoke(self) -> None:
+        profile = detect_hardware()
+        assert profile.cores >= 1
+        assert profile.ram_gb >= 0.0
+
+    def test_compatible_models_filters_by_ram_and_vram(self) -> None:
+        hardware = HardwareProfile(
+            cpu="test",
+            cores=8,
+            ram_gb=16.0,
+            gpus=(GpuInfo(name="GPU", vram_gb=8.0, backend="cuda"),),
+        )
+        small = manifest("small", min_ram_gb=8.0, min_vram_gb=4.0)
+        too_big = manifest("big", min_ram_gb=32.0, min_vram_gb=4.0)
+        needs_gpu = manifest("gpu", min_ram_gb=8.0, min_vram_gb=16.0)
+
+        ids = [m.id for m in compatible_models([small, too_big, needs_gpu], hardware)]
+        assert ids == ["small"]
+
+
+class TestModelManager:
+    def test_install_downloads_verifies_and_indexes(self, tmp_path: Path) -> None:
+        manager = make_manager(tmp_path)
+        progress: list[tuple[int, int]] = []
+
+        installed = manager.install("vision.qwen3-vl-8b", on_progress=lambda d, t: progress.append((d, t)))
+
+        assert installed.path.exists()
+        assert installed.path.read_bytes() == PAYLOAD
+        assert manager.is_installed("vision.qwen3-vl-8b")
+        assert manager.verify("vision.qwen3-vl-8b")
+        assert progress[-1] == (len(PAYLOAD), len(PAYLOAD))
+
+    def test_second_install_is_a_no_op(self, tmp_path: Path) -> None:
+        fetcher = FakeFetcher()
+        manager = make_manager(tmp_path, fetcher=fetcher)
+        manager.install("vision.qwen3-vl-8b")
+        manager.install("vision.qwen3-vl-8b")
+        assert fetcher.offsets == [0]
+
+    def test_resume_uses_existing_partial_file(self, tmp_path: Path) -> None:
+        fetcher = FakeFetcher()
+        manager = make_manager(tmp_path, fetcher=fetcher)
+        partial_dir = tmp_path / "models" / "vision.qwen3-vl-8b"
+        partial_dir.mkdir(parents=True)
+        (partial_dir / "model.bin.part").write_bytes(PAYLOAD[:100])
+
+        manager.install("vision.qwen3-vl-8b")
+
+        assert fetcher.offsets == [100]
+        assert manager.verify("vision.qwen3-vl-8b")
+
+    def test_checksum_mismatch_fails_and_cleans_partial(self, tmp_path: Path) -> None:
+        # Same length, wrong content: must fail on the hash, not the size.
+        corrupted = b"\x00" * len(PAYLOAD)
+        manager = make_manager(tmp_path, fetcher=FakeFetcher(payload=corrupted))
+
+        with pytest.raises(ChecksumError):
+            manager.install("vision.qwen3-vl-8b")
+
+        assert not manager.is_installed("vision.qwen3-vl-8b")
+        assert not (tmp_path / "models" / "vision.qwen3-vl-8b" / "model.bin.part").exists()
+
+    def test_incomplete_download_fails(self, tmp_path: Path) -> None:
+        manager = make_manager(tmp_path, fetcher=FakeFetcher(truncate=True))
+        with pytest.raises(ModelError):
+            manager.install("vision.qwen3-vl-8b")
+
+    def test_unknown_model_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(ModelNotFoundError):
+            make_manager(tmp_path).install("does.not.exist")
+
+    def test_remove_deletes_file_and_index_entry(self, tmp_path: Path) -> None:
+        manager = make_manager(tmp_path)
+        installed = manager.install("vision.qwen3-vl-8b")
+        manager.remove("vision.qwen3-vl-8b")
+
+        assert not installed.path.exists()
+        assert not manager.is_installed("vision.qwen3-vl-8b")
+        assert manager.list_installed() == []
+
+    def test_verify_detects_tampering(self, tmp_path: Path) -> None:
+        manager = make_manager(tmp_path)
+        installed = manager.install("vision.qwen3-vl-8b")
+        installed.path.write_bytes(b"tampered")
+        assert not manager.verify("vision.qwen3-vl-8b")

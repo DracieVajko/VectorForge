@@ -1,0 +1,34 @@
+# VectorForge Architecture
+
+This file summarizes module boundaries. The authoritative specification is in [`docs/04_SYSTEM_ARCHITECTURE.md`](docs/04_SYSTEM_ARCHITECTURE.md).
+
+## Layers
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Desktop shell | Tauri 2 (Rust) | Window, IPC, installers, OS integration |
+| UI | React + TypeScript + Vite | Workspace, canvas, inspector, annotation studio, settings, Model Center |
+| Application API | Python FastAPI (sidecar) | Orchestration, projects, jobs, WebSocket/SSE |
+| Vision layer | OpenCV, SAM-family segmentation, OCR, vision LLM adapters | Object proposals, masks, text, classification |
+| Geometry layer | Rust native core + Python (Shapely/SciPy) | Primitives, Bézier fitting, constraints, symmetry, topology |
+| AI providers | LM Studio, Ollama, llama.cpp, cloud APIs | Capability-routed model access |
+| Learning | Local datasets, preference profiles, LoRA experiments | Feedback collection and evaluation |
+| Storage | SQLite + project files | Projects (`.vfd`), assets, personal datasets |
+
+## Boundaries
+
+- The UI never talks to a model directly. `UI → Orchestrator → Provider Manager → Provider`.
+- AI output is structured JSON, schema-validated, and never passed unvalidated to geometry code.
+- The geometry engine is deterministic and testable without any model.
+- The Python sidecar binds to loopback only, with a per-session auth token.
+- Model weights live outside the installation directory, managed by the Model Center.
+
+## Data flow
+
+```
+Import → Preprocess → Vision analysis → Annotation → Design reasoning
+      → Geometry reconstruction → Refinement → Validation
+      → Human approval → Documentation → Export (+ optional learning record)
+```
+
+Each stage is independently repeatable: changing one annotation recomputes only its dependents.

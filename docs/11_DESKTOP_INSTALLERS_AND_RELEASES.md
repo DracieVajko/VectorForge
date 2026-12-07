@@ -1,0 +1,89 @@
+# 11 — Desktop Installers and Release Engineering
+
+## 1. Deliverable
+
+VectorForge must ship as a real installed desktop application for:
+- Windows x86_64 (Windows 10/11; confirm minimum version during implementation).
+- Linux x86_64 (initially AppImage and `.deb`; evaluate `.rpm`/Flatpak).
+- macOS Apple Silicon; Intel macOS only if all dependencies and support policy permit.
+
+The app is not distributed as a website or a browser-only UI.
+
+## 2. Tauri packaging strategy
+
+Use Tauri 2 as the desktop shell. Bundle the frontend and platform-specific Python worker sidecar. Tauri supports external sidecar binaries; a separate binary is required for each target triple. The worker must be built and tested separately for each platform/architecture.
+
+Do not bundle large AI model weights. Do bundle essential runtime dependencies needed for basic functionality.
+
+## 3. Installer formats
+
+| Platform | Initial artifact | Additional artifact |
+|---|---|---|
+| Windows | NSIS setup `.exe` | MSI |
+| macOS | Signed and notarized `.dmg` | `.app` bundle |
+| Linux | AppImage | `.deb`; later `.rpm`/Flatpak |
+
+Windows signing is strongly recommended to reduce SmartScreen warnings and establish publisher identity. macOS distribution outside the App Store requires code signing and notarization. Linux packages should be signed where the repository/distribution mechanism supports it.
+
+## 4. Installation behaviour
+
+- Install application binaries and runtime only.
+- Do not download models during installation.
+- First launch opens setup wizard.
+- User selects model directory and optional providers.
+- Model downloads occur in Model Center after explicit selection.
+- Project and model directories survive app updates/uninstall by default.
+- Uninstaller clearly offers (but does not silently perform) optional removal of user data and model weights.
+
+## 5. Model storage
+
+Use OS-specific user data/cache locations by default, but allow a custom directory or external drive. Show disk requirements before download. Never place model weights inside the app installation directory.
+
+## 6. Update channels
+
+- Stable.
+- Beta/Preview.
+- Development/nightly (opt-in).
+
+Update manifest must be signed. Verify update artifacts before applying. Support rollback or recovery if update fails.
+
+## 7. CI build matrix
+
+Use GitHub Actions or equivalent with native runners:
+- Windows runner: build NSIS and MSI.
+- macOS runner: build Apple Silicon and Intel targets as supported; sign/notarize release.
+- Linux runner: build AppImage and package targets.
+
+Build reproducibly where practical. Pin dependencies and record build metadata.
+
+## 8. Release pipeline
+
+1. Run unit and integration tests.
+2. Build Python sidecar per target.
+3. Build Tauri application.
+4. Generate installers.
+5. Run artifact integrity checks.
+6. Sign Windows/macOS artifacts.
+7. Notarize macOS distribution.
+8. Install and launch smoke tests on clean VMs/devices.
+9. Test first-run flow without network.
+10. Test model download after install.
+11. Publish checksums, release notes, SBOM and licenses.
+12. Publish stable channel metadata.
+
+## 9. Installation acceptance tests
+
+- Install on clean OS.
+- Launch without Python/Node installed.
+- Import image and run non-AI vector operations offline.
+- Model Center displays available models.
+- Download model after installation and verify it.
+- Cancel/resume download.
+- Change model directory.
+- Upgrade app without deleting models/projects.
+- Uninstall while preserving user data by default.
+- Confirm app does not open an external browser as its main UI.
+
+## 10. Current limitation
+
+This documentation pack cannot itself produce functional installers. Installers require implemented source code, platform-specific builds, signing credentials and tests. The release pipeline above defines the required deliverables and process.

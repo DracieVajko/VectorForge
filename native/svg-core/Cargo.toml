@@ -1,0 +1,8 @@
+[package]
+name = "vectorforge-svg-core"
+version = "0.1.0"
+edition = "2021"
+description = "SVG document building and validation for VectorForge"
+
+[dependencies]
+vectorforge-geometry-core = { path = "../geometry-core" }

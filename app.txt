@@ -1,0 +1,2389 @@
+App idea. Viem že sú modely čo vedia generovať obrázky, aj také čo vedia generovať loga, no všetko je to aj tak len png jpg atď. Mám app idea žeby sa tie generované obrázky vkladali, prípadne aj priamo tam generovali, a to png jpg atď sa potom prejde cez tool, neviem či treba ďalšiu ai na to alebo stačí python atď, a spravilo by z toho svg prípadne illustrator alebo affinity subor vektorovy, peknenkrivky žiadne pixely, ale nie obyčajne kde len pre kopíruje dizajn, ono ho prerobí tak aby zachoval to čo je na obrázku, ale úpravy tak aby sedela geometria, kruhy, kruznice, kocky, trojuholníky, aby sedela symetria prípadne ak je to naschvál tak asymetria, tak aby z toho bolo naozaj profesionálne logo alebo iná infografika... Existuje už také niečo niekde online alebo ešte nie ?
+Toto je podľa mňa veľmi dobrý nápad na aplikáciu. A hlavne je tu zaujímavý rozdiel oproti existujúcim riešeniam: nechceš iba konvertovať raster na vektor. Chceš z nekvalitného alebo nedokonalého návrhu vytvoriť profesionálne spracovaný vektorový dizajn.
+
+To sú totiž dve dosť odlišné úlohy.
+
+Napríklad používateľ vygeneruje logo cez FLUX, GPT Image, Ideogram alebo iný model. Dostane PNG s pekným vizuálom, ale:
+- kruh nie je úplne kruh,
+- symetrické časti sú mierne posunuté,
+- hrúbky čiar sa líšia,
+- krivky majú drobné nepravidelnosti,
+- geometrické objekty nie sú matematicky presné,
+- niektoré prvky sú síce vizuálne pekné, ale zbytočne komplikované.
+Tvoja aplikácia by mala pochopiť, čo autor chcel vytvoriť, a následne návrh rekonštruovať ako skutočný grafický vektorový dokument, nie iba obkresliť pixely.
+1. Čo už dnes existuje?
+Našiel som niekoľko relevantných produktov. Niektoré sa tvojej predstave približujú viac, než by sa na prvý pohľad zdalo.
+1. Recraft
+Najbližší konkurent
+- Generuje priamo SVG vektorové obrázky.
+- Má vlastný editor jednotlivých tvarov, bodov a kriviek.
+- Vie generovať aj raster a následne ho vektorizovať.
+- Má integráciu do Figmy.
+Recraft Vector Editor · AI Vector Generator
+
+Dôležitý rozdiel: generovanie vektora ešte neznamená inteligentnú geometrickú rekonštrukciu ľubovoľného dodaného loga.
+2. Vectorizer.AI
+Veľmi relevantný konkurent
+- PNG/JPG na SVG, EPS, PDF a DXF.
+- Rozpoznáva kruhy, elipsy, oblúky a Bézierove krivky.
+- Znižuje počet uzlov.
+- Dokáže zabezpečiť spoločné hranice susediacich farebných plôch.
+Vectorizer.AIUž teda robí viac než obyčajné obkresľovanie pixelov.
+3. Adobe Illustrator
+- Image Trace na konverziu obrázkov.
+- Profesionálna práca s krivkami, tvarmi a typografiou.
+- Následné ručné dolaďovanie geometrie.
+Adobe Illustrator
+4. Inkscape
+- Bezplatný open-source editor.
+- Trace Bitmap.
+- SVG, Bézierove krivky, geometrické objekty a ďalšie nástroje.
+Inkscape
+5. Vectenza
+- Analýza farebných oblastí.
+- Spoločná geometria susediacich tvarov.
+- Analytické oblúky a Bézierove krivky.
+- Zameranie na presnosť výsledného SVG.
+Vectenza
+Zaujímavé sú aj GetVect a open-source VectorFree. Oba ukazujú, že kvalitnú vektorizáciu možno postaviť aj bez drahej AI infraštruktúry. getvect.midwinter.io+1
+
+2. Kde vidím priestor pre tvoju aplikáciu?
+Rozdelil by som to na tri úrovne:
+Funkcia	Existujúce riešenia	Tvoja vízia
+Pixel → SVG	Áno	Áno
+Čisté krivky a menej uzlov	Áno	Áno
+Rozpoznanie geometrických tvarov	Čiastočne	Áno
+Inteligentná rekonštrukcia symetrie	Nie je bežným štandardom	Áno
+Zachovanie zámeru dizajnéra	Obmedzene	Kľúčová funkcia
+Profesionálny redizajn	Väčšinou manuálne alebo generatívne	Kľúčová funkcia
+Kontrola geometrických pravidiel	Čiastočne	Kľúčová funkcia
+Viacero exportných formátov	Áno	Áno
+Nechcem tvrdiť, že neexistuje žiadny produkt, ktorý robí podobnú inteligentnú rekonštrukciu. Z dostupných riešení som však nenašiel presvedčivý dôkaz, že by niektoré pokrývalo celý tento workflow ako jeden ucelený nástroj.
+3. Ako by som to technicky postavil
+Tu by som určite nepoužil iba jeden AI model. Najlepšie riešenie je hybrid: počítačové videnie + geometrický engine + AI + validačný systém.
+Navrhovaná architektúra
+INPUT
+
+PNG · JPG · WEBP · existujúce SVG · AI generovaný obrázok
+1. Image Analysis Engine
+
+OpenCV · segmentation · OCR · contour detection
+- Rozdelenie na jednotlivé objekty.
+- Rozpoznanie farieb, hrán a vrstiev.
+- Detekcia textu a geometrických prvkov.
+2. AI Design Understanding
+Kľúčová inteligencia
+Vision LLM / multimodálny model
+- Čo jednotlivé objekty predstavujú?
+- Ktoré prvky sú zámerne asymetrické?
+- Ktoré tvary majú byť identické?
+- Aká je vizuálna hierarchia a dizajnový zámer?
+- Ktoré časti treba zachovať a ktoré upraviť?
+3. Geometric Reconstruction Engine
+Hlavná konkurenčná výhoda
+Python · Shapely · SciPy · Bézier · SVG
+- Presné kružnice, elipsy a oblúky.
+- Symetria a geometrické obmedzenia.
+- Vyhladenie a optimalizácia kriviek.
+- Zjednotenie spoločných hraníc.
+- Odstránenie nepotrebných uzlov.
+4. Design Validation
+- Kontrola symetrie.
+- Kontrola zarovnania.
+- Kontrola proporcií.
+- Kontrola prekrývania a medzier.
+- Porovnanie s pôvodným návrhom.
+FINAL VECTOR DOCUMENT
+SVG
+
+Native vector
+PDF
+
+Print-ready
+EPS
+
+Vector exchange
+Ďalšie možnosti: DXF, Illustrator workflow, Affinity Designer workflow.
+Aké technológie by som použil?
+Technológia	Úloha	Potreba AI
+OpenCV	Detekcia hrán, segmentácia	Nie
+Potrace / vtracer	Raster → krivky	Nie
+Shapely	Geometrické operácie	Nie
+SciPy	Optimalizácia geometrie	Nie
+SVG / svgpathtools	Tvorba a manipulácia s vektormi	Nie
+OCR	Rozpoznanie textu	Podľa riešenia
+Vision LLM	Pochopenie dizajnu	Áno
+SAM 2	Segmentácia objektov	AI model
+Bézier fitting	Rekonštrukcia hladkých kriviek	Nie
+Najdôležitejšie je, že AI nemusí kresliť výsledný SVG súbor. Môže iba analyzovať obrázok a vytvoriť štruktúrovaný opis geometrie, napríklad:
+{
+  "design_type": "logo",
+  "elements": [
+    {
+      "type": "circle",
+      "center": [250, 250],
+      "radius": 120,
+      "symmetry": "radial",
+      "preserve": true
+    },
+    {
+      "type": "triangle",
+      "symmetry": "vertical",
+      "alignment": "center"
+    }
+  ],
+  "constraints": {
+    "equal_stroke_width": true,
+    "preserve_color_palette": true,
+    "preserve_visual_identity": true
+  }
+}
+Toto je iba ilustrácia dátovej štruktúry, nie výstup konkrétneho modelu.
+
+Následne Python vytvorí presnú geometriu. AI môže výsledok opakovane kontrolovať a navrhovať opravy.
+Dôležitý detail: symetria nesmie byť automatická
+Predstav si logo, ktoré má dve strany. Jedna je zámerne väčšia, aby logo pôsobilo dynamicky.
+
+Aplikácia nesmie automaticky všetko zrkadliť.
+
+Preto by som zaviedol tri režimy:
+- Preserve: zachovať pôvodný tvar čo najvernejšie.
+- Refine: upraviť krivky, proporcie a drobné nedokonalosti.
+- Redesign: zachovať identitu, ale profesionálne prepracovať geometriu.
+A používateľ by mal možnosť vybrať, ako agresívne môže systém zasahovať do pôvodného návrhu.
+4. Čo by aplikácia mala vedieť vytvárať?
+Neobmedzoval by som ju iba na logá.
+Logá a branding
+
+Symetria, typografia, geometria, ochranné zóny, varianty loga.
+Infografiky
+
+Diagramy, schémy, šípky, popisy, ikony a konzistentné línie.
+Ikony a UI prvky
+
+Konzistentná hrúbka čiar, proporcie a dizajnový systém.
+Technické ilustrácie
+
+Elektrické schémy, energetické diagramy, produktové ilustrácie.
+Postery a grafika
+
+Kompozícia, zarovnanie, typografia a geometrické objekty.
+Brand identity
+
+Farebné palety, varianty loga, vizitky a kompletné dizajnové súpravy.
+Osobitne by som pridal aj režim pre technické výkresy, ale tam treba oveľa prísnejšie pravidlá: vizuálna podobnosť nie je náhrada rozmerovej presnosti.
+5. Illustrator a Affinity – ako riešiť export?
+Tu by som bol opatrný s prísľubom natívnych formátov.
+Formát	Odporúčanie
+SVG	Primárny výstup, plne editovateľný
+PDF	Profesionálny tlačový export
+EPS	Kompatibilita so staršími grafickými workflow
+DXF	Technické a výrobné použitie
+AI	Exportný workflow cez Illustrator
+AFDESIGN	Export SVG/PDF a následné otvorenie v Affinity
+SVG môže obsahovať skupiny, vrstvy, pomenované objekty, text, presné kružnice a Bézierove krivky.
+
+Pri Illustrator .ai a Affinity .afdesign by som nesľuboval natívnu plnohodnotnú editovateľnosť bez integrácie s ich aplikáciami. Najspoľahlivejšie je najskôr vytvoriť kvalitný SVG dokument a následne ho otvoriť a uložiť v cieľovom programe.
+6. Ako by som definoval prvú verziu aplikácie
+Nesnažil by som sa hneď vytvoriť ďalší Recraft. Tvoja aplikácia by mala mať jednu výbornú funkciu: Image-to-Professional-Vector Reconstruction.
+VectorForge
+Pracovný názov projektu
+AI-assisted vector reconstruction and design refinement
+mobilissimo.ro
+Navrhovaný používateľský workflow
+1. Import alebo generovanie
+   
+   Nahrať obrázok, vložiť zo schránky alebo generovať cez externý AI model.
+2. Výber typu grafiky
+   
+   Logo, ikona, infografika, ilustrácia alebo technický diagram.
+3. Analýza
+   
+   Aplikácia zobrazí rozpoznané objekty, farby, symetriu a potenciálne problémy.
+4. Výber úrovne úpravy
+   
+   Preserve, Refine alebo Redesign.
+5. Rekonštrukcia
+   
+   Vytvorenie čistého SVG s geometrickými objektmi a editovateľnými krivkami.
+6. Interactive Editor
+   
+   Možnosť upraviť jednotlivé objekty, uzly, krivky, farby a proporcie.
+7. Export
+   
+   SVG, PDF, EPS a ďalšie formáty.
+Čo by som dal do MVP
+1. PNG/JPG import.
+2. Automatická analýza obrázka pomocou vision modelu.
+3. Segmentácia objektov a farieb.
+4. Detekcia kruhov, elíps, obdĺžnikov, trojuholníkov a čiar.
+5. Inteligentná optimalizácia kriviek.
+6. Detekcia a voliteľná oprava symetrie.
+7. Preserve / Refine / Redesign.
+8. SVG export.
+9. Porovnanie originálu a výsledku.
+10. Jednoduchý editor s možnosťou manuálnych opráv.
+Až následne by som pridával generovanie obrázkov, pokročilú typografiu, batch processing a ďalšie formáty.
+7. Čo by bolo najťažšie?
+Nie samotná vektorizácia. Tá je už pomerne dobre vyriešená.
+
+Najťažšie budú tieto tri veci:
+- Pochopenie zámeru: Rozlíšiť chybnú geometriu od zámerného dizajnového rozhodnutia.
+- Zachovanie identity: Výsledok musí vyzerať ako pôvodné logo, nie ako úplne iné logo vytvorené AI.
+- Objektová rekonštrukcia: Správne rozdeliť obrázok na samostatné objekty, vrstvy, výplne, výrezy a krivky.
+Práve tu by som investoval najviac vývojového úsilia.
+8. Môj záver
+Odporúčam preskúmať a prototypovať
+Nápad má zmysel, ale treba správne nastaviť jeho pozicionovanie.
+
+Recraft už pokrýva natívne generovanie SVG a Vectorizer.AI už dokáže rekonštruovať kvalitnú geometriu z rasterových obrázkov. Tvoja príležitosť je spojiť tieto svety s inteligentným dizajnovým rozhodovaním.
+
+Moja najväčšia odporúčaná konkurenčná výhoda: používateľ nemusí vedieť nič o Bézierových krivkách, matematike, symetrii ani vektorovej grafike. Dostane pekný obrázok a aplikácia ho premení na profesionálne upraviteľný grafický dokument.
+
+Ešte by som zaviedol jeden zaujímavý koncept: Design Quality Score. Aplikácia by hodnotila kvalitu rekonštrukcie podľa:
+- geometrickej konzistencie,
+- kvality kriviek,
+- symetrie,
+- konzistentnosti hrúbky čiar,
+- počtu zbytočných uzlov,
+- vizuálnej podobnosti s originálom.
+Nie ako univerzálnu známku krásy loga, ale ako merateľnú technickú kontrolu.
+
+Pred ďalším návrhom by som si chcel ujasniť jednu zásadnú vec:
+Akým smerom chceš aplikáciu rozvíjať?
+Primárne logá a brand identity – maximálna kvalita geometrie.
+Univerzálny nástroj – logá, infografiky, ikony, ilustrácie a diagramy.
+Aj technické výkresy, CAD a výrobné vektory.
+Kde má aplikácia fungovať?
+Lokálne – offline, využitie vlastných lokálnych LLM a GPU.
+Cloud – online služba s API modelmi.
+Hybrid – lokálne spracovanie + voliteľné cloudové modely.
+Pokračovať v návrhu architektúry
+Potom by som pripravil kompletný technický blueprint vrátane konkrétnych open-source knižníc, AI modelov, geometrického algoritmu, UI, benchmarkov kvality a plánu implementácie.
+
+Tak skúsme niečo také urobiť, s tým že bude to aj automatizované plne, ale aj nech sa to pýta usera keď si to tak nastaví, mohlo by byť clickable UI, kde user naklika prvky ktoré AI suggestlo označí čo je čo kam to patrí súčasť čoho to je atď, podľa toho potom dokáže lepšie zrekonštruovať, zároveň by to mohla byť aj časť training programu že tieto dáta, samozrejme ako optionable vec, sa budú zbierať s ukaldat na trénovanie modelu, primárne trénovanie bude lokálne len pre usera ale môže sa zapnúť žeby sa to dostávalo aj na repo nejak alebo nejaký server ktorý vieme využiť . A ako úplný final step by mohol byť logo dizajn manuál vytvorenie
+Trvalo to 49s
+Toto už začína byť podstatne zaujímavejší projekt. Ja by som z toho spravil samostatnú aplikáciu, nie iba konvertor PNG → SVG.
+
+Najdôležitejšie je, že pridávaš ďalšie dve vrstvy, ktoré môžu aplikáciu výrazne odlíšiť:
+1. Human-in-the-loop design reconstruction: AI analyzuje obrázok, navrhne, čo jednotlivé objekty predstavujú, a používateľ ich môže interaktívne označiť, spojiť, rozdeliť alebo opraviť. Systém sa následne pokúsi vytvoriť lepšiu rekonštrukciu.
+2. Continuous learning: opravy a rozhodnutia používateľa sa môžu premeniť na tréningové dáta. Najprv pre jeho vlastný lokálny model, prípadne dobrovoľne aj pre spoločný model projektu.
+A tretia vec: finálnym výstupom nemusí byť len SVG. Aplikácia môže vytvoriť kompletný Logo Design Manual / Brand Guidelines, ktorý obsahuje pravidlá používania loga.
+
+Navrhujem projekt postaviť ako modulárny systém, aby sme nemuseli všetko prerábať, keď neskôr pridáme nové typy grafiky alebo modely.
+1. Koncept aplikácie
+VECTORFORGE
+INTELLIGENT VECTOR RECONSTRUCTION STUDIO
+behance.net
+From pixels to professional design.
+
+AI-assisted reconstruction · Geometric optimization · Interactive editing · Brand systems
+Analyze
+
+Rozpoznávanie objektov a geometrie.
+Interact
+
+Klikateľné označovanie a korekcie.
+Reconstruct
+
+Presná geometria a vektorová grafika.
+Learn
+
+Lokálne učenie a voliteľné zdieľanie.
+Final output
+Logo, editovateľné SVG, exportné formáty a kompletný dizajnový manuál.
+2. Kompletný workflow
+Rozdelil by som aplikáciu na 10 samostatných fáz. Používateľ môže prejsť všetkými automaticky, alebo sa zastaviť na jednotlivých kontrolných bodoch.
+Reconstruction pipeline
+1. Import / Generation
+   
+   Nahratie PNG, JPG, WEBP, SVG alebo vytvorenie obrázka cez integrovaný generátor.
+2. Visual Analysis
+   
+   Detekcia objektov, farieb, textu, vrstiev, tvarov, kontúr a vzájomných vzťahov.
+3. Semantic Classification
+   
+   AI navrhne, čo je kruh, dekorácia, symbol, hlavný objekt, text, pozadie alebo súčasť iného objektu.
+4. Interactive Annotation
+   
+   Používateľ môže označovať jednotlivé objekty, vytvárať skupiny, určovať hierarchiu a opravovať návrhy AI.
+5. Geometric Reconstruction
+   
+   Výpočet kriviek, presných tvarov, symetrie, proporcií a zarovnania.
+6. Optimization
+   
+   Odstránenie nepotrebných uzlov, zjednotenie línií, oprava nedokonalostí a zachovanie dizajnového zámeru.
+7. Validation
+   
+   Porovnanie originálu s rekonštrukciou, kontrola geometrie a vizuálnych rozdielov.
+8. Interactive Refinement
+   
+   Používateľ môže upraviť jednotlivé prvky, prípadne nechať AI navrhnúť ďalšie varianty.
+9. Export
+   
+   SVG, PDF, EPS, PNG, prípadne DXF a kompatibilné súbory pre ďalšie grafické programy.
+10. Design Manual Generation
+    
+    Kompletná dokumentácia vizuálnej identity vrátane pravidiel používania loga.
+Dôležitá vlastnosť: každá fáza musí byť samostatne opakovateľná. Keď používateľ opraví klasifikáciu objektu, nemusí sa znovu spúšťať celá analýza obrázka. Prepočíta sa len to, čo je závislé od danej zmeny.
+3. Interactive AI Annotation Studio
+Toto by som považoval za jednu z najdôležitejších častí celého projektu.
+
+Nechcem, aby používateľ musel vypisovať prompt typu „tento kruh patrí k tomu trojuholníku“. Mal by jednoducho kliknúť na objekt a dostať kontextové možnosti.
+Ako by mohol vyzerať editor
+medium.com
+Predstav si rozhranie rozdelené na tri panely:
+- Vľavo: zoznam rozpoznaných objektov a vrstiev.
+- Stred: obrázok s interaktívnymi označeniami a výberom.
+- Vpravo: vlastnosti vybraného objektu, AI návrhy a geometrické pravidlá.
+Príklad interakcie
+Používateľ klikne na jeden z rozpoznaných objektov.
+Selected object #04
+AI detected
+Circular element
+Confidence: 96% · AI suggestion, not verified
+What is this element?
+Circle / Ellipse
+Decorative element
+Part of main symbol
+Text / Typography
+Other / Unknown
+Relationship with other elements
+Independent object
+Part of another object
+Overlaps another object
+Negative space / Cutout
+Geometric intent
+Should be symmetrical
+Intentional asymmetry
+AI should determine
+What should happen?
+Preserve original
+Refine geometry
+Reconstruct from scratch
+ Copy annotation exampleUkážka interakcie a dát, ktoré by sa ukladali. Zatiaľ nejde o hotový editor.
+Ďalšie možnosti pri výbere objektov
+Chcel by som podporovať aj:
+- Select multiple – označenie viacerých prvkov.
+- Group / Ungroup – spájanie a rozdeľovanie objektov.
+- Parent / Child – určenie hierarchie.
+- Same geometry – označenie prvkov, ktoré majú mať rovnakú geometriu.
+- Mirror – označenie zrkadlovej symetrie.
+- Align – určenie spoločnej osi alebo zarovnania.
+- Boolean relationship – union, subtract, intersect.
+- Negative space – označenie prázdneho priestoru ako zámernej súčasti dizajnu.
+- Ignore – ignorovanie prvku pri rekonštrukcii.
+- AI alternative – zobrazenie alternatívnych interpretácií.
+Veľmi dôležité: používateľ musí vedieť vybrať viacero objektov a povedať, že patria k sebe. Nestačí klasifikovať každý tvar samostatne. Logo je totiž často hierarchická kompozícia.
+4. Learning System – vlastný tréningový program
+Toto by som navrhol ako samostatný modul s názvom VectorForge Learning Lab.
+
+Nechcem, aby sme sa pokúšali trénovať jeden obrovský model na všetko. Radšej by som vytvoril niekoľko menších systémov, ktoré sa učia rozdielne veci.
+Learning architecture
+User interaction
+
+Označenie objektov, opravy geometrie, výber variantov, zamietnuté návrhy AI
+Feedback Collector
+- Čo AI navrhla.
+- Čo používateľ zmenil.
+- Čo bolo prijaté alebo odmietnuté.
+- Aký bol konečný výsledok.
+Dataset Builder
+- Kontrola kvality dát.
+- Normalizácia anotácií.
+- Odstránenie duplicít.
+- Verzionovanie datasetov.
+- Kontrola oprávnení a licencií.
+Private
+Personal Training
+
+Lokálne datasety a individuálne adaptéry pre používateľa.
+Optional
+Shared Training
+
+Dobrovoľne zdieľané dáta na spoločnom serveri.
+Model / Engine Evaluation
+
+Nová verzia modelu musí prejsť benchmarkom pred nasadením.
+Čo presne by sme trénovali?
+Rozdelil by som to na štyri skupiny:
+Model / Engine	Čo sa učí	Prístup
+Object Classifier	Čo je na obrázku a čo k čomu patrí	Fine-tuning / klasifikácia
+Geometry Predictor	Aká geometria je pravdepodobne zamýšľaná	ML + optimalizácia
+Design Preference Model	Čo používateľ uprednostňuje	Preference learning
+Reconstruction Evaluator	Ktorý výsledok je technicky a vizuálne lepší	Ranking / scoring
+Nie všetko musí byť neurónová sieť. Napríklad geometrický engine by mal byť deterministický a jeho pravidlá by mali byť testovateľné.
+Aké dáta sa budú ukladať?
+Príklad jednej tréningovej vzorky:
+{
+  "sample_id": "sample_000124",
+  "input": {
+    "image_hash": "sha256:...",
+    "image_reference": "local_dataset/image_124.png"
+  },
+  "ai_prediction": {
+    "object_type": "circle",
+    "relationship": "child",
+    "symmetry": "vertical"
+  },
+  "user_correction": {
+    "object_type": "ellipse",
+    "relationship": "child",
+    "symmetry": "intentional_asymmetry"
+  },
+  "final_result": {
+    "accepted": true,
+    "geometry_quality": 0.96
+  },
+  "consent": {
+    "personal_training": true,
+    "shared_training": false
+  }
+}
+Toto je návrhová schéma. Reálne by sme mali ukladať aj súradnice, masky, objekty, transformačné matice, vzťahy a verzie použitých modelov.
+Tri úrovne učenia
+L1
+Personal memory / preferences
+
+Systém si zapamätá, že používateľ preferuje napríklad tenšie línie, symetrické logá alebo konkrétny štýl kriviek. Nemusí sa kvôli tomu trénovať model.
+L2
+Personal model adaptation
+
+Z nazbieraných a schválených dát sa môže vytvoriť lokálny LoRA adaptér alebo menší špecializovaný model. Používateľ ho môže zapnúť, vypnúť, porovnať a vrátiť predchádzajúcu verziu.
+L3
+Community model
+
+Dobrovoľne poskytnuté a licenčne vhodné dáta sa môžu dostať do spoločného datasetu. Z neho sa vytvorí nová verzia modelu pre všetkých.
+Jedna zásadná technická poznámka: každá oprava používateľa ešte nie je automaticky kvalitná tréningová vzorka. Preto by som zaviedol kontrolu kvality, confidence, deduplikáciu a možnosť označiť výsledok ako verified.
+
+A samotné dáta by som nikdy automaticky neposielal na GitHub. GitHub bude vhodný na zdrojový kód, schémy a verejné datasety s vyriešenými právami. Používateľské obrázky a anotácie patria predvolene lokálne; spoločné tréningové dáta na samostatný server s explicitným súhlasom.
+5. Automation vs. User Control
+Toto musí byť konfigurovateľné globálne aj pre každý jednotlivý projekt.
+
+Navrhujem štyri pracovné režimy:
+Autopilot
+Fully automated
+Aplikácia spraví všetko sama. Používateľ dostane hotový výsledok a report.
+Guided
+AI sa zastaví pri nejasnostiach a pýta sa používateľa. Ostatné kroky vykonáva automaticky.
+Interactive
+Používateľ kontroluje klasifikáciu, objekty, vzťahy, geometriu a jednotlivé úpravy.
+Expert
+Pokročilý editor, detailné geometrické parametre, manuálne obmedzenia, vlastné pravidlá a možnosť prepísať AI rozhodnutia.
+Ďalej by som vytvoril nastavenie pre jednotlivé kontrolné body:
+Kontrolný bod	Možnosti
+Object detection	Auto / Ask
+Object classification	Auto / Confirm
+Grouping	Auto / Interactive
+Symmetry	Auto / Ask / Preserve
+Geometry correction	Auto / Preview
+Redesign	Disabled / Suggest / Apply
+Export	Auto / Confirm
+Design manual	Auto / Ask
+Takto bude môcť používateľ vytvoriť vlastný workflow. Napríklad všetko automaticky, ale pred redesignom a exportom chce potvrdenie.
+6. Logo Design Manual – finálny produkt
+Toto by som rozhodne nezanedbal. Dokonca by som to spravil ako samostatný modul, ktorý dokáže pracovať aj s už existujúcimi logami, nielen s logami vytvorenými aplikáciou.
+19
+Automaticky vytvorený manuál by obsahoval:
+Sekcia	Obsah
+Brand overview	Názov, koncept, význam symbolu
+Logo construction	Geometrická konštrukcia, proporcie, grid
+Logo variations	Primary, secondary, icon-only, horizontal
+Clear space	Ochranná zóna
+Minimum size	Minimálna veľkosť použitia
+Color palette	HEX, RGB, CMYK, prípadne Pantone
+Typography	Primárne a sekundárne písma
+Monochrome	Čiernobiele varianty
+Backgrounds	Povolené podklady a kontrast
+Incorrect usage	Čo sa s logom nesmie robiť
+Applications	Vizitky, web, sociálne siete, tlač
+Export assets	Kompletný balík loga a variantov
+Zaujímavá funkcia: Automatic Brand Kit
+Používateľ si nebude musieť manuálne vytvárať všetky varianty.
+
+Aplikácia môže automaticky vytvoriť:
+- Logo na svetlom a tmavom pozadí.
+- Jednofarebné logo.
+- Negatívnu verziu.
+- Samostatný symbol.
+- Horizontálnu a vertikálnu kompozíciu.
+- Favicon a aplikáciu ikonu.
+- Social media profilové obrázky.
+- Print-ready verzie.
+Výsledkom bude PDF manuál a samostatný ZIP balík s editovateľnými súbormi.
+
+Dôležité je, aby manuál používal skutočné rozmery a farby z finálneho vektora, nie hodnoty vymyslené ďalším AI modelom.
+7. Technologická architektúra
+Odporúčam Local-first architektúru s možnosťou neskoršieho cloudového rozšírenia.
+VectorForge System Architecture
+Frontend – Desktop / Web UI
+
+React · TypeScript · SVG Canvas · Interactive Editor
+Application Backend
+
+Python · FastAPI · WebSockets · Job Queue
+- Workflow orchestration
+- Project management
+- Model routing
+- User settings
+Vision Layer
+
+OpenCV, SAM, OCR, Vision LLM
+Geometry Layer
+
+Shapely, SciPy, Bézier, SVG
+AI Layer
+
+LM Studio, Ollama, model adapters
+Learning Layer
+
+Datasets, LoRA, evaluation, versioning
+Storage
+
+SQLite · Local files · Dataset registry · Optional remote server
+Moje technologické voľby:
+Oblasť	Technológia
+Frontend	React + TypeScript
+UI	Tailwind + shadcn/ui
+Canvas	SVG DOM + Konva alebo vlastná vrstva
+Backend	Python + FastAPI
+Image processing	OpenCV + scikit-image
+Segmentation	SAM 2 / alternatívy
+Geometry	Shapely + SciPy
+Vectorization	Potrace / vtracer
+SVG manipulation	svgpathtools + vlastný engine
+Database	SQLite, neskôr PostgreSQL
+Local AI	LM Studio / Ollama
+Training	PyTorch + PEFT
+Dataset versioning	DVC alebo vlastný registry
+Manual generation	HTML templates → PDF
+Desktop packaging	Tauri
+Jedna dôležitá architektonická zásada: každý model musí byť vymeniteľný cez spoločné rozhranie. Nechceme aplikáciu závislú od jedného konkrétneho LLM alebo vision modelu.
+
+Rovnako by som vytvoril Model Registry, kde bude možné meniť modely podľa úlohy, VRAM, rýchlosti, kvality a dostupnosti.
+8. Vývojový plán
+Nerobil by som všetko naraz. Rozdelil by som vývoj na tieto míľniky:
+Development roadmap
+1. Foundation
+   M1 – Core Engine
+   
+   Import obrázkov, segmentácia, kontúry, geometrická analýza, základný SVG export.
+2. M2 – AI Understanding
+   
+   Vision model, klasifikácia objektov, rozpoznanie vzťahov, hierarchia prvkov.
+3. M3 – Interactive Studio
+   
+   Klikateľné označovanie, vrstvy, group/ungroup, symetria, manuálne korekcie.
+4. M4 – Reconstruction Intelligence
+   
+   Optimalizácia geometrie, tri režimy úprav, porovnávanie výsledkov, quality scoring.
+5. M5 – Learning Lab
+   
+   Zber anotácií, lokálne datasety, osobné preferencie, tréningové pipeline a evaluácia.
+6. M6 – Brand Studio
+   
+   Logo varianty, brand kit, design manual, PDF a ZIP export.
+7. M7 – Production
+   
+   Batch processing, model marketplace/adapters, cloud sharing, packaging, optimalizácia výkonu.
+9. Čo nesmieme zabudnúť pri kvalite
+Chcel by som od začiatku vytvoriť vlastný benchmark. Nie iba kontrolu, či sa SVG otvorí.
+
+Napríklad:
+- počet uzlov na výslednej krivke,
+- odchýlka kriviek od referenčnej geometrie,
+- presnosť detekcie kruhov a elíps,
+- konzistentnosť hrúbky čiar,
+- správnosť objektových vzťahov,
+- zachovanie farieb,
+- vizuálna podobnosť,
+- úspešnosť otvorenia a editácie vo viacerých editoroch.
+A hlavne samostatné datasety:
+1. Čisté geometrické logá.
+2. Ručne kreslené logá.
+3. AI-generované logá s geometrickými chybami.
+4. Infografiky.
+5. Ikony.
+6. Zložitejšie ilustrácie.
+Potrebujeme aj testovacie prípady so zámernou asymetriou, aby sme sa uistili, že systém nebude všetko automaticky symetrizovať.
+10. Čo by som urobil ako prvé
+Moje odporúčanie je zatiaľ nezačínať tréningom modelov. Najprv potrebujeme funkčný reconstruction engine, interaktívne anotácie a formát dát, z ktorého sa neskôr budú dať trénovať modely.
+
+Navrhujem vytvoriť najskôr tieto základné projektové dokumenty:
+- PRD.md – kompletná špecifikácia produktu.
+- ARCHITECTURE.md – architektúra a komunikácia modulov.
+- ROADMAP.md – míľniky, úlohy a závislosti.
+- AI_MODELS.md – modely, alternatívy, VRAM a benchmarky.
+- GEOMETRY_ENGINE.md – algoritmy rekonštrukcie a optimalizácie.
+- ANNOTATION_SCHEMA.md – štruktúra klikateľných anotácií.
+- LEARNING_SYSTEM.md – lokálne a spoločné učenie, súhlasy a datasety.
+- BRAND_MANUAL.md – generovanie dizajnových manuálov.
+- BENCHMARKS.md – testovacie dáta a metriky.
+- DEVELOPMENT_GUIDE.md – pravidlá pre OpenCode a ďalších agentov.
+Tieto dokumenty by mali byť dostatočne konkrétne, aby vývojový agent vedel implementovať jednotlivé moduly bez toho, aby si musel domýšľať architektúru.
+Ešte tri rozhodnutia pred samotným založením projektu
+1. Platforma
+Desktop aplikácia – Windows primárne, neskôr Linux
+Webová aplikácia – lokálne spustiteľná v prehliadači
+Oboje – spoločný backend, desktop aj web klient
+2. Rozsah prvej verzie
+Univerzálny – logá, infografiky, ikony a ilustrácie
+Najprv logá, potom ostatné grafiky
+Od začiatku aj technické diagramy a CAD orientované vektory
+3. Spoločné tréningové dáta
+Všetko lokálne, zdieľanie iba explicitne opt-in
+Federované učenie – dáta zostávajú lokálne, zdieľajú sa iba schválené aktualizácie modelov
+Oboje – dataset sharing aj federované učenie
+Potvrdiť a pripraviť projekt
+Moja preferencia: desktop + web, univerzálny rozsah a lokálne dáta s dobrovoľným zdieľaním. Federované učenie by som pripravil ako neskorší modul, nie ako podmienku MVP.
+
+A ešte jedna vec: chcem, aby VectorForge nebol iba ďalší obal na LLM API. Jeho skutočným jadrom musí byť vlastný geometrický engine, objektový model dokumentu, rekonštrukčné algoritmy a kvalitný dataset. Práve tieto časti budú predstavovať najväčšiu dlhodobú hodnotu projektu.
+
+Pre ďalší návrh aplikácie vyberám: rozsah – universal; architektúra – hybrid. Navrhni podrobnú technickú architektúru, technológie, modely a implementačný plán.
+Trvalo to 48s
+VectorForge – technický blueprint aplikácie
+Navrhovaná architektúra: Hybrid · Universal · AI-assisted
+Toto by som už nenavrhoval ako jednoduchý raster-to-vector konvertor. Postavil by som to ako modulárnu AI platformu na rekonštrukciu, optimalizáciu, tvorbu a dokumentáciu grafického dizajnu.
+
+A tvoje nové požiadavky tomu pridávajú ďalšie dve veľmi zaujímavé vrstvy:
+1. Human-in-the-loop: používateľ môže AI pomáhať identifikovať objekty, ich vzťahy a zámer. Nie je odkázaný len na automatické rozhodovanie.
+2. Personal Learning Engine: aplikácia sa môže učiť z používateľových opráv. Primárne lokálne, s voliteľným zdieľaním anonymizovaných alebo výslovne schválených dát.
+A tretia vrstva, ktorá podľa mňa celý produkt výrazne posúva:
+
+3. Design Documentation Generator: po dokončení rekonštrukcie vytvorí kompletný dizajnový manuál vrátane pravidiel používania loga, farieb, typografie, ochranných zón a zakázaných úprav.
+
+Dôležité je, aby tieto veci neboli jeden obrovský AI prompt. Každá má mať vlastný modul, vlastné vstupy, výstupy a testovanie.
+1. Vízia produktu a jeho moduly
+Navrhujem rozdeliť aplikáciu na deväť hlavných modulov.
+VectorForge
+Intelligent Vector Reconstruction & Design Platform
+behance.net
+01. Import & Generation
+
+Import obrázkov a AI generovanie
+02. Vision Analysis
+
+Rozpoznávanie objektov a geometrie
+03. Interactive Annotation
+
+Klikateľné označovanie a korekcie
+04. AI Reasoning
+
+Pochopenie dizajnového zámeru
+05. Geometry Engine
+
+Rekonštrukcia presných vektorov
+06. Refinement Engine
+
+Optimalizácia a redizajn
+07. Learning Engine
+
+Lokálne učenie a voliteľný dataset
+08. Design Manual
+
+Automatická dizajnová dokumentácia
+09. Export & Integration
+
+SVG · PDF · EPS · DXF · AI workflow · Affinity workflow
+Moduly by mali byť samostatné, aby sa dali postupne vymieňať AI modely, geometrické knižnice aj používateľské rozhranie bez prerábania celej aplikácie.
+2. Kompletný workflow
+Aplikácia musí podporovať dva spôsoby práce:
+- Autonomous mode: používateľ vloží obrázok, zvolí profil a aplikácia sama vykoná celý proces.
+- Guided mode: AI priebežne predkladá návrhy a používateľ ich schvaľuje, upravuje alebo odmieta.
+A medzi nimi by mal byť aj Adaptive mode – AI sa pýta iba vtedy, keď si nie je istá alebo keď rozhodnutie významne ovplyvní výsledok.
+End-to-end pipeline
+1. Input
+   
+   PNG, JPG, WEBP, PDF, SVG, prípadne generovanie priamo v aplikácii.
+2. Preprocessing
+   
+   Rozlíšenie, pozadie, kontrast, odšumenie, farebná analýza.
+3. Vision analysis
+   
+   Detekcia objektov, kontúr, textu, farieb, vrstiev a priestorových vzťahov.
+4. Interactive annotation
+   
+   Používateľ môže označiť, čo je objekt, čo je jeho súčasť, čo má byť symetrické a čo sa má zachovať.
+5. Design reasoning
+   
+   AI zostaví štruktúru dizajnu a geometrické pravidlá.
+6. Vector reconstruction
+   
+   Geometrický engine vytvorí natívne vektorové objekty a krivky.
+7. Refinement
+   
+   Kontrola, opravy, optimalizácia a porovnanie s originálom.
+8. Human approval
+   
+   Používateľ schváli výsledok alebo vyberie alternatívu.
+9. Documentation
+   
+   Generovanie dizajnového manuálu, variantov a pravidiel používania.
+10. Export + Learning
+    
+    Export výsledkov a podľa nastavenia uloženie korekcií do osobného datasetu alebo zdieľaného datasetu.
+Jedna dôležitá vec: Learning Engine nemusí čakať až na koniec. Môže zbierať používateľove rozhodnutia počas celého procesu, ale ich uloženie a použitie na tréning musí byť samostatne nastaviteľné.
+3. Technický stack
+Toto je stack, ktorý by som zvolil pre prvú serióznu verziu. Preferujem Python pre AI a geometriu, TypeScript pre UI a oddelené služby, ktoré možno neskôr prevádzkovať lokálne aj v cloude.
+3.1 Frontend – používateľské rozhranie
+React + TypeScript
+
+Hlavná aplikácia, editor, pracovné plochy, interakcie a projektové rozhranie.
+Technológia	Úloha
+React	UI komponenty
+TypeScript	Typová bezpečnosť
+Vite	Build a development
+Tailwind CSS	Dizajn systému
+Zustand	Stav aplikácie
+TanStack Query	API a cache
+SVG DOM	Natívna manipulácia s vektormi
+Konva.js alebo Fabric.js	Interaktívne označovanie a výber
+React Flow	Vizualizácia vzťahov medzi objektmi
+Moje odporúčanie: Samotný výsledný vektorový editor by mal používať natívny SVG DOM ako hlavný zdroj pravdy. Konva/Fabric by som použil skôr na pomocné interakcie, nie ako hlavný formát dokumentu.
+
+Dôvod: potrebujeme presné SVG elementy, vrstvy, skupiny, cesty, clipping a editovateľné objekty. Nechceme byť závislí od proprietárneho interného formátu editora.
+3.2 Backend
+Technológia	Úloha
+Python 3.12+	Hlavný backend
+FastAPI	REST API
+Pydantic	Validácia dátových štruktúr
+SQLAlchemy	Databázová vrstva
+SQLite	Lokálne projekty a MVP
+PostgreSQL	Cloud a väčšie nasadenie
+Redis	Fronty a cache
+Dramatiq	Asynchrónne úlohy
+WebSocket / SSE	Stav spracovania a streaming
+Architektúra by mala byť event-driven. Napríklad používateľ upraví objekt a aplikácia vyšle udalosť annotation.updated. Geometry Engine následne prepočíta závislé objekty.
+
+Nie každá zmena však musí spustiť celú pipeline. Budeme mať inkrementálne prepočítavanie.
+3.3 Image Processing & Geometry
+Geometric Engine
+Navrhované knižnice a ich úlohy
+Knižnica	Využitie
+OpenCV	Obrazová analýza
+NumPy	Matematické operácie
+SciPy	Optimalizácia
+Shapely	Geometrické vzťahy
+scikit-image	Segmentácia a kontúry
+VTracer	Farebná rasterizácia na vektory
+Potrace	Monochromatické vektory
+svgpathtools	SVG path manipulácia
+fontTools	Analýza fontov
+Pillow	Manipulácia s obrázkami
+VTracer je zaujímavý základný nástroj, pretože zvláda plnofarebné obrázky, vytvára SVG a má Rust jadro aj Python rozhranie. Potrace by som využil ako alternatívu pre monochromatické grafiky. GitHub+2
+
+
+Dôležité: ani jeden z nich nebude finálny inteligentný rekonštrukčný engine. Budú to vstupné nástroje, ktorých výstupy budeme ďalej analyzovať a optimalizovať.
+4. AI modely – lokálne aj cloudové
+Tu by som vytvoril samostatný Model Provider Manager. Aplikácia nesmie byť naviazaná na konkrétny model.
+
+Každá úloha môže používať iný model podľa náročnosti.
+4.1 Vision modely
+Qwen3-VL
+Primárny kandidát
+- Rozpoznávanie objektov.
+- Priestorové vzťahy.
+- Pochopenie vizuálneho zámeru.
+- Štruktúrované návrhy a reasoning.
+Začal by som s 8B Instruct, neskôr otestoval 30B-A3B Instruct/Thinking.
+
+Official GitHub · 8B model
+Florence-2
+Špecializovaný pomocník
+- Object detection.
+- Captioning.
+- OCR.
+- Region grounding.
+- Region proposals.
+Malý model, ktorý môže pomáhať pri predbežnej analýze.
+Model card
+SAM 2
+Základ interaktívneho UI
+- Výber objektu kliknutím.
+- Výber pomocou obdĺžnika.
+- Spresnenie masky.
+- Segmentácia zložitých tvarov.
+Ideálny na funkcionalitu „kliknem na objekt a aplikácia ho označí“.
+Official GitHub
+SAM 2 má priamo podporu interaktívneho výberu bodmi, obdĺžnikmi a maskami, takže nemusíme túto funkcionalitu vyvíjať od nuly. GitHub+1
+
+4.2 Model routing
+Navrhujem tento spôsob rozhodovania:
+Úloha	Model / engine
+Rýchla analýza	Florence-2
+Rozpoznanie komplexného dizajnu	Qwen3-VL
+Segmentácia objektov	SAM 2
+OCR	Florence-2 + špecializovaný OCR
+Pochopenie vzťahov	Qwen3-VL
+Vytváranie geometrických pravidiel	Qwen3-VL → JSON
+Geometrické výpočty	Python
+Kontrola výsledku	CV + Qwen3-VL
+Dizajnový manuál	Textový LLM + šablónový engine
+Neskôr môžeme pridať cloudových poskytovateľov ako voliteľný backend.
+Lokálny model manager
+Chcel by som podporovať:
+- LM Studio – OpenAI-compatible API.
+- Ollama – jednoduché lokálne modely.
+- llama.cpp – pokročilá lokálna inferencia.
+- Priame Transformers/PyTorch backendy pre špecializované modely.
+- Cloudové API podľa konfigurácie.
+Každý provider bude mať capability registry. Model, ktorý nevie vision, nebude ponúkaný na vision úlohy. Model, ktorý nevie spoľahlivo generovať štruktúrované JSON, nebude použitý na kritické geometrické pravidlá bez dodatočnej validácie.
+
+Hardvérová stratégia: keďže cieľom je aj lokálne používanie, nebudeme vyžadovať veľký model na každú operáciu. Segmentácia, geometria a väčšina validácií môžu fungovať samostatne. Náročný vision reasoning sa spustí len podľa potreby.
+5. Interactive Annotation Studio
+Toto je jedna z najdôležitejších častí celej aplikácie.
+
+Nechcem, aby AI používateľovi ukázala iba výsledné SVG. Chcem, aby mu ukázala, ako obrázku rozumie.
+5.1 Ako by to fungovalo
+creativebloq.com
+Predstavme si, že používateľ vloží logo zložené z kruhu, troch trojuholníkov a textu.
+
+AI vytvorí návrh objektovej hierarchie:
+Detected objects
+6 objects
+Group 01 – Main symbol
+Parent
+Object 01 – Outer circle
+96%
+Object 02 – Inner triangle
+91%
+Object 03 – Left element
+84%
+Object 04 – Right element
+83%
+Object 05 – Wordmark
+98%
+Object 06 – Decorative line
+72%
+Ilustračný príklad objektovej hierarchie, nie skutočná analýza obrázka.
+Používateľ môže:
+- Kliknúť na objekt v zozname alebo priamo na obrázok.
+- Zmeniť jeho klasifikáciu.
+- Priradiť ho k inej skupine.
+- Označiť dva objekty ako identické.
+- Označiť vzťah symetrie.
+- Zmeniť poradie vrstiev.
+- Označiť objekt ako súčasť iného objektu.
+- Spojiť viacero segmentov do jedného objektu.
+- Rozdeliť jeden objekt na viac častí.
+- Označiť prvok ako zámerne asymetrický.
+- Zamknúť objekt pred automatickou úpravou.
+5.2 Vzťahy medzi objektmi
+Nestačí poznať len to, že na obrázku sú tri kruhy. Musíme poznať aj vzťahy.
+
+Navrhujem vzťahový systém:
+Relationship	Význam
+contains	Objekt obsahuje iný objekt
+part_of	Objekt je súčasťou skupiny
+aligned_with	Zarovnané objekty
+symmetric_to	Zrkadlový vzťah
+same_geometry_as	Rovnaká geometria
+same_stroke_as	Rovnaká hrúbka línie
+overlaps	Prekrývanie
+connected_to	Geometrické spojenie
+intentionally_asymmetric	Zámerná asymetria
+preserve	Objekt sa nesmie meniť
+Toto by som uložil ako graf vzťahov, nie iba ako zoznam tagov.
+5.3 Confidence a rozhodovanie
+Každý návrh AI bude mať:
+- Confidence score.
+- Dôvod návrhu.
+- Vizualizáciu predpokladaného výsledku.
+- Možnosť schválenia, zamietnutia alebo úpravy.
+Príklad:
+AI navrhuje, aby ľavý a pravý trojuholník tvorili symetrickú dvojicu. Ich geometria sa líši približne o 3,8 %. Chceš ich zarovnať?
+
+Možnosti: Schváliť / Upraviť / Zachovať rozdiel.
+
+Pri nízkej istote sa aplikácia opýta. Pri vysokej istote môže v automatickom režime pokračovať.
+
+Confidence nebude len číslo vygenerované LLM. Budeme ho kalibrovať podľa konkrétnych typov úloh, validačných testov a úspešnosti predchádzajúcich rozhodnutí.
+6. Geometric Reconstruction Engine
+Toto bude najdôležitejší technický modul projektu.
+
+Jeho úlohou nebude len generovať SVG, ale vytvoriť geometrický model, ktorý bude mať význam aj pre ďalšie úpravy.
+6.1 Vnútorný formát dokumentu
+Navrhujem vytvoriť vlastný interný formát VectorForge Document, napríklad .vfd.
+
+Nebude to náhrada SVG. Bude to projektový formát obsahujúci:
+- Pôvodný obrázok.
+- Segmentované objekty.
+- Geometrické parametre.
+- Vzťahy medzi objektmi.
+- Používateľské korekcie.
+- Verzie rekonštrukcie.
+- AI rozhodnutia.
+- Zdrojové a exportné nastavenia.
+- Dizajnové pravidlá.
+SVG bude exportný výsledok. VFD bude uchovávať editovateľnú logiku projektu.
+6.2 Geometrické objekty
+Interný engine by mal podporovať minimálne:
+Objekt	Geometria
+Circle	Stred, polomer
+Ellipse	Stred, Rx, Ry, rotácia
+Rectangle	X, Y, šírka, výška
+Rounded rectangle	Rozmery, radius
+Triangle	3 vrcholy
+Polygon	N vrcholov
+Line	Dva body
+Arc	Stred, polomer, uhly
+Bézier	Kontrolné body
+Compound path	Viacero prepojených ciest
+Text	Font, veľkosť, kerning, baseline
+Napríklad kruh nebude uložený ako 40 bodov na obvode, ale ako skutočný kruh s parametrami cx, cy, r.
+
+To umožní meniť jeho veľkosť bez deformácie.
+6.3 Algoritmus rekonštrukcie
+Odporúčam kombinovať viacero metód.
+Shape fitting pipeline
+1. Contour extraction
+   
+   Získanie kontúr z masky objektu cez OpenCV.
+2. Primitive detection
+   
+   Hľadanie kruhov, elíps, čiar a polygónov pomocou Hough transform, RANSAC a geometrických testov.
+3. Curve fitting
+   
+   Aproximácia nepravidelných obrysov pomocou Bézierových kriviek.
+4. Constraint solving
+   
+   Optimalizácia proporcií, uhlov, zarovnania a symetrie.
+5. Topology validation
+   
+   Kontrola, či sa nezmenilo spojenie objektov, nevznikli diery alebo nechcené prieniky.
+6. SVG reconstruction
+   
+   Vytvorenie natívnych SVG objektov, skupín a vrstiev.
+Geometrická optimalizácia
+Každý objekt bude mať cieľovú geometriu a súbor obmedzení.
+
+Napríklad:
+\[
+L = w_1L_{\text{visual}}+
+w_2L_{\text{symmetry}}+
+w_3L_{\text{smoothness}}+
+w_4L_{\text{alignment}}+
+w_5L_{\text{topology}}
+\]
+Kde:
+- \(L_{\text{visual}}\): odchýlka od originálu.
+- \(L_{\text{symmetry}}\): porušenie symetrie.
+- \(L_{\text{smoothness}}\): nepravidelnosti kriviek.
+- \(L_{\text{alignment}}\): nesprávne zarovnanie.
+- \(L_{\text{topology}}\): nechcené zmeny štruktúry.
+Váhy \(w_i\) sa budú meniť podľa profilu a používateľských preferencií.
+
+Napríklad pri Preserve bude dominantná vizuálna podobnosť. Pri Refine bude vyššia váha geometrie. Pri Redesign bude systém povolovať väčšie zmeny, ale musí zachovať definované charakteristické prvky.
+
+Dôležitá technická podmienka: optimalizácia nesmie mať právo automaticky meniť všetko. Používateľské zámky a schválené geometrické pravidlá budú tvrdé obmedzenia, ktoré optimalizátor nesmie porušiť.
+7. Personal Learning Engine – učenie z používateľových opráv
+Toto je veľmi zaujímavá časť, ale zároveň by som ju navrhol tak, aby sme si zbytočne nevytvorili komplikovaný tréningový systém ešte predtým, než máme kvalitné dáta.
+
+Rozdelil by som učenie do troch úrovní.
+7.1 Úroveň A – Personal Preferences
+Prvá implementácia
+Aplikácia si lokálne pamätá, ako používateľ pracuje.
+
+Napríklad:
+- Vždy preferuje symetrické logá, ak nie je zjavný dôvod na asymetriu.
+- Preferuje menší počet Bézierových uzlov.
+- Má rád konzistentnú hrúbku línií.
+- Preferuje zachovanie pôvodnej farebnej palety.
+- Pri logách chce jednoduchšie geometrické tvary.
+- Pri infografikách chce presnejšie zarovnanie.
+Toto nepotrebuje tréning neurónovej siete. Stačí personalizačná databáza, pravidlá a preferenčný profil.
+7.2 Úroveň B – Personal Dataset & Fine-tuning
+Používateľ si môže povoliť zbieranie tréningových dát.
+
+Každá korekcia sa môže uložiť ako štruktúrovaný príklad:
+Príklad tréningového záznamu
+PREDPOKLAD AI
+
+Symetria dvoch geometrických objektov: 0.87 confidence.
+ROZHODNUTIE POUŽÍVATEĽA
+
+Zachovať asymetriu. Objekty majú byť rozdielne.
+VÝSLEDNÝ ZÁZNAM
+- Input image / object masks
+- AI prediction
+- User correction
+- Final approved geometry
+- Task type
+- Model version
+- Timestamp
+Takto postupne vznikne dataset špecifický pre daného používateľa.
+Čo sa bude trénovať?
+Netrénoval by som hneď celý vision model.
+
+Rozdelil by som to takto:
+Komponent	Metóda učenia
+Rozpoznávanie geometrie	Fine-tuning / LoRA
+Klasifikácia objektov	Fine-tuning
+Rozpoznanie dizajnového zámeru	Preference dataset
+Rozhodovanie o symetrii	Classifier / preference learning
+Geometrické parametre	Supervised regression alebo optimalizácia
+Používateľské preferencie	Lokálny profil
+Výber najlepšieho výsledku	Ranking model
+Pre prvé verzie by som uprednostnil klasifikačné modely a jednoduchšie modely na predikciu geometrických vlastností. Vision LLM by som fine-tunoval až po nazbieraní dostatočne kvalitných príkladov.
+
+Pre LoRA/QLoRA môžeme použiť Hugging Face PEFT a TRL, podľa podporovanej architektúry a typu modelu.
+7.3 Úroveň C – Community Learning
+Voliteľná funkcia
+Používateľ sa môže rozhodnúť, že chce prispievať do spoločného datasetu.
+
+Tu by som ale oddelil tri rôzne súhlasy:
+1. Ukladanie dát na lokálne zariadenie.
+2. Použitie dát na osobné lokálne učenie.
+3. Zdieľanie dát na spoločné učenie modelov.
+Tieto možnosti nesmú byť automaticky prepojené.
+Learning & Privacy Settings
+[x] Ukladať korekcie lokálne
+Záznamy opráv a rozhodnutí sa ukladajú v osobnom projekte.
+[x] Povoliť osobné učenie
+Využívať schválené lokálne záznamy na personalizáciu a prípadný fine-tuning.
+[ ] Prispievať do spoločného datasetu
+Samostatný súhlas na prenos schválených príkladov na komunitný server.
+Lokálny režim 
+Toto je návrh nastavení UI, nie skutočné uloženie súhlasov.
+Ako by som vyriešil zdieľaný tréning technicky
+Neukladal by som všetko priamo do GitHub repozitára.
+
+Navrhujem tri samostatné časti:
+GitHub – VectorForge
+
+Zdrojový kód, modelové konfigurácie, schémy datasetov, tréningové skripty, dokumentácia.
+Dataset Server
+
+S3-compatible object storage, napríklad MinIO, metadáta v PostgreSQL, verziovanie datasetov.
+Training Pipeline
+
+Kontrola kvality, deduplikácia, anonymizácia, validácia, tréning a vyhodnotenie.
+Model Registry
+
+Verzie modelov, metriky, checkpointy, licencie, kompatibilita a možnosť rollbacku.
+Neskôr by sme mohli experimentovať aj s federovaným učením. Používateľ by trénoval lokálne a odosielal iba povolené aktualizácie modelu. To však nie je automaticky anonymné ani bezpečné – aj gradienty môžu prezrádzať informácie. Preto by to bola samostatná pokročilá funkcia.
+Ochrana dát
+Chcem tu zaviesť veľmi prísne pravidlá:
+- Explicitný súhlas pred každým typom zdieľania.
+- Žiadne automatické odosielanie projektov.
+- Odstránenie metadát a identifikátorov.
+- Licenčný a vlastnícky status dát.
+- Možnosť odvolať budúce použitie dát.
+- Možnosť vymazať osobný dataset.
+- Evidencia pôvodu každého tréningového príkladu.
+- Oddelenie osobných a komunitných modelov.
+Dôležité je aj to, že používateľ môže pracovať s cudzím logom. Súhlas so zdieľaním tréningových dát automaticky neznamená právo odovzdať cudzie logo na ďalší tréning. Toto musí byť súčasťou pravidiel príspevkov.
+8. Logo Design Manual Generator
+Toto by som urobil ako samostatný modul s vlastným generátorom dokumentov.
+
+A podľa mňa by to mohla byť jedna z najatraktívnejších funkcií aplikácie.
+
+Po dokončení loga používateľ stlačí:
+Generate Brand Guidelines
+
+Automatický dizajnový manuál
+behance.net
+Ilustrácia možného vizuálneho štýlu výsledného manuálu.
+
+Obsah dokumentu
+1. Brand overview a charakter značky.
+2. Primárne logo a jeho geometria.
+3. Logo construction grid.
+4. Ochranná zóna (clear space).
+5. Minimálne rozmery.
+6. Farebná paleta HEX, RGB, CMYK a prípadne Pantone.
+7. Typografia a alternatívne fonty.
+8. Varianty loga: horizontal, vertical, icon-only, monochrome.
+9. Pozitívna a negatívna verzia.
+10. Správne a nesprávne používanie loga.
+11. Príklady použitia na rôznych pozadiach.
+12. Ikonografia a doplnkové grafické prvky.
+13. Exportné špecifikácie a technické informácie.
+8.1 Automatická konštrukčná mriežka
+Tu využijeme dáta, ktoré už máme z Geometry Engine.
+
+Napríklad:
+- Základná jednotka X.
+- Výška loga = 12X.
+- Šírka loga = 16X.
+- Ochranná zóna = 2X.
+- Minimálna veľkosť = 24 mm v tlači alebo 96 px v digitálnom použití.
+Tieto hodnoty sú iba ilustračné. Skutočné hodnoty sa vypočítajú z konkrétneho loga alebo ich používateľ schváli.
+
+Aplikácia dokáže vytvoriť vizualizáciu mriežky, kružníc a konštrukčných línií priamo z vektorovej geometrie.
+8.2 Farebná identita
+Automaticky zistíme:
+- Dominantné farby.
+- Sekundárne farby.
+- Doplnkové farby.
+- Svetlé a tmavé varianty.
+- Kontrastné pomery.
+- Odporúčané pozadia.
+Pozor na CMYK a Pantone: jednoduchý prevod RGB na CMYK nezaručuje presnú tlačovú reprodukciu. Pre profesionálny tlačový manuál bude potrebné zvoliť ICC profil a pri Pantone používať skutočne overené referencie.
+8.3 Export manuálu
+Formát	Použitie
+PDF	Hlavný profesionálny manuál
+HTML	Interaktívny webový manuál
+Markdown	Technická dokumentácia
+SVG	Konštrukčné diagramy
+PPTX	Prezentácia identity
+Navrhujem mať dva typy manuálu:
+- Automatic: vygenerovaný z potvrdených údajov.
+- Professional: používateľ môže editovať texty, dopĺňať fotografie, mockupy, pravidlá a komentáre.
+AI nesmie vymýšľať brand stratégiu alebo historické informácie o značke. Všetko, čo nevie zistiť, označí ako návrh alebo nechá používateľa doplniť.
+9. Celková architektúra systému
+Teraz to spojme do jedného systému.
+VectorForge System Architecture
+Frontend
+
+React · TypeScript · SVG Editor · Annotation Studio
+Application API
+
+FastAPI · Auth · Projects · Jobs · WebSocket
+Vision Service
+
+Florence · SAM 2 · Qwen-VL
+Geometry Service
+
+OpenCV · Shapely · SciPy · SVG
+Learning Service
+
+Datasets · Personalization · LoRA
+Document Service
+
+Brand guidelines · PDF · HTML
+Model Provider Manager
+
+LM Studio · Ollama · llama.cpp · Cloud API
+Local Storage
+
+SQLite · Project files · Personal datasets
+Cloud Storage
+
+PostgreSQL · Object storage · Shared datasets
+Jedna zásadná architektonická voľba
+Od začiatku by som vytvoril dve deployment konfigurácie:
+
+Local-first deployment
+- Všetko funguje na lokálnom počítači.
+- Modely sa pripájajú cez lokálne providery.
+- Projekty a tréningové dáta zostávajú lokálne.
+- Cloud je vypnutý, kým ho používateľ nepovolí.
+Cloud-enabled deployment
+- Rovnaké UI a API kontrakty.
+- Cloudové modely a úlohy.
+- Synchronizácia projektov podľa oprávnení.
+- Voliteľný community learning.
+Takto nebudeme musieť vytvárať dve rozdielne aplikácie.
+10. Implementačný plán
+Nezačínal by som všetkými deviatimi modulmi naraz. Najprv potrebujeme overiť, že vieme z rasterového obrázka vytvoriť kvalitný vektor, ktorý je skutočne lepší než obyčajný Image Trace.
+
+Rozdelil by som vývoj na osem fáz.
+Development Roadmap
+1. Phase 0 – Foundation & Research
+   Príprava
+   - Repozitár a architektúra.
+   - Technologické experimenty.
+   - Licenčný audit knižníc a modelov.
+   - Testovacia kolekcia obrázkov.
+   - Definícia interného VFD formátu.
+2. Phase 1 – Core Vector Engine
+   - Import PNG/JPG.
+   - Preprocessing.
+   - VTracer/Potrace integrácia.
+   - Detekcia primitívnej geometrie.
+   - Bézier fitting.
+   - Prvý kvalitný SVG export.
+3. Phase 2 – Vision & AI
+   - Model Provider Manager.
+   - Florence-2, Qwen3-VL.
+   - SAM 2.
+   - Objektová klasifikácia.
+   - Generovanie štruktúrovaného geometrického plánu.
+4. Phase 3 – Interactive Editor
+   - Klikateľné segmenty.
+   - Vrstvy a skupiny.
+   - Označovanie vzťahov.
+   - Symetria a geometrické pravidlá.
+   - Guided a Adaptive režim.
+5. Phase 4 – Refinement & Quality
+   - Automatické opravy.
+   - Preserve / Refine / Redesign.
+   - Geometrická validácia.
+   - Before/after porovnanie.
+   - Quality scoring.
+6. Phase 5 – Learning System
+   - Personal Preferences.
+   - Lokálny dataset.
+   - Export tréningových dát.
+   - Fine-tuning experimenty.
+   - Voliteľné komunitné príspevky.
+7. Phase 6 – Brand Manual
+   - Konštrukčná mriežka.
+   - Farebná identita.
+   - Typografia.
+   - Varianty loga.
+   - PDF a HTML manuál.
+8. Phase 7 – Production
+   - Cloud backend.
+   - Synchronizácia.
+   - Model registry.
+   - Pokročilý export.
+   - Desktop aplikácia.
+   - Automatické testovanie a distribúcia.
+Orientačne by som počítal s 8–12 týždňami na prvý použiteľný prototyp pri intenzívnom vývoji a následne s ďalšími iteráciami. Nie je to odhad garantovanej produkčnej verzie; kvalita geometrickej rekonštrukcie bude hlavný neznámy faktor.
+10.1 Čo musí byť hotové ako prvé
+Môj návrh MVP:
+MVP – Vector Reconstruction
+Priorita P0
+Priebežný checklist
+
+0/12
+[ ] PNG/JPG import a preprocessing
+[ ] VTracer a Potrace integrácia
+[ ] Detekcia kruhov, elíps a polygónov
+[ ] Bézier fitting a optimalizácia
+[ ] Qwen3-VL integrácia
+[ ] SAM 2 segmentácia
+[ ] Clickable annotation UI
+[ ] Vzťahy medzi objektmi
+[ ] Preserve / Refine režimy
+[ ] SVG export
+[ ] Before/after porovnanie
+[ ] Lokálne ukladanie projektov
+Community training, cloud a kompletný dizajnový manuál by som zatiaľ pripravil architektonicky, ale implementoval až po overení základného enginu.
+11. Benchmarking a kontrola kvality
+Tu by som bol dosť prísny. Nechcem aplikáciu, ktorá vytvorí SVG a vyzerá dobre len na jednom obrázku.
+
+Potrebujeme vlastný benchmark dataset.
+Testovacie kategórie
+Kategória	Čo testujeme
+Geometrické logá	Kruhy, trojuholníky, symetria
+Organické logá	Nepravidelné krivky
+Minimalistické ikony	Hrúbky čiar a uzly
+Komplexné logá	Vrstvy, výrezy, prekrývanie
+Textové logá	OCR, fonty, kerning
+Infografiky	Zarovnanie a hierarchia
+Technické ilustrácie	Geometrická presnosť
+Nízke rozlíšenie	Rekonštrukcia poškodených predlôh
+Metriky
+Navrhujem sledovať:
+- Shape similarity.
+- Boundary IoU.
+- Chamfer distance.
+- Geometrickú odchýlku.
+- Počet zbytočných uzlov.
+- Počet správne identifikovaných objektov.
+- Symmetry error.
+- Topology preservation.
+- Editability score.
+- Čas spracovania.
+- Počet manuálnych opráv.
+A jedna veľmi dôležitá metrika:
+
+Human Correction Rate – koľko rozhodnutí AI musel používateľ opraviť.
+
+To bude jeden z najlepších ukazovateľov toho, či systém naozaj rozumie dizajnu.
+
+Pri hodnotení treba zároveň rozlišovať, či porovnávame s pôvodným rasterom alebo s jeho zamýšľaným profesionálnym návrhom. Pri Redesign totiž vizuálna zhoda s originálom nemusí byť cieľom.
+12. Významné riziká a rozhodnutia
+Riziko	Navrhované riešenie
+AI zmení identitu loga	Tvrdé obmedzenia a Preserve
+Nesprávne rozpoznaná symetria	User confirmation
+Príliš komplikované SVG	Node optimization
+Strata textovej editovateľnosti	OCR + font matching
+Zlé segmentovanie	SAM 2 + manuálne masky
+Nekvalitné tréningové dáta	Quality gates
+Únik súkromných obrázkov	Local-first + explicit consent
+Model sa po tréningu zhorší	Benchmark + rollback
+Neznáme licenčné obmedzenia	Licenčný register
+Nefunkčný export	Validácia v Inkscape a cieľových editoroch
+Ešte by som doplnil jednu dôležitú vec: pri technických ilustráciách, logách a infografikách musíme mať rôzne validačné profily. Nie je správne použiť rovnakú optimalizáciu na organickú ilustráciu a na technickú schému.
+13. Konkrétne GitHub a open-source základy
+Toto sú projekty, ktoré by som zaradil do technického prieskumu a následne do projektu ako závislosti alebo referencie.
+Computer vision & geometry
+- SAM 2 – segmentácia.
+- Florence-2 – vision model.
+- Qwen3-VL – multimodálne reasoning.
+- VTracer – raster-to-vector.
+- Potrace Python bindings – preveriť integráciu a licenciu.
+- Shapely – geometria.
+  
+  UI & document editing
+- React Konva – interaktívne objekty.
+- Fabric.js – canvas editor.
+- React Flow – vzťahové grafy.
+- Inkscape – SVG a export.
+  
+  Learning & training
+- Hugging Face PEFT – LoRA.
+- Hugging Face TRL – preference training.
+- Hugging Face Datasets – dataset pipeline.
+Pri každom modeli a knižnici treba pred distribúciou overiť aktuálnu licenciu konkrétneho kódu, checkpointu, závislostí a prípadných tréningových dát. Licencia kódu automaticky nepokrýva licenciu modelových váh.
+14. Moje finálne odporúčanie – ako projekt skutočne postaviť
+Ja by som z toho urobil dlhodobejší open-source projekt s modulárnou architektúrou, pričom samotný geometrický engine by bol nezávislý od konkrétneho UI a modelu.
+
+Od začiatku by som zaviedol tieto pravidlá:
+1. Žiadne hardcoded AI modely. Všetky musia byť vymeniteľné.
+2. Každý modul musí mať samostatné API a testy.
+3. Všetky AI výstupy musia byť validované.
+4. VFD musí uchovávať kompletnú editovateľnú štruktúru projektu.
+5. Každé používateľské rozhodnutie musí byť možné zaznamenať ako tréningový príklad.
+6. Osobné učenie a komunitné učenie musia byť oddelené.
+7. Aplikácia musí byť použiteľná aj bez cloudového pripojenia.
+8. Dizajnový manuál musí vychádzať zo skutočných geometrických dát, nie iba z textového opisu AI.
+9. Každý export musí prejsť validačnými testami.
+10. Musí existovať možnosť vrátiť sa k pôvodnému návrhu a ku každej predchádzajúcej verzii.
+Ešte jedna vec: navrhujem pridať Design Intelligence Profile
+Každý projekt by mal mať vlastný profil, ktorý určuje, aký typ dizajnéra má AI predstavovať.
+
+Napríklad:
+Geometric Minimalist
+
+Čisté geometrie, jednoduchosť, symetria.
+Organic Designer
+
+Prirodzené krivky, asymetria, plynulosť.
+Corporate Designer
+
+Konzistentnosť, profesionalita, použiteľnosť.
+Technical Designer
+
+Presnosť, proporcie, technické pravidlá.
+Tieto profily by nemali byť iba systémové prompty. Mali by predstavovať konfigurácie geometrických pravidiel, validačných metrík, preferencií a vhodných modelov.
+Čo by som urobil ako najbližší vývojový krok
+Odporúčam teraz vytvoriť skutočný projektový základ, nie iba ďalšiu dokumentáciu.
+
+Navrhovaná štruktúra repozitára:
+VectorForge/
+│
+├── apps/
+│   ├── web/                 # React frontend
+│   └── desktop/             # Neskôr Tauri
+│
+├── backend/
+│   ├── api/
+│   ├── orchestration/
+│   ├── projects/
+│   └── workers/
+│
+├── engines/
+│   ├── vision/
+│   ├── segmentation/
+│   ├── geometry/
+│   ├── vectorization/
+│   ├── refinement/
+│   └── validation/
+│
+├── ai/
+│   ├── providers/
+│   ├── models/
+│   ├── routing/
+│   └── prompts/
+│
+├── annotation/
+│   ├── object_detection/
+│   ├── relationships/
+│   └── interaction/
+│
+├── learning/
+│   ├── personal/
+│   ├── datasets/
+│   ├── training/
+│   └── community/
+│
+├── documentation/
+│   ├── brand_manual/
+│   └── export/
+│
+├── formats/
+│   ├── vfd/
+│   └── svg/
+│
+├── tests/
+│   ├── geometry/
+│   ├── vision/
+│   ├── quality/
+│   └── integration/
+│
+├── benchmarks/
+├── configs/
+├── docs/
+├── scripts/
+└── README.md
+Moje rozhodnutie: Začal by som samostatným Phase 0 + Phase 1. Najskôr postaviť a otestovať geometrické jadro na reálnych logách, ikonách a infografikách. Potom napojiť vision modely a klikateľné UI. Tak sa vyhneme situácii, keď máme pekné UI a množstvo AI funkcionality, ale samotné SVG výstupy sú nekvalitné.
+
+A ešte by som pred prvým commitom vytvoril ARCHITECTURE.md, ROADMAP.md, MODEL_CATALOG.md, DATA_POLICY.md, BENCHMARKS.md a CONTRIBUTING.md. To bude základ, podľa ktorého sa budú môcť orientovať aj OpenCode, Claude Code a ďalší agenti pracujúci na projekte.
+
+Toto je architektúra, ktorú by som považoval za dobrý základ na reálny vývoj VectorForge. 
+
+Vytvor kompletnú dokumentáciu a daj mi ju do žily, všetky briefings všetky myšlienky, spôsoby ako to urobiť, ako to bude fungovať, čo k tomu treba, modely sa budú sťahovať až po nainštalovaní appky, nech to je Windows Linux aj macos, a chcem rovno mať aj instalatory appiek nie ako webui
+Pripravím to ako kompletný VectorForge Project Documentation Pack, nie ako jeden dlhý Markdown súbor.
+
+Zahrniem všetky doterajšie nápady a technické rozhodnutia vrátane automatického a asistovaného režimu, geometrickej rekonštrukcie, interaktívneho označovania, lokálneho učenia, komunitného datasetu a generovania dizajnových manuálov.
+
+Zásadná požiadavka bude, že VectorForge bude natívna desktopová aplikácia pre Windows, Linux a macOS, nie webová aplikácia, ktorú treba otvárať v prehliadači.
+
+Modely sa nebudú automaticky pribaliť do inštalátora. Aplikácia ich bude vedieť vyhľadať, stiahnuť, overiť, nainštalovať a aktualizovať až po prvom spustení, podľa hardvéru a preferencií používateľa.
+VectorForge Documentation Pack
+
+Version 0.1.0 · 20 súborov · ZIP
+Vytvorené
+20
+Dokumentačných a konfiguračných súborov
+
+ Stiahnuť kompletnú dokumentáciu (ZIP)⁠
+Obsahuje:
+- Product brief a kompletné requirements.
+- Technickú architektúru a tech stack.
+- AI modely a Model Manager.
+- Geometry Engine a VFD formát.
+- Interaktívne UI a workflow.
+- Personal Learning a Community Training.
+- Brand Manual Generator.
+- Bezpečnosť, licencie a ochranu dát.
+- API kontrakty.
+- Benchmarking a roadmap.
+- Pokyny pre OpenCode a ďalších coding agentov.
+Inštalátory – cieľová distribúcia
+OS	Požadovaný výstup
+Windows	.exe + .msi
+Linux	.AppImage + .deb, neskôr .rpm
+macOS	.dmg podpísaný a notarizovaný
+Pre desktopovú vrstvu som zvolil Tauri 2 so samostatným Python sidecar runtime. Takto používateľ nemusí inštalovať Python ani Node.js. Tauri+2
+
+
+Modely budú samostatné dodatočné inštalácie cez Model Center, s kontrolou veľkosti, kompatibility a integrity. Napríklad Ollama umožňuje sťahovanie modelov cez API s priebehom a možnosťou pokračovať v prerušenom sťahovaní. GitHub+1
+
+
+Dôležité rozlíšenie: ZIP obsahuje kompletnú projektovú dokumentáciu a špecifikáciu inštalátorov, nie hotové .exe, .msi, .dmg a .AppImage. Tie vzniknú až po implementácii a zostavení aplikácie na príslušných platformách.
+Čo odporúčam ďalej
+Dokumentáciu by som použil ako základ nového GitHub repozitára VectorForge. Prvý coding-agent task by mal byť Phase 0: vytvoriť monorepo, desktop shell, Python runtime, CI buildy pre všetky tri OS a overiť prvé skutočné inštalátory ešte pred vývojom AI funkcionality.
+
+Tak budeme od začiatku budovať reálnu multiplatformovú aplikáciu, nie webový prototyp, ktorý sa až neskôr pokúsime zabaliť do desktopu.
+
+Taktiež vytvor základnú štruktúru, prikaldy kódov, všetky engines co budeme potrebovať, vizualizáciu UI, dynsmickost UI, všetky možné nastavenia a možnosti, providers, ale primárne chcem aby to bolo lokálne ale api nech to má tiež . Nájdi aj príklady online, GitHub a podobne, využijeme trochu reverse engineering tam kde môžeme aby sme si pomohli.
+Rozšírime VectorForge z dokumentačného návrhu na konkrétny implementačný blueprint vrátane skeletonu aplikácie, AI pipeline, jednotlivých engines, provider systému, UI a API integrácií.
+
+Jedna technická limitácia: momentálne mám dočasne nedostupnú funkciu Pythonu na vytváranie a balenie súborov. Preto zatiaľ nemôžem vytvoriť ani overiť nový ZIP. Predošlý ZIP VectorForge_Documentation_Pack_v0.1.0.zip zostáva dostupný; jeho obsah teraz nebudem predstierať, že som upravil. Môžem však pripraviť technický návrh a podklady priamo tu.
+1. Dôležitý objav: existujú projekty, z ktorých sa vieme veľa naučiť
+Našiel som niekoľko veľmi relevantných open-source projektov. Jeden z nich je dokonca mimoriadne blízky našej zamýšľanej aplikácii.
+1. Studi0Trace
+Veľmi relevantné
+Tauri 2 · Rust · Python · React
+
+Projekt kombinuje viacero tracing engines, automatický výber presetov, porovnávanie výsledkov a benchmarkovanie kvality.
+GitHub – Studi0Trace
+2. Open Vectorizer
+Geometrická rekonštrukcia
+Rust · WebAssembly · SVG
+
+Zaujímavý najmä tým, že dokáže rekonštruovať skutočné geometrické primitíva, napríklad kruhy a obdĺžniky, namiesto vytvárania množstva uzlov.
+GitHub – Open Vectorizer
+3. VTracer
+
+Rust · raster-to-vector
+
+Silný základ na farebné obrázky, fotografie, gradienty a vrstvené vektorové tvary.
+GitHub – VTracer
+4. Vectorizer
+
+VTracer · Potrace · SVG · PDF · EPS
+
+Praktický príklad samostatného self-hosted nástroja s live preview, presetmi a optimalizáciou SVG.
+GitHub – Vectorizer
+5. Tauri Desktop Software Template
+
+Tauri 2 · React 19 · TypeScript
+
+Vhodná referencia pre resizable panely, nastavenia, command palette, pluginy a multiplatformový desktop.
+GitHub – Desktop Template
+6. Tauri Python Sidecar
+
+Tauri 2 · FastAPI · Python
+
+Referencia pre zabalenie Python backendu ako súčasti natívnej aplikácie.
+GitHub – Tauri Python Sidecar
+Veľmi dôležité: Našiel som aj repozitár s názvom msitarzewski/vectorforge, ktorý už opisuje local-first raster-to-vector workbench. Pred založením nášho verejného repozitára preto musíme preveriť názov, aktuálny stav projektu a prípadnú kolíziu značky. GitHub – vectorforge.
+
+Z toho vyplýva jedna zásadná vec: nechcem, aby sme len vytvorili ďalší VTracer wrapper. Naša konkurenčná výhoda musí byť AI-assisted geometric reconstruction, sémantické rozpoznávanie objektov, opravovanie geometrie a interaktívna editácia.
+2. Navrhovaná architektúra VectorForge
+Rozdelil by som aplikáciu na samostatné moduly. Každý engine musí byť vymeniteľný bez toho, aby sme museli prerábať zvyšok aplikácie.
+VectorForge – system architecture
+Desktop Application
+
+Tauri 2 · React · TypeScript
+
+Canvas · Inspector · Layers · Settings · Model Center
+Application Core / Orchestrator
+
+Job queue · Workflow · Event bus · Undo/Redo · Plugin registry
+AI & Vision
+
+Segmentation, VLM, OCR, classification, local models
+Vector Engines
+
+Tracing, geometry, curves, primitives, optimization
+Providers
+
+Local inference, cloud APIs, custom endpoints
+Learning Engine
+
+Feedback, datasets, local fine-tuning, evaluation
+Python Runtime + Rust Native Core
+
+FastAPI · PyTorch · OpenCV · Rust geometry · SQLite
+Local
+
+Models, files, DB
+Optional cloud
+
+API providers
+Community
+
+Opt-in training
+2.1 Zásadné architektonické rozhodnutia
+Oblasť	Rozhodnutie
+Desktop	Tauri 2
+UI	React + TypeScript
+UI state	Zustand
+Server	Python FastAPI
+Native engine	Rust
+AI	PyTorch + ONNX Runtime podľa modelu
+Data	SQLite + súbory projektu
+Vector format	SVG + vlastný projektový formát
+Communication	Tauri IPC + WebSocket/SSE
+Plugin architecture	Manifest + registrácia capabilities
+API	Local REST API + optional cloud providers
+Python nebude vykonávať všetko. Rust bude vhodnejší na výpočtovo intenzívne geometrické operácie, validáciu SVG, transformácie, spracovanie ciest a rýchle rendering operácie.
+
+Python bude zodpovedný predovšetkým za AI, orchestration, preprocessing, model management a integráciu existujúcich knižníc.
+
+Dôležitá bezpečnostná požiadavka: Lokálny FastAPI server nebude automaticky vystavený do siete. Predvolene iba loopback, náhodný autentifikačný token, obmedzený CORS, kontrola požiadaviek a explicitné povolenie LAN režimu.
+3. Všetky potrebné engines
+Nechcem jeden univerzálny engine, ktorý robí všetko. Chcem systém špecialistov, ktorí spolupracujú.
+3.1 Vision & Recognition Engines
+Rozpoznávanie, čo sa na obrázku vlastne nachádza.
+Engine	Technológia / kandidát	Funkcia
+Image Analyzer	OpenCV	Analýza obrázka
+Object Segmentation	SAM 2	Výber jednotlivých objektov
+Object Detection	YOLO / GroundingDINO	Detekcia objektov
+Vision Language	Qwen-VL family	Pochopenie vizuálneho obsahu
+OCR	PaddleOCR	Text a jeho pozícia
+Text Layout	OCR + geometry	Zarovnanie a textové bloky
+Shape Recognition	OpenCV	Kruhy, línie, polygóny
+Color Analysis	OpenCV / custom	Paleta, kontrast, gradienty
+Symmetry Analysis	Custom Rust/Python	Symetria a osi
+Layer Detection	SAM 2 + heuristics	Oddelenie prvkov
+Background Removal	rembg / segmentation	Odstránenie pozadia
+SAM 2 je zaujímavý tým, že podporuje segmentáciu na základe bodov, oblastí aj automatické generovanie masiek. Jeho oficiálny repozitár uvádza licenciu Apache 2.0. Treba však počítať s pomerne náročným PyTorch prostredím a rozdielmi medzi platformami. GitHub+1
+
+3.2 Vectorization Engines
+Engine	Použitie	Priorita
+VTracer	Farebné obrázky, vrstvy	P0
+Potrace	Čisté čiernobiele logá	P0
+Open Vectorizer	Geometrické primitíva	P0
+Custom Contour Engine	Kontúry a masky	P0
+Centerline Tracer	Jednoduché línie a kresby	P1
+Bézier Reconstruction	Čistenie kriviek	P0
+Gradient Reconstruction	Gradienty a farebné prechody	P1
+Raster-to-Vector Hybrid	Kombinácia rasteru a vektora	P1
+Font Reconstruction	Text a typografia	P1
+Potrace a VTracer by som zachoval ako samostatné backendy. Majú rozdielne silné stránky. VTracer je vhodnejší na farebné vrstvy, Potrace na čisté obrysy. GitHub+1
+
+
+Pozor na licencie: Potrace je GPL-licencovaný projekt, takže spôsob jeho distribúcie a integrácie musíme právne preveriť. Nebudeme predpokladať, že každú knižnicu môžeme bez ďalších podmienok vložiť do proprietárneho balíka.
+3.3 Geometry Reconstruction Engine
+Toto bude najdôležitejšia časť celej aplikácie.
+
+Predstavme si, že AI vygeneruje logo, ktoré obsahuje:
+- kruh,
+- trojuholník,
+- dve symetrické krivky,
+- text,
+- farebný gradient.
+Bežný tracing vytvorí obrysy z pixelov. Náš systém sa pokúsi identifikovať pôvodnú geometriu a zrekonštruovať ju ako skutočné objekty.
+18
+Navrhujem tieto samostatné subsystémy:
+1. Primitive Detection – rozpoznávanie kruhov, elíps, obdĺžnikov, trojuholníkov.
+2. Curve Fitting – rekonštrukcia Bézierových kriviek.
+3. Symmetry Engine – detekcia osí a symetrických dvojíc.
+4. Constraint Solver – geometrické vzťahy a obmedzenia.
+5. Alignment Engine – zarovnávanie objektov.
+6. Spacing Engine – rovnomerné rozostupy.
+7. Topology Engine – kontrola uzavretých ciest, prienikov a otvorov.
+8. Shape Simplifier – odstránenie nepotrebných uzlov.
+9. Boolean Geometry – union, subtract, intersect, exclude.
+10. Stroke Engine – jednotné hrúbky a zakončenia.
+11. Typography Engine – práca s textom a fontami.
+12. Optical Correction Engine – vizuálne korekcie, ktoré nie sú čisto matematické.
+Geometrické constraints
+Napríklad:
+constraints = [    {"type": "equal_radius", "objects": ["circle_1", "circle_2"]},    {"type": "horizontal_alignment", "objects": ["shape_1", "shape_2"]},    {"type": "mirror", "axis": "vertical", "objects": ["left", "right"]},    {"type": "equal_spacing", "objects": ["item_1", "item_2", "item_3"]},    {"type": "tangent", "objects": ["curve_1", "circle_1"]},]
+Nie všetky vzťahy musia byť splnené. Každý constraint dostane váhu a confidence.
+
+Napríklad:
+- Symetria detegovaná s vysokou istotou: automaticky opraviť.
+- Približná symetria: navrhnúť používateľovi.
+- Zámerná asymetria: zachovať.
+- Nejasná geometria: ponechať pôvodný tvar.
+Kľúčové pravidlo: Geometrická dokonalosť nesmie automaticky znamenať zmenu dizajnového zámeru.
+3.4 Engines pre ďalšie typy grafiky
+Universal znamená, že neskončíme pri logách.
+Modul	Špecializácia
+Logo Engine	Značky, symboly, logotypy
+Icon Engine	Ikony, UI symboly
+Infographic Engine	Diagramy, šípky, popisky
+Chart Engine	Grafy a dátová vizualizácia
+Technical Drawing Engine	Schémy a technické ilustrácie
+Map Engine	Mapy, geografické tvary
+Illustration Engine	Vektorové ilustrácie
+Typography Engine	Textové kompozície
+Pattern Engine	Opakujúce sa vzory
+Brand System Engine	Farby, typografia, pravidlá značky
+Layout Engine	Kompozícia, grid a rozloženie
+Print Export Engine	PDF, EPS, tlačové podklady
+Pri technických výkresoch a grafoch musí byť možné zachovať presné rozmery, súradnice a hodnoty. AI nesmie svojvoľne upravovať dáta.
+4. Provider System – lokálne aj cloudové AI
+Toto by som navrhol ako samostatný systém, nie ako nastavenie priamo v jednotlivých engines.
+
+Každý engine si vyžiada capability, napríklad vision.segmentation, a provider manager vyberie kompatibilný model alebo API.
+4.1 Lokálni provideri
+Ollama
+
+Lokálne LLM a multimodálne modely
+
+Jednoduché sťahovanie, spúšťanie a správa modelov. API integrácia.
+GitHub
+llama.cpp
+
+GGUF · CPU · GPU offload
+
+Priama kontrola nad inference, vhodné pre lokálne LLM a niektoré multimodálne workflow.
+GitHub
+ONNX Runtime
+
+Vision · OCR · CPU/GPU/NPU
+
+Vhodný na spúšťanie špecializovaných modelov a optimalizáciu inference.
+GitHub
+PyTorch
+
+AI training · Vision · Fine-tuning
+
+Hlavný framework pre modely, ktoré potrebujú tréning alebo komplexnejšie inference.
+GitHub
+Ďalšie backendy:
+- Core ML – Apple Silicon.
+- DirectML – Windows kompatibilita.
+- CUDA – NVIDIA.
+- Vulkan – kompatibilné GPU.
+- ROCm – podporovaný AMD hardware.
+- OpenVINO – vybrané Intel CPU/GPU/NPU.
+Nemali by sme nútiť používateľa inštalovať všetky runtime. Model Center podľa hardvéru vyberie vhodnú cestu.
+4.2 Cloud provideri
+Provider	Využitie
+OpenAI API	Vision, multimodálne úlohy
+Anthropic API	Analýza a interpretácia
+Google Gemini	Vision a multimodálne spracovanie
+OpenRouter	Viacero modelov cez jedno API
+Azure AI	Enterprise integrácia
+Custom OpenAI-compatible	Vlastné servery
+Hugging Face Inference	Modely a inference endpointy
+Cloud nebude povinný. Všetky hlavné funkcie musia mať definované, či fungujú lokálne, cloudovo alebo v hybridnom režime.
+4.3 Provider interface
+Príklad rozhrania:
+from typing import Protocol, Anyclass AIProvider(Protocol):    id: str    capabilities: set[str]    async def health(self) -> dict:        ...    async def list_models(self) -> list[dict]:        ...    async def generate(        self,        capability: str,        model: str,        inputs: dict,        options: dict    ) -> dict:        ...    async def cancel(self, job_id: str) -> bool:        ...
+Provider nesmie vedieť nič o konkrétnom UI. UI komunikuje s orchestratorom, orchestrator s provider managerom.
+4.4 Routing a fallback
+Príklad:
+routing:
+  vision_analysis:
+    primary: local_qwen_vl
+    fallback: cloud_gemini
+    require_user_approval: true
+
+  segmentation:
+    primary: local_sam2
+    fallback: none
+
+  vectorization:
+    primary: local_vtracer
+    fallback: local_opencv
+
+  geometry_reconstruction:
+    primary: local_geometry_engine
+    fallback: cloud_vision_provider
+Pravidlá:
+- Preferovať lokálne.
+- Cloud použiť iba vtedy, ak je povolený.
+- Pred odoslaním obrázka do cloudu zobraziť, čo sa posiela.
+- Umožniť zakázať konkrétnych providerov.
+- Uchovávať API kľúče v OS keychain.
+- Fallback musí rešpektovať nastavené limity a rozpočet.
+5. UI – profesionálna desktopová aplikácia
+Chcem, aby sa VectorForge správal ako kombinácia profesionálneho grafického editora a AI pracoviska.
+
+Nie klasické webové UI s formulármi.
+5.1 Hlavné pracovné prostredie
+VECTORFORGE
+Workspace
+Tools
+Layers
+
+◉ Background
+
+◉ Symbol
+
+◉ Typography
+Canvas
+Vector
+Illustrative vector canvas
+100%
+
+1920 × 1920
+Inspector
+
+Selected object
+Circle
+Position X: 100
+
+Position Y: 100
+
+Radius: 67
+AI Suggestions
+High confidence
+Detected symmetry
+
+Suggested equal radius
+
+Clean up 4 nodes
+AI Pipeline · Geometry Engine · Ready
+
+Local inference
+Toto je iba koncept rozloženia, nie hotový grafický návrh.
+5.2 Dynamické UI
+Najdôležitejšie je, aby sa UI menilo podľa zvoleného engine a úlohy.
+
+Napríklad:
+- Vyberieš Logo Engine → zobrazia sa nastavenia geometrie, symetrie a typografie.
+- Vyberieš Infographic Engine → objavia sa grafy, textové bloky, šípky, spojnice a dátové zdroje.
+- Vyberieš Technical Drawing → rozmery, jednotky, mierka a presnosť.
+- Vyberieš Illustration Engine → farby, gradienty, vrstvy, kontúry.
+Žiadne statické nastavenia, ktoré nemajú pre danú úlohu význam.
+Nastavenia generované z engine schema
+Každý engine poskytne JSON Schema doplnenú o UI metadata:
+{
+  "id": "geometry.reconstruction",
+  "settings": [
+    {
+      "id": "symmetry_strength",
+      "type": "slider",
+      "label": "Symmetry strength",
+      "min": 0,
+      "max": 1,
+      "default": 0.75,
+      "step": 0.05,
+      "group": "geometry"
+    },
+    {
+      "id": "preserve_asymmetry",
+      "type": "toggle",
+      "default": true,
+      "group": "geometry"
+    },
+    {
+      "id": "curve_simplification",
+      "type": "select",
+      "options": ["low", "medium", "high"],
+      "default": "medium"
+    }
+  ]
+}
+Výhodou je, že keď pridáme nový engine, jeho nastavenia sa zobrazia automaticky bez nutnosti prerábať frontend.
+5.3 Interactive AI Annotation
+Toto považujem za jednu z najdôležitejších funkcií aplikácie.
+16
+Workflow:
+1. AI analyzuje obrázok.
+2. Rozdelí ho na kandidátne objekty.
+3. Vyznačí oblasti farebnými overlaymi.
+4. Používateľ klikne na objekt.
+5. Vyberie typ objektu, napríklad kruh, text, symbol, ornament, pozadie.
+6. Označí vzťah k ostatným objektom.
+7. Potvrdí alebo zamietne AI návrh.
+8. Reconstruction Engine použije tieto informácie.
+Napríklad jeden objekt môže mať:
+- typ: kružnica,
+- parent: logo_symbol,
+- relation: concentric_with,
+- symmetry: rotational_4,
+- importance: high,
+- confidence: 0.94.
+Používateľ bude môcť prepnúť režim:
+Režim	Správanie
+Fully Automatic	AI rozhoduje automaticky
+Assisted	AI navrhuje, používateľ potvrdzuje
+Manual	Používateľ označuje všetko
+Expert	Používateľ upravuje aj constraints a parametre
+6. Kompletný systém nastavení
+Nastavenia by som rozdelil do samostatných sekcií.
+General
+
+Jazyk, téma, workspace, automatické ukladanie
+Performance
+
+CPU, GPU, VRAM, RAM, threads, batch size
+AI & Models
+
+Modely, kvantizácia, kontext, download, cache
+Automation
+
+Workflow, triggers, retries, approval rules
+Vision
+
+Segmentation, OCR, detection, confidence
+Vectorization
+
+Tracing engines, paths, colors, curves
+Geometry
+
+Symmetry, constraints, tolerances, snapping
+Providers
+
+Local endpoints, cloud APIs, routing, fallback
+Plugins
+
+Engines, extensions, capabilities, permissions
+Learning
+
+Feedback, datasets, local training, sharing
+Brand & Export
+
+Color profiles, fonts, SVG, PDF, EPS, AI
+Privacy & Security
+
+Network permissions, telemetry, data retention
+Developer
+
+API, logs, debug, custom engines, scripting
+Navyše by som zaviedol tri úrovne nastavení:
+- Basic – bežný používateľ.
+- Advanced – detailnejšie nastavenia.
+- Expert – všetky parametre, experimentálne funkcie a custom konfigurácie.
+Každé nastavenie musí mať default, validáciu, popis, rozsah, prípadne závislosti a možnosť resetu.
+7. Repository – navrhovaná základná štruktúra
+Toto je štruktúra, ktorú by som reálne použil pri zakladaní projektu.
+VectorForge/
+│
+├── apps/
+│   └── desktop/
+│       ├── src/
+│       │   ├── app/
+│       │   ├── components/
+│       │   ├── canvas/
+│       │   ├── panels/
+│       │   ├── inspector/
+│       │   ├── settings/
+│       │   ├── model-center/
+│       │   ├── workflows/
+│       │   ├── annotations/
+│       │   ├── stores/
+│       │   ├── hooks/
+│       │   └── services/
+│       └── src-tauri/
+│
+├── backend/
+│   ├── api/
+│   ├── core/
+│   │   ├── orchestrator/
+│   │   ├── event_bus/
+│   │   ├── job_manager/
+│   │   ├── workflow_engine/
+│   │   ├── plugin_registry/
+│   │   └── settings_manager/
+│   │
+│   ├── engines/
+│   │   ├── vision/
+│   │   ├── segmentation/
+│   │   ├── ocr/
+│   │   ├── tracing/
+│   │   ├── geometry/
+│   │   ├── typography/
+│   │   ├── color/
+│   │   ├── infographic/
+│   │   ├── illustration/
+│   │   └── brand/
+│   │
+│   ├── providers/
+│   │   ├── local/
+│   │   ├── cloud/
+│   │   ├── custom/
+│   │   └── routing/
+│   │
+│   ├── models/
+│   │   ├── catalog/
+│   │   ├── manager/
+│   │   ├── download/
+│   │   ├── verification/
+│   │   └── hardware_detection/
+│   │
+│   ├── learning/
+│   │   ├── feedback/
+│   │   ├── dataset/
+│   │   ├── anonymization/
+│   │   ├── training/
+│   │   └── evaluation/
+│   │
+│   └── export/
+│       ├── svg/
+│       ├── pdf/
+│       ├── eps/
+│       ├── illustrator/
+│       └── affinity/
+│
+├── native/
+│   ├── geometry-core/
+│   ├── svg-core/
+│   ├── rendering-core/
+│   └── image-core/
+│
+├── shared/
+│   ├── schemas/
+│   ├── contracts/
+│   ├── types/
+│   └── presets/
+│
+├── plugins/
+│   ├── engines/
+│   ├── providers/
+│   └── exporters/
+│
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   ├── visual/
+│   ├── geometry/
+│   ├── performance/
+│   └── benchmarks/
+│
+├── docs/
+│   ├── architecture/
+│   ├── engines/
+│   ├── providers/
+│   ├── api/
+│   ├── ux/
+│   ├── security/
+│   └── decisions/
+│
+├── scripts/
+├── packaging/
+├── .github/
+│   └── workflows/
+│
+├── pyproject.toml
+├── package.json
+├── Cargo.toml
+├── README.md
+└── LICENSE
+Dôležité je oddelenie native, backend a apps. V budúcnosti tak môžeme napríklad použiť Geometry Core aj v CLI aplikácii alebo inom programe bez kopírovania kódu.
+7.1 Engine plugin kontrakt
+Každý engine musí implementovať rovnaký základný kontrakt.
+from typing import Protocolfrom pydantic import BaseModelclass EngineResult(BaseModel):    success: bool    output: dict    metrics: dict    warnings: list[str] = []class EngineContext(BaseModel):    project_id: str    job_id: str    input_asset_id: str    cancellation_requested: bool = Falseclass Engine(Protocol):    id: str    version: str    capabilities: set[str]    def get_schema(self) -> dict:        ...    async def initialize(self, config: dict) -> None:        ...    async def execute(        self,        context: EngineContext,        params: dict    ) -> EngineResult:        ...    async def shutdown(self) -> None:        ...
+Každý engine bude musieť definovať:
+- Verziu a kompatibilitu.
+- Potrebné závislosti.
+- Podporované formáty.
+- Hardvérové požiadavky.
+- Nastavenia a ich validáciu.
+- Výstupnú štruktúru.
+- Výkonnostné metriky.
+- Licenciu a pôvod závislostí.
+7.2 Príklad registrácie
+registry.register(    engine=VTracerEngine(),    metadata={        "id": "vector.tracing.vtracer",        "category": "vectorization",        "capabilities": [            "raster_to_svg",            "color_layers"        ],        "local": True,        "requires_model": False    })
+Engine Manager bude vedieť dynamicky zistiť dostupné engines a podľa ich metadát zostaviť používateľské rozhranie.
+8. Automatizovaný workflow engine
+Chcem, aby používateľ mohol vytvárať vlastné pipeline podobne ako v ComfyUI, ale prispôsobené vektorovej grafike.
+14
+Príklad workflow:
+Automatic Logo Reconstruction
+1. Image Import
+   
+   PNG / JPG / WEBP / clipboard
+2. Image Analysis
+   
+   Classification, colors, resolution, quality
+3. Object Segmentation
+   
+   SAM 2 / custom segmentation
+4. AI Annotation
+   
+   Objects, relations, text, confidence
+5. Geometry Reconstruction
+   
+   Primitives, curves, symmetry, constraints
+6. Vectorization
+   
+   VTracer / Potrace / custom
+7. Optimization & Validation
+   
+   SVG structure, topology, node count
+8. Human Review
+   
+   Optional interactive approval
+9. Export
+   
+   SVG / PDF / EPS / editable formats
+10. Brand Manual
+    
+    Logo rules, typography, palette, usage
+Každý krok musí podporovať:
+- Skip.
+- Retry.
+- Cancel.
+- Pause.
+- Change engine.
+- Change parameters.
+- Save intermediate result.
+- Restore previous state.
+- Branching a paralelné spracovanie.
+- Manual approval.
+- Error recovery.
+8.1 Workflow JSON
+{
+  "id": "logo-reconstruction-v1",
+  "mode": "assisted",
+  "nodes": [
+    {
+      "id": "analysis",
+      "engine": "vision.image_analysis",
+      "inputs": ["source_image"]
+    },
+    {
+      "id": "segmentation",
+      "engine": "vision.segmentation",
+      "inputs": ["analysis"]
+    },
+    {
+      "id": "geometry",
+      "engine": "geometry.reconstruction",
+      "inputs": ["segmentation"],
+      "approval_required": true
+    },
+    {
+      "id": "export",
+      "engine": "export.svg",
+      "inputs": ["geometry"]
+    }
+  ]
+}
+Workflow editor by mal mať aj jednoduchý režim pre bežných používateľov a pokročilý node editor pre expertov.
+9. Projektový formát a export
+Odporúčam vlastný formát .vforge.
+
+Nebude to len SVG premenované na inú príponu.
+
+Bude obsahovať:
+- Originálny obrázok.
+- Masky a segmentáciu.
+- Identifikované objekty.
+- Geometrické constraints.
+- Vektorové vrstvy.
+- AI anotácie.
+- Confidence scores.
+- História zmien.
+- Použité engines a ich verzie.
+- Použité modely a ich verzie.
+- Exportné nastavenia.
+- Voliteľné tréningové anotácie.
+Príklad:
+project.vforge
+│
+├── manifest.json
+├── source/
+│   └── original.png
+├── assets/
+│   ├── masks/
+│   └── previews/
+├── geometry/
+│   ├── objects.json
+│   └── constraints.json
+├── vectors/
+│   └── artwork.svg
+├── annotations/
+│   └── review.json
+├── history/
+│   └── operations.json
+└── exports/
+Výsledné SVG bude samostatne exportovateľné a nebude závislé od VectorForge.
+Exportné formáty
+Formát	Použitie
+SVG	Primárny editovateľný vektor
+PDF	Tlač a zdieľanie
+EPS	Staršie grafické workflow
+DXF	Technické vektorové podklady
+PNG	Rasterizovaný náhľad
+WebP	Webové výstupy
+AI	Adobe Illustrator kompatibilita
+AFDESIGN	Affinity Designer kompatibilita
+Pri .ai a .afdesign treba rozlišovať medzi skutočne natívnym editovateľným súborom a súborom, ktorý aplikácia iba dokáže importovať. SVG/PDF budú primárne výstupy; natívne formáty budeme riešiť cez zdokumentované importné/exportné mechanizmy a testovanie kompatibility.
+10. Learning & Training System
+Toto by som od začiatku navrhol ako samostatný produktový subsystém.
+
+Nechceme zbierať len obrázky. Chceme zbierať informácie o tom, ako používateľ opravil AI rekonštrukciu.
+10.1 Čo sa môže zbierať
+Dáta	Lokálne	Komunitné zdieľanie
+Originálny obrázok	Voliteľne	Samostatný súhlas
+Segmentačné masky	Áno	Voliteľne
+AI návrhy	Áno	Voliteľne
+Používateľské opravy	Áno	Voliteľne
+Geometrické constraints	Áno	Voliteľne
+Finálne SVG	Áno	Voliteľne
+Engine metrics	Áno	Voliteľne
+Model performance	Áno	Voliteľne
+Predvolené nastavenie musí byť lokálne spracovanie bez odosielania dát.
+
+Samotné anonymizovanie nestačí: logo môže obsahovať identifikovateľnú značku alebo chránený dizajn. Preto musí byť komunitné zdieľanie samostatne povolené, s možnosťou prezrieť presný obsah balíka ešte pred odoslaním.
+10.2 Tri vrstvy učenia
+1. Personal feedback: systém si pamätá preferencie používateľa.
+2. Local training: používateľ môže vytvárať vlastný dataset a fine-tunovať kompatibilné modely.
+3. Community training: dobrovoľne zdieľané datasety a feedback na serveri.
+Odporúčam začať s učením preferencií, výberom engine a rankingom výsledkov. Fine-tuning vision modelov bude až ďalšia fáza.
+
+Nie každá oprava potrebuje trénovanie neurónovej siete. Často stačí upraviť parametre, ranking alebo pravidlá geometrického rekonštruovania.
+11. Benchmarking – ako budeme vedieť, či AI naozaj zlepšuje výsledky
+Toto je mimoriadne dôležité.
+
+Studi0Trace má zaujímavý prístup: porovnáva engines, rasterizuje ich výsledky späť a meria vizuálnu aj štrukturálnu kvalitu. Dokonca poskytuje dynamické engine schemas a presety s meranými výsledkami. Toto je architektonický vzor, ktorý by som si osvojil. GitHub
+
+
+Navrhujem tieto metriky:
+Metrika	Čo meria
+SSIM	Vizuálna podobnosť
+ΔE2000	Farebná odchýlka
+Edge F1	Podobnosť hrán
+Geometry Error	Geometrická odchýlka
+Symmetry Error	Odchýlka symetrie
+Primitive Recovery	Správnosť primitív
+Node Count	Počet uzlov
+Path Count	Počet ciest
+File Size	Veľkosť SVG
+Processing Time	Čas spracovania
+Human Acceptance	Akceptácia používateľom
+A hlavne vytvoriť vlastný benchmark dataset s kategóriami:
+- Geometrické logá.
+- Organické logá.
+- Textové logá.
+- Gradientové logá.
+- Ikony.
+- Infografiky.
+- Technické diagramy.
+- Nízka kvalita obrázkov.
+- Generované AI obrázky.
+Nechceme optimalizovať iba na podobnosť pixelov. Niekedy môže byť geometricky čisté logo s menším počtom ciest lepším výsledkom než takmer dokonalá pixelová kópia s tisíckami uzlov.
+12. Reverse engineering – čo preskúmame a ako
+Toto bude samostatná výskumná fáza.
+
+Nebudeme kopírovať cudzie aplikácie. Budeme skúmať ich verejne dostupné správanie, zdokumentované formáty, algoritmy a licencované open-source implementácie.
+Projekt	Čo preskúmať
+Adobe Illustrator	Image Trace, paths, export
+Inkscape	Trace Bitmap, SVG internals
+Affinity Designer	SVG import, boolean operácie
+Vectorizer.ai	Kvalita a štruktúra výstupov
+Recraft	Generovanie vektorovej grafiky
+VTracer	Farebné vrstvy a clustering
+Potrace	Krivky a kontúry
+Studi0Trace	Presety, benchmarking, architektúra
+Open Vectorizer	Primitive recovery
+ComfyUI	Node workflow a dynamické parametre
+12
+Metodika
+1. Vybrať rovnaký testovací obrázok.
+2. Spracovať ho v každom dostupnom nástroji.
+3. Exportovať SVG/PDF, ak to nástroj umožňuje.
+4. Porovnať počet ciest a uzlov.
+5. Porovnať geometriu a farby.
+6. Otestovať editovateľnosť.
+7. Zaznamenať chyby a obmedzenia.
+8. Zistiť, ktoré funkcie vieme implementovať vlastnými algoritmami.
+9. Zdokumentovať licencie a pôvod jednotlivých riešení.
+Nebudeme obchádzať DRM, prihlasovacie bariéry, platené API ani kopírovať proprietárny zdrojový kód. Pri proprietárnych produktoch sa budeme držať verejného správania a legálnych testovacích výstupov. Pri open-source projektoch budeme rešpektovať licencie, atribúciu a podmienky distribúcie.
+13. Model Center – inštalácia až po nainštalovaní aplikácie
+Toto musí byť súčasťou aplikácie, nie externý návod.
+Model Center
+Local-first
+Hardware detection
+CPU · GPU · VRAM · RAM · NPU · Storage
+
+Runtime compatibility and estimated memory requirements
+Available model categories
+Vision Language Models
+
+Image understanding and classification
+Optional
+Segmentation
+
+SAM 2 and alternative models
+Optional
+OCR
+
+Text and layout detection
+Optional
+Geometry AI
+
+Specialized reconstruction models
+Optional
+Embedding Models
+
+Similarity and retrieval
+Optional
+Installation options
+- Download model.
+- Select quantization.
+- Select runtime.
+- Select installation location.
+- Verify checksum.
+- Update / uninstall.
+- Download pause / resume.
+- Manage model versions.
+Modely budú mať manifesty obsahujúce licenciu, zdroj, SHA-256, podporované runtimes, hardvérové požiadavky a kompatibilitu.
+
+Dôležité je, aby sme nikdy automaticky nesťahovali desiatky GB modelov pri prvom spustení.
+
+Používateľ si vyberie Basic Installation alebo Custom Installation.
+14. Technológie, ktoré by som definitívne zaradil do výskumu
+Niektoré technológie sú kandidáti na priamu integráciu, iné len referenčné projekty.
+Technológia	Úloha
+VTracer	Farebný tracing
+Open Vectorizer	Geometrické primitíva
+Tesseract	OCR alternatíva
+SAM 2	Segmentácia
+OpenCV	Image processing
+SVGO	SVG optimalizácia
+resvg	SVG rendering
+Lyon	2D geometria a tessellation
+Tauri	Desktop framework
+ComfyUI	Workflow architektúra
+Ollama	Local AI runtime
+llama.cpp	Local LLM runtime
+Každý kandidát prejde pred integráciou:
+- License audit.
+- Security audit.
+- Performance benchmark.
+- Cross-platform compatibility test.
+- Maintenance/activity check.
+- Dependency audit.
+15. Implementačný plán
+Nezačínal by som generovaním loga ani AI modelmi. Najprv potrebujeme stabilný desktopový základ.
+VectorForge development roadmap
+1. Phase 0 – Foundation
+   Prvá priorita
+   - Monorepo.
+   - Tauri desktop.
+   - React UI.
+   - Rust core.
+   - Python sidecar.
+   - SQLite.
+   - Logging a event bus.
+   - CI/CD pre Windows, Linux, macOS.
+2. Phase 1 – Vectorization MVP
+   - Import obrázkov.
+   - VTracer.
+   - Potrace podľa licenčného modelu.
+   - SVG rendering.
+   - Live preview.
+   - Zoom/pan.
+   - Porovnávanie engines.
+   - Export SVG/PDF.
+3. Phase 2 – Geometry Engine
+   - Shape detection.
+   - Circle/ellipse recovery.
+   - Bézier reconstruction.
+   - Symmetry.
+   - Constraints.
+   - Node optimization.
+   - Geometric benchmark.
+4. Phase 3 – AI Integration
+   - Model Center.
+   - Local providers.
+   - Vision models.
+   - Segmentation.
+   - OCR.
+   - AI annotations.
+   - Cloud providers.
+5. Phase 4 – Advanced UI & Automation
+   - Dynamic engine settings.
+   - Workflow editor.
+   - Approval system.
+   - Plugin system.
+   - Custom presets.
+   - Batch processing.
+6. Phase 5 – Learning
+   - Feedback collection.
+   - Personal preferences.
+   - Local datasets.
+   - Evaluation.
+   - Fine-tuning.
+   - Optional community contribution.
+7. Phase 6 – Brand Manual & Universal
+   - Logo design manual.
+   - Typography rules.
+   - Color specifications.
+   - Usage guidelines.
+   - Infographics.
+   - Technical drawings.
+   - Advanced export.
+16. Čo by som ešte upravil oproti pôvodnému konceptu
+Mám päť zásadných odporúčaní:
+
+1. Oddeliť AI od geometrie. AI má rozumieť dizajnu, ale samotné matematické rekonštruovanie má byť deterministické vždy, keď je to možné.
+
+2. Zaviesť engine benchmarking od prvého dňa. Každý engine musí dokazovať, že prináša zlepšenie.
+
+3. Vytvoriť vlastný objektový graf. SVG bude exportný formát, ale interný dokument musí vedieť reprezentovať objekty, vzťahy, constraints a históriu.
+
+4. Nerobiť z fine-tuningu podmienku funkčnosti. Väčšina aplikácie musí fungovať aj bez tréningu vlastného modelu.
+
+5. Neuzamknúť aplikáciu na jeden AI runtime. Používateľ má mať možnosť používať Ollama, llama.cpp, ONNX, vlastné API aj ďalšie kompatibilné runtimes.
+17. Moje finálne technologické rozhodnutia
+Odporúčaný základ
+Proposed stack
+Komponent	Výber
+Desktop	Tauri 2
+Frontend	React + TypeScript
+Styling	Tailwind + shadcn/ui
+State	Zustand
+Canvas	Konfigurovateľná SVG/Canvas vrstva
+Backend	Python + FastAPI
+Native core	Rust
+Database	SQLite
+Vector format	SVG
+Project format	VForge
+AI	PyTorch + ONNX
+Local LLM	Ollama + llama.cpp
+Workflow	Custom DAG engine
+Tests	Pytest + Vitest + Rust tests
+Packaging	Tauri bundler + GitHub Actions
+Ešte jedna strategická vec: názov VectorForge by som zatiaľ považoval za pracovný. Existencia rovnomenného GitHub projektu s podobným zameraním je dôvod na preverenie značky pred verejným vydaním.
+18. Čo musí obsahovať ďalšia verzia dokumentácie
+Rozšírenie by som označil VectorForge v0.2.0 – Engineering Blueprint.
+Súbor	Obsah
+18_REPOSITORY_STRUCTURE.md	Kompletný strom
+19_ENGINE_CATALOG.md	Všetky engines a kontrakty
+20_PROVIDER_ARCHITECTURE.md	Lokálni a cloud provideri
+21_MODEL_CENTER.md	Modely, download, runtimes
+22_GEOMETRY_ALGORITHMS.md	Matematické algoritmy
+23_DYNAMIC_UI.md	Dynamické UI a schemas
+24_UI_DESIGN_SYSTEM.md	Dizajn a komponenty
+25_WORKFLOW_ENGINE.md	Automation a DAG
+26_PLUGIN_SYSTEM.md	Plugin API
+27_API_SPECIFICATION.md	REST, WebSocket, eventy
+28_LEARNING_SYSTEM.md	Dataset a tréning
+29_BENCHMARK_SYSTEM.md	Testovanie kvality
+30_REVERSE_ENGINEERING.md	Research a analýza konkurencie
+31_CODE_EXAMPLES.md	Funkčné príklady implementácie
+32_SECURITY_AND_LICENSE_AUDIT.md	Licencie a bezpečnosť
+33_IMPLEMENTATION_TASKS.md	Konkrétne úlohy pre coding agentov
+K tomu patrí skutočný starter monorepo, ukážkové implementácie pluginov, engine kontrakty, API, ukážkový workflow, UI prototyp a testovacie fixtures.
+
+Môj návrh: ďalšiu fázu už nebudeme robiť iba ako dokumentáciu. Pripravíme dokumentáciu a reálny starter codebase ako jeden konzistentný balík, aby OpenCode mohol začať implementovať bez toho, aby si musel domýšľať architektúru, API alebo správanie jednotlivých modulov.

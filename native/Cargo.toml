@@ -1,0 +1,3 @@
+[workspace]
+members = ["geometry-core", "svg-core"]
+resolver = "2"

@@ -34,9 +34,6 @@ models/
 datasets/
 *.vfd
 
-# Local sample images (user-provided test corpus; not committed)
-testdata/samples/
-
 # Environment and secrets
 .env
 .env.*

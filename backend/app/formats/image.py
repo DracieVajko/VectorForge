@@ -65,11 +65,20 @@ def image_info(path: str | Path) -> ImageInfo:
         )
 
 
+def _flatten_alpha(image: Image.Image) -> Image.Image:
+    """Composite transparency onto white; transparent pixels are background."""
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(background, rgba).convert("RGB")
+    return image
+
+
 def dominant_colors(image: Image.Image, count: int = 5) -> list[tuple[str, float]]:
     """Most frequent colors as ``(#rrggbb, share)``, sorted by share."""
     if count < 1:
         raise ImageError("count must be at least 1")
-    rgb = image.convert("RGB")
+    rgb = _flatten_alpha(image).convert("RGB")
     quantized = rgb.quantize(colors=count, method=Image.Quantize.MEDIANCUT)
     palette = quantized.getpalette() or []
     total = quantized.width * quantized.height
@@ -87,7 +96,7 @@ def preprocess_for_tracing(image: Image.Image, max_side: int = TRACING_MAX_SIDE)
     """Grayscale, downscaled, contrast-normalized input for contour tracing."""
     if max_side < 1:
         raise ImageError("max_side must be at least 1")
-    processed = image.convert("L")
+    processed = _flatten_alpha(image).convert("L")
     longest = max(processed.width, processed.height, 1)
     if longest > max_side:
         scale = max_side / longest

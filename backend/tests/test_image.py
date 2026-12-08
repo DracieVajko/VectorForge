@@ -16,6 +16,13 @@ from app.formats.image import (
 )
 
 SAMPLES = Path(__file__).resolve().parents[2] / "testdata" / "samples"
+SAMPLE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+
+
+def sample_images() -> list[Path]:
+    if not SAMPLES.exists():
+        return []
+    return sorted(p for p in SAMPLES.iterdir() if p.suffix.lower() in SAMPLE_SUFFIXES)
 
 
 def save_image(path: Path, size=(100, 50), mode="RGB", color=(255, 0, 0), fmt=None) -> Path:
@@ -95,10 +102,16 @@ class TestPreprocess:
         with pytest.raises(ImageError):
             preprocess_for_tracing(Image.new("RGB", (10, 10)), max_side=0)
 
+    def test_transparent_pixels_are_background(self) -> None:
+        image = Image.new("RGBA", (10, 10), (0, 0, 0, 0))  # fully transparent
+        processed = preprocess_for_tracing(image)
+        assert processed.getpixel((5, 5)) == 255  # white background
+        assert dominant_colors(image, 1)[0][0] == "#ffffff"
+
 
 @pytest.mark.parametrize(
     "sample",
-    sorted(SAMPLES.glob("*")) if SAMPLES.exists() else [],
+    sample_images(),
     ids=lambda p: p.name,
 )
 def test_local_sample_loads(sample: Path) -> None:

@@ -84,6 +84,14 @@ cargo test
 
 On Windows machines without MSVC build tools, use the GNU toolchain instead: `rustup toolchain install stable-x86_64-pc-windows-gnu` and `cargo +stable-x86_64-pc-windows-gnu test`. The Tauri desktop shell itself still requires the MSVC toolchain.
 
+## Test data
+
+`testdata/samples/` contains **AI-generated test images** (Gemini and ChatGPT).
+They are completely random, invented by the AI without a specific prompt, and
+do not represent anything real or any specific object or brand. They exist only
+to exercise the import, preprocessing, contour, OCR and font-matching pipelines.
+See `testdata/samples/README.md`.
+
 ## Principles
 
 1. No hardcoded AI models — every model is replaceable through the provider interface.

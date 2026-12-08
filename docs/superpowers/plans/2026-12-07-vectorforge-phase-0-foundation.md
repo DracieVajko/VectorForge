@@ -82,5 +82,6 @@
 
 - [x] PNG/JPEG/WEBP import with format and pixel-limit validation (Pillow).
 - [x] Dominant color extraction and tracing preprocessing (grayscale, downscale, autocontrast).
-- [x] Local sample corpus moved to `testdata/samples/` (untracked, 11 images: logos, text, complex art) and verified by a parametrized test plus the `scripts/analyze_samples.py` report.
-- [ ] Contour extraction from the preprocessed image (needs OpenCV, or a Rust edge/contour implementation).
+- [x] Local sample corpus moved to `testdata/samples/` (11 AI-generated images: logos, text, complex art; provenance documented in `testdata/samples/README.md`) and verified by a parametrized test plus the `scripts/analyze_samples.py` report.
+- [x] Contour extraction from the preprocessed image: marchings squares (`backend/app/engines/contour.py`) with 4-connectivity saddle resolution, ring stitching, Douglas-Peucker simplification and area filtering (13 tests).
+- [ ] Feed the Rust geometry core with the extracted contours (IPC bridge) and compare reconstruction quality on the sample corpus.

@@ -16,10 +16,14 @@ commands, so the result opens identically everywhere.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 # Control-point offset for a quarter circle as a cubic Bézier.
 KAPPA = 0.5522847498307936
+
+# Path data tokenizer, shared by the baking helpers.
+_PATH_TOKEN = re.compile(r"[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
 
 Point = tuple[float, float]
 Transform = tuple[float, float, float, float, float, float]
@@ -217,18 +221,9 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
     return None
 
 
-_TOKEN = None
-
-
 def _bake_path_data(data: str, transform: Transform) -> str:
     """Apply a matrix to absolute SVG path data (M/L/C/Q/Z)."""
-    import re
-
-    global _TOKEN
-    if _TOKEN is None:
-        _TOKEN = re.compile(r"[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
-
-    tokens = _TOKEN.findall(data)
+    tokens = _PATH_TOKEN.findall(data)
     out: list[str] = []
     index = 0
     command = ""
@@ -253,3 +248,34 @@ def _bake_path_data(data: str, transform: Transform) -> str:
             out.append(f"{_n(bx)} {_n(by)}")
             index += 2
     return " ".join(out)
+
+def flatten_with_transforms(
+    document,
+) -> list[tuple[object, Transform]]:
+    """Visible objects in draw order, each with its full ancestor transform.
+
+    Needed by PDF and EPS, which have no nesting: a shape inside a transformed
+    group must carry the combined matrix or it lands in the wrong place.
+    """
+    from app.formats.transforms import IDENTITY, multiply
+
+    children: dict[str | None, list] = {}
+    for obj in document.objects.values():
+        children.setdefault(obj.parent_id, []).append(obj)
+    for group in children.values():
+        group.sort(key=lambda o: (o.z_index, o.object_id))
+
+    result: list[tuple[object, Transform]] = []
+
+    def walk(obj, inherited: Transform) -> None:
+        if not obj.visible:
+            return
+        own = tuple(obj.transform) if len(obj.transform) == 6 else IDENTITY
+        combined = multiply(inherited, own)
+        result.append((obj, combined))  # type: ignore[arg-type]
+        for child in children.get(obj.object_id, []):
+            walk(child, combined)
+
+    for root in children.get(None, []):
+        walk(root, IDENTITY)
+    return result

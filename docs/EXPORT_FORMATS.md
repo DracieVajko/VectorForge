@@ -47,6 +47,18 @@ GET /api/v1/export/formats          # what this build supports
 the source mask. Current corpus result: **mean IoU 0.970** over 11 samples
 (range 0.87-0.999), i.e. the reconstruction covers ~97% of the source ink.
 
+`scripts/verify_pdf.py` re-parses every generated PDF with **pypdf** and checks
+the page size, vector operators and stroke/fill counts. pypdf is a
+verification-only tool, not a project dependency:
+
+```bash
+backend/.venv/Scripts/python -m pip install pypdf   # verification only
+backend/.venv/Scripts/python scripts/verify_pdf.py
+```
+
+`scripts/e2e_flow.py` starts the sidecar and runs the whole application flow
+over HTTP: sample -> reconstruction -> project save -> export in every format.
+
 Known limitation: each contour becomes its own shape, so nested rings are drawn
 as separate filled areas rather than cut-outs. Use `fill-rule="evenodd"` in an
 editor if you need holes.

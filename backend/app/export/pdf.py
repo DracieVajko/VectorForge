@@ -14,11 +14,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.export.bake import bake_geometry, commands_to_path  # noqa: F401  (re-exported use)
+from app.export.bake import bake_geometry, flatten_with_transforms
 from app.formats.document import ProjectDocument, VectorObject
 
 DEFAULT_FILL = (0.0, 0.0, 0.0)
 DEFAULT_STROKE_WIDTH = 1.0
+DEFAULT_FONT_SIZE = 16.0
+DEFAULT_FONT = "Helvetica"
 
 
 class PdfError(Exception):
@@ -122,9 +124,38 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
     return operations
 
 
-def _object_path(element: VectorObject, height: float) -> tuple[list[str], bool, bool] | None:
+def _text_ops(element: VectorObject, height: float) -> list[str] | None:
+    """Draw a text object with the Base-14 font (no embedding needed)."""
+    content = str(element.geometry.get("content", ""))
+    if not content.strip():
+        return None
+    try:
+        size = float(element.style.get("font-size", DEFAULT_FONT_SIZE))
+        x = float(element.geometry.get("x", 0))
+        y = float(element.geometry.get("y", 0))
+    except (TypeError, ValueError):
+        return None
+
+    fill = parse_color(element.style.get("fill")) or DEFAULT_FILL
+    # Escape PDF string delimiters.
+    escaped = content.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
+    # SVG y is the baseline; PDF y grows upward.
+    return [
+        " ".join(_num(c) for c in fill) + " rg",
+        "BT",
+        f"/F1 {_num(size)} Tf",
+        f"{_num(x)} {_num(height - y)} Td",
+        f"({escaped}) Tj",
+        "ET",
+    ]
+
+
+def _object_path(
+    element: VectorObject,
+    height: float,
+    transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+) -> tuple[list[str], bool, bool] | None:
     """Build PDF ops for one object: (ops, filled, stroked)."""
-    transform = tuple(element.transform) if len(element.transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
     if baked is None:
         return None
@@ -181,10 +212,13 @@ def export_pdf(
         raise PdfError("page size must be positive")
 
     page = _Page(page_width, page_height)
-    for element in document.objects.values():
-        if not element.visible:
+    for element, combined in flatten_with_transforms(document):
+        if element.type == "text":
+            text_ops = _text_ops(element, page_height)
+            if text_ops:
+                page.operations.extend(text_ops)
             continue
-        built = _object_path(element, page_height)
+        built = _object_path(element, page_height, combined)
         if built is None:
             continue
         page.operations.extend(built[0])

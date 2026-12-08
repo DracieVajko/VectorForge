@@ -37,6 +37,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Export formats for real applications: transform baking (`bake.py`), SVG profiles (`standard`/`flattened`/`blender`), vector PDF writer, EPS writer, and `/api/v1/projects/{id}/export/{svg,pdf,eps}` (46 tests; 287 backend tests total).
 - Fixed a coordinate-space bug: reconstruction returned contours in the downscaled tracing space while exports declared the original canvas size, so every size-constrained export was wrong by the trace scale.
 - `scripts/measure_fidelity.py`: rasterizes the exported SVG and compares it with the source mask. Mean IoU 0.970 over the sample corpus.
+- Debug pass over edge cases (36 tests): empty/zero-size/negative geometry, 1x1 and uniform images, 200-level nesting, unicode text, malformed CLI input, script injection through styles.
+- Fixed: nested group transforms were dropped by the `flattened`/`blender` SVG profiles, PDF and EPS, so shapes inside transformed groups landed in the wrong place.
+- Fixed: text objects were silently dropped from PDF and EPS; they are now written with the Base-14 font.
+- `scripts/verify_pdf.py` (pypdf, verification only) and `scripts/e2e_flow.py` (full HTTP flow).
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

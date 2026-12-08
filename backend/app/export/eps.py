@@ -7,7 +7,7 @@ because PostScript is y-up.
 
 from __future__ import annotations
 
-from app.export.bake import bake_geometry
+from app.export.bake import bake_geometry, flatten_with_transforms
 from app.export.pdf import PdfError, parse_color, path_to_pdf_ops
 from app.formats.document import ProjectDocument
 
@@ -55,15 +55,29 @@ def export_eps(
         "gsave",
     ]
 
-    for element in document.objects.values():
-        if not element.visible:
+    for element, combined in flatten_with_transforms(document):
+        if element.type == "text":
+            content = str(element.geometry.get("content", ""))
+            if content.strip():
+                try:
+                    size = float(element.style.get("font-size", 16.0))
+                    x = float(element.geometry.get("x", 0))
+                    y = float(element.geometry.get("y", 0))
+                except (TypeError, ValueError):
+                    continue
+                escaped = content.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
+                lines.extend(
+                    [
+                        "gsave",
+                        f"/Helvetica findfont {size:.4f} scalefont setfont",
+                        f"{x:.4f} {page_height - y:.4f} moveto",
+                        f"({escaped}) show",
+                        "grestore",
+                    ]
+                )
             continue
-        transform = (
-            tuple(element.transform)
-            if len(element.transform) == 6
-            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        )
-        baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
+
+        baked = bake_geometry(element.geometry, combined)  # type: ignore[arg-type]
         if baked is None:
             continue
         _, path_data = baked

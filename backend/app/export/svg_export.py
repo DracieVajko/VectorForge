@@ -26,7 +26,7 @@ from typing import Any, Literal
 
 from app.export.bake import bake_geometry
 from app.formats.document import ProjectDocument, VectorObject
-from app.formats.transforms import format_transform, is_identity
+from app.formats.transforms import format_transform, is_identity, multiply
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -151,7 +151,11 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
     return None
 
 
-def _baked_element(obj: VectorObject, profile: Profile) -> ET.Element | None:
+def _baked_element(
+    obj: VectorObject,
+    profile: Profile,
+    transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+) -> ET.Element | None:
     """Every shape as a single cubic path with transforms folded in."""
     if obj.type == "group":
         return ET.Element("g")
@@ -168,11 +172,6 @@ def _baked_element(obj: VectorObject, profile: Profile) -> ET.Element | None:
         element.text = str(obj.geometry.get("content", ""))
         return element
 
-    transform = (
-        tuple(obj.transform)
-        if len(obj.transform) == 6
-        else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-    )
     baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
     if baked is None:
         # Fall back to the native element so nothing is silently dropped.
@@ -232,20 +231,32 @@ def export_svg(
 
     baked = options.profile in ("flattened", "blender")
 
-    def append_object(parent: ET.Element, obj: VectorObject) -> None:
+    def append_object(
+        parent: ET.Element,
+        obj: VectorObject,
+        inherited: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    ) -> None:
         if not obj.visible:
             return  # invisible objects hide their whole subtree
-        element = _baked_element(obj, options.profile) if baked else _geometry_element(obj)
+
+        # Baked profiles fold the whole ancestor chain into the coordinates.
+        own = obj.transform if len(obj.transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        combined = multiply(inherited, own) if baked else own
+
+        if baked:
+            element = _baked_element(obj, options.profile, combined)
+        else:
+            element = _geometry_element(obj)
         if element is None:
             return
         _apply_style(element, obj.style)
-        if not baked and not is_identity(obj.transform):
-            element.set("transform", format_transform(obj.transform))
+        if not baked and not is_identity(own):
+            element.set("transform", format_transform(own))
         if options.include_names and obj.name:
             element.set("id", _safe_id(obj.name, obj.object_id))
 
         for child in children.get(obj.object_id, []):
-            append_object(element, child)
+            append_object(element, child, combined if baked else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         parent.append(element)
 
     for obj in children.get(None, []):
@@ -261,7 +272,7 @@ def _safe_id(name: str, fallback: str) -> str:
 
 
 def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, float] | None:
-    """Bounding box of every visible object, transforms included.
+    """Bounding box of every visible drawable object, transforms included.
 
     Uses the baked path coordinates, which are the only values that stay
     correct once primitives become curves and transforms are folded in.
@@ -270,21 +281,9 @@ def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, fl
     ys: list[float] = []
 
     for obj in document.objects.values():
-        if not obj.visible or obj.type != "primitive" and obj.geometry.get("type") not in (
-            "circle",
-            "ellipse",
-            "rect",
-            "polygon",
-            "polyline",
-            "path",
-        ):
+        if not obj.visible:
             continue
-        transform = (
-            tuple(obj.transform)
-            if len(obj.transform) == 6
-            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        )
-        baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
+        baked = bake_geometry(obj.geometry, _identity_if_needed(obj.transform))
         if baked is None:
             continue
         _, path = baked
@@ -302,3 +301,7 @@ def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, fl
     if not xs or len(xs) != len(ys):
         return None
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def _identity_if_needed(transform: tuple[float, ...]) -> tuple[float, ...]:
+    return transform if len(transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)

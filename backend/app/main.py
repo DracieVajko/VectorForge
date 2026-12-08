@@ -235,6 +235,8 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                     polygon_max_vertices=payload.polygon_max_vertices,
                     fit_curves=payload.fit_curves,
                     bezier_error=payload.bezier_error,
+                    fill=payload.fill,
+                    fill_color=payload.fill_color,
                 ),
             )
         except ReconstructionError as exc:

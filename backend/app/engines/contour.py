@@ -177,25 +177,65 @@ def _polygon_area(contour: Contour) -> float:
     return abs(total) / 2.0
 
 
+def background_is_dark(image: Image.Image, sample_ratio: float = 0.04) -> bool:
+    """Guess whether the artwork sits on a dark background.
+
+    Samples a frame of pixels around the border, which is almost always
+    background, and compares the mean luminance with the midpoint. Without
+    this, a logo on a dark canvas is traced as its own negative space and the
+    reconstruction is empty.
+    """
+    gray = image.convert("L")
+    width, height = gray.size
+    thickness = max(1, int(min(width, height) * sample_ratio))
+    data = gray.get_flattened_data() if hasattr(gray, "get_flattened_data") else gray.tobytes()
+
+    total = 0
+    count = 0
+    for y in range(height):
+        top = y < thickness
+        bottom = y >= height - thickness
+        if not (top or bottom):
+            continue
+        for x in range(width):
+            total += data[y * width + x]
+            count += 1
+    for y in range(height):
+        for x in list(range(thickness)) + list(range(width - thickness, width)):
+            total += data[y * width + x]
+            count += 1
+
+    if count == 0:
+        return False
+    return (total / count) < 128.0
+
+
 def contours_from_image(
     path: str | Path,
     *,
     threshold: int = 128,
-    invert: bool = False,
+    invert: bool | None = None,
+    auto_invert: bool = True,
     max_side: int = 1024,
     min_area: float = 0.0,
     simplify_tolerance: float = 0.0,
 ) -> list[Contour]:
     """Full raster-to-contours step for one image file.
 
+    ``invert=None`` (the default) lets the background be detected
+    automatically, so both dark-on-light and light-on-dark artwork work
+    without the caller guessing.
+
     Contours are returned in the **original image coordinate space**, even when
     tracing ran on a downscaled copy, so exported SVG matches the source size.
     """
     with load_image(path) as image:
         original_width, original_height = image.size
+        if invert is None:
+            invert = auto_invert and background_is_dark(image)
         processed = preprocess_for_tracing(image, max_side=max_side)
 
-    mask = binary_mask(processed, threshold=threshold, invert=invert)
+    mask = binary_mask(processed, threshold=threshold, invert=bool(invert))
     contours = extract_contours(mask)
     if simplify_tolerance > 0:
         contours = [simplify_contour(c, simplify_tolerance) for c in contours]

@@ -478,9 +478,9 @@ export interface components {
             threshold: number;
             /**
              * Invert
-             * @default false
+             * @description None detects the background automatically; set explicitly to override
              */
-            invert: boolean;
+            invert?: boolean | null;
             /**
              * Max Side
              * @default 1024
@@ -516,6 +516,17 @@ export interface components {
              * @default 1
              */
             bezier_error: number;
+            /**
+             * Fill
+             * @description Merge shapes into one compound path with even-odd holes and fill it
+             * @default false
+             */
+            fill: boolean;
+            /**
+             * Fill Color
+             * @default #111111
+             */
+            fill_color: string;
         };
         /** ReconstructResponse */
         ReconstructResponse: {

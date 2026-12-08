@@ -67,7 +67,7 @@ function ChoiceGroup<T extends string>({
 
 /** Human-in-the-loop annotation editor for the selected object. */
 export default function AnnotationEditor() {
-  const selected = useWorkspace((s) => s.objects.find((o) => o.id === s.selectedId) ?? null);
+  const selected = useWorkspace((s) => s.shapes.find((o) => o.id === s.selectedId) ?? null);
   const record = useAnnotations((s) => s.record);
   const records = useAnnotations((s) => s.records);
 
@@ -87,7 +87,7 @@ export default function AnnotationEditor() {
   function confirm() {
     if (!selected) return;
     const changes: [string, unknown, unknown][] = [];
-    if (classification) changes.push(["classify", selected.type, classification]);
+    if (classification) changes.push(["classify", selected.method, classification]);
     if (relationship) changes.push(["relationship", null, relationship]);
     if (intent) changes.push(["geometric_intent", null, intent]);
     if (action) changes.push(["reconstruction_action", null, action]);

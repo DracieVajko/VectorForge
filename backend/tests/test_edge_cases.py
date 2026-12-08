@@ -87,12 +87,16 @@ class TestImages:
         Image.new("RGB", (64, 64), (255, 255, 255)).save(path)
         assert contours_from_image(path) == []
 
-    def test_all_black_image_yields_border(self, tmp_path: Path) -> None:
+    def test_all_black_image_yields_no_shapes(self, tmp_path: Path) -> None:
         path = tmp_path / "black.png"
         Image.new("RGB", (64, 64), (0, 0, 0)).save(path)
-        contours = contours_from_image(path)
-        assert len(contours) == 1
-        xs = [p[0] for p in contours[0]]
+        # A uniform image has no artwork: with automatic background detection
+        # the whole frame is background, so there is nothing to trace.
+        assert contours_from_image(path) == []
+        # Forcing the dark pixels to count as ink traces the frame instead.
+        forced = contours_from_image(path, auto_invert=False)
+        assert len(forced) == 1
+        xs = [p[0] for p in forced[0]]
         assert min(xs) < 1.0 and max(xs) > 63.0
 
     def test_inverted_mask_finds_light_content(self, tmp_path: Path) -> None:

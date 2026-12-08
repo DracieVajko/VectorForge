@@ -72,6 +72,20 @@ Blender installation (headless) and reports curve, spline and point counts.
 Skips cleanly when Blender is not installed. Verified on Blender 5.3: 22/22
 files import as curve objects.
 
-Known limitation: each contour becomes its own shape, so nested rings are drawn
-as separate filled areas rather than cut-outs. Use `fill-rule="evenodd"` in an
-editor if you need holes.
+`scripts/build_comparison.py` writes `testdata/comparison/index.html`: every
+sample next to its outline SVG and its filled SVG, so the result can be judged
+by eye instead of by a number.
+
+## Filled output and holes
+
+Tracing returns one ring per boundary, so a letter or a ring-shaped logo
+produces an outer ring and an inner ring. Drawn separately, the inner ring
+looks like another outline.
+
+Pass `fill: true` to `/api/v1/reconstruct` (the UI has a **filled** checkbox)
+and every shape is merged into one compound path with `fill-rule="evenodd"`,
+where an inner ring becomes a real hole. This is what makes text legible and
+ring logos look like the original.
+
+With `fill` off, each contour stays its own stroked shape - useful for line
+work, but holes look like extra outlines.

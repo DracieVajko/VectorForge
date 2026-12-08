@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.engines.contour import contours_from_image
+from app.engines.regions import filled_svg
 from app.engines.vectorize import VectorizeError, reconstruct_contours
 from app.formats.image import ImageError, image_info
 
@@ -25,7 +26,8 @@ class ReconstructionError(Exception):
 @dataclass(frozen=True)
 class ReconstructionOptions:
     threshold: int = 128
-    invert: bool = False
+    invert: bool | None = None  # None = detect the background automatically
+    auto_invert: bool = True
     max_side: int = 1024
     min_area: float = 20.0
     simplify_tolerance: float = 0.5
@@ -33,6 +35,8 @@ class ReconstructionOptions:
     polygon_max_vertices: int = 12
     fit_curves: bool = True
     bezier_error: float = 1.0
+    fill: bool = False
+    fill_color: str = "#111111"
 
     def native_options(self) -> dict[str, Any]:
         return {
@@ -89,6 +93,7 @@ def reconstruct_bytes(
                 path,
                 threshold=options.threshold,
                 invert=options.invert,
+                auto_invert=options.auto_invert,
                 max_side=options.max_side,
                 min_area=options.min_area,
                 simplify_tolerance=options.simplify_tolerance,
@@ -113,6 +118,15 @@ def reconstruct_bytes(
         f'viewBox="0 0 {info.width} {info.height}" fill="none" stroke="#111111" '
         f'stroke-width="1.5">\n{body}\n</svg>\n'
     )
+
+    if options.fill:
+        # One compound path with even-odd: inner rings become real holes.
+        svg = filled_svg(
+            [result.svg for result in batch.results],
+            info.width,
+            info.height,
+            fill=options.fill_color,
+        )
 
     shapes = [
         {"method": result.method, "points": result.points, "svg": result.svg}

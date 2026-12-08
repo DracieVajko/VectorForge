@@ -1128,9 +1128,16 @@
             "default": 128
           },
           "invert": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Invert",
-            "default": false
+            "description": "None detects the background automatically; set explicitly to override"
           },
           "max_side": {
             "type": "integer",
@@ -1174,6 +1181,17 @@
             "minimum": 0.01,
             "title": "Bezier Error",
             "default": 1.0
+          },
+          "fill": {
+            "type": "boolean",
+            "title": "Fill",
+            "description": "Merge shapes into one compound path with even-odd holes and fill it",
+            "default": false
+          },
+          "fill_color": {
+            "type": "string",
+            "title": "Fill Color",
+            "default": "#111111"
           }
         },
         "type": "object",

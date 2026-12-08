@@ -157,7 +157,10 @@ class ReconstructRequest(BaseModel):
 
     image: str = Field(description="data:image/png;base64,... or raw base64")
     threshold: int = Field(default=128, ge=0, le=255)
-    invert: bool = False
+    invert: bool | None = Field(
+        default=None,
+        description="None detects the background automatically; set explicitly to override",
+    )
     max_side: int = Field(default=1024, ge=64, le=4096)
     min_area: float = Field(default=20.0, ge=0.0)
     simplify_tolerance: float = Field(default=0.5, ge=0.0)
@@ -165,6 +168,11 @@ class ReconstructRequest(BaseModel):
     polygon_max_vertices: int = Field(default=12, ge=3, le=64)
     fit_curves: bool = True
     bezier_error: float = Field(default=1.0, ge=0.01)
+    fill: bool = Field(
+        default=False,
+        description="Merge shapes into one compound path with even-odd holes and fill it",
+    )
+    fill_color: str = "#111111"
 
 
 class ReconstructedShape(BaseModel):

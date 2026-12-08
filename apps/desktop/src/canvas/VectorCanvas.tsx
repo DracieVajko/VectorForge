@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { reconstructImage, type ReconstructResponse } from "../services/api";
-import { useWorkspace } from "../stores/workspace";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { reconstructImage } from "../services/api";
+import { useWorkspace, type Shape } from "../stores/workspace";
 import { sanitizeSvgMarkup } from "./svgImport";
 
 const RASTER_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -14,33 +14,140 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function toDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+interface DragState {
+  kind: "pan" | "move" | null;
+  startX: number;
+  startY: number;
+  shapeId?: string;
+}
+
 /**
- * SVG canvas. Shows the reconstructed document, or an imported SVG file.
- * Importing a PNG/JPEG/WEBP runs the backend reconstruction pipeline
- * (image -> contours -> native geometry -> SVG).
+ * Vector canvas with zoom, pan and move, modelled on a desktop vector editor.
+ *
+ * Layers are real: each row in the Layers panel is one shape here, so
+ * visibility and lock toggles change what is drawn.
  */
 export default function VectorCanvas() {
-  const objects = useWorkspace((s) => s.objects);
+  const shapes = useWorkspace((s) => s.shapes);
   const selectedId = useWorkspace((s) => s.selectedId);
   const select = useWorkspace((s) => s.select);
-  const importedSvg = useWorkspace((s) => s.importedSvg);
-  const setImportedSvg = useWorkspace((s) => s.setImportedSvg);
-  const reconstructing = useWorkspace((s) => s.reconstructing);
+  const tool = useWorkspace((s) => s.tool);
+  const setTool = useWorkspace((s) => s.setTool);
+  const viewport = useWorkspace((s) => s.viewport);
+  const setViewport = useWorkspace((s) => s.setViewport);
+  const zoomBy = useWorkspace((s) => s.zoomBy);
+  const resetView = useWorkspace((s) => s.resetView);
+  const moveShape = useWorkspace((s) => s.moveShape);
+  const canvas = useWorkspace((s) => s.canvas);
+  const setShapes = useWorkspace((s) => s.setShapes);
+  const setSourceImage = useWorkspace((s) => s.setSourceImage);
   const setReconstructing = useWorkspace((s) => s.setReconstructing);
+  const reconstructing = useWorkspace((s) => s.reconstructing);
+  const setStats = useWorkspace((s) => s.setStats);
+  const stats = useWorkspace((s) => s.stats);
+  const clear = useWorkspace((s) => s.clear);
 
   const vectorInput = useRef<HTMLInputElement>(null);
   const rasterInput = useRef<HTMLInputElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const drag = useRef<DragState>({ kind: null, startX: 0, startY: 0 });
+
   const [error, setError] = useState<string | null>(null);
-  const [stats, setStats] = useState<ReconstructResponse | null>(null);
   const [invert, setInvert] = useState(false);
+  const [filled, setFilled] = useState(true);
+  const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const width = canvas?.width ?? 400;
+  const height = canvas?.height ?? 400;
+
+  // Wheel = zoom at the cursor (like every editor).
+  useEffect(() => {
+    const node = surface.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = node.getBoundingClientRect();
+      const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12, point);
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [zoomBy]);
+
+  const pointerDown = useCallback(
+    (event: React.PointerEvent, shapeId?: string) => {
+      const isPan = tool === "pan" || event.button === 1 || event.altKey;
+      if (isPan) {
+        drag.current = { kind: "pan", startX: event.clientX, startY: event.clientY };
+        setTool("pan");
+      } else if (shapeId && tool === "move") {
+        const shape = shapes.find((s) => s.id === shapeId);
+        if (shape?.locked) return;
+        drag.current = { kind: "move", startX: event.clientX, startY: event.clientY, shapeId };
+        select(shapeId);
+      } else if (shapeId) {
+        select(shapeId);
+      }
+      (event.target as Element).setPointerCapture?.(event.pointerId);
+    },
+    [tool, shapes, select, setTool],
+  );
+
+  const pointerMove = useCallback(
+    (event: React.PointerEvent) => {
+      const rect = surface.current?.getBoundingClientRect();
+      if (rect) setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+
+      const state = drag.current;
+      if (!state.kind) return;
+      const dx = event.clientX - state.startX;
+      const dy = event.clientY - state.startY;
+      state.startX = event.clientX;
+      state.startY = event.clientY;
+
+      if (state.kind === "pan") {
+        setViewport({ x: viewport.x + dx, y: viewport.y + dy });
+      } else if (state.kind === "move" && state.shapeId) {
+        moveShape(state.shapeId, dx / viewport.zoom, dy / viewport.zoom);
+      }
+    },
+    [viewport, setViewport, moveShape],
+  );
+
+  const pointerUp = useCallback(() => {
+    const wasPanning = drag.current.kind === "pan";
+    drag.current = { kind: null, startX: 0, startY: 0 };
+    if (wasPanning && tool === "pan") setTool("select");
+  }, [tool, setTool]);
 
   async function onSvgChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     try {
-      setImportedSvg(sanitizeSvgMarkup(await file.text()));
-      setStats(null);
+      const markup = sanitizeSvgMarkup(await file.text());
+      const parsed = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
+      const viewBox = parsed.getAttribute("viewBox")?.split(/\s+/).map(Number);
+      const w = Number(parsed.getAttribute("width")) || viewBox?.[2] || 512;
+      const h = Number(parsed.getAttribute("height")) || viewBox?.[3] || 512;
+      const layers: Shape[] = Array.from(parsed.children).map((child, index) => ({
+        id: `svg-${index}`,
+        name: child.getAttribute("id") || `${child.tagName.toLowerCase()} ${index + 1}`,
+        method: child.tagName.toLowerCase(),
+        points: 0,
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${new XMLSerializer().serializeToString(child)}</svg>`,
+        visible: true,
+        locked: false,
+        dx: 0,
+        dy: 0,
+        color: "#111111",
+      }));
+      setShapes(layers, w, h);
+      setStats(`Imported SVG · ${layers.length} layers`);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import the SVG file.");
@@ -59,9 +166,45 @@ export default function VectorCanvas() {
     setError(null);
     try {
       const dataUrl = await readAsDataUrl(file);
-      const result = await reconstructImage(dataUrl, { invert });
-      setImportedSvg(sanitizeSvgMarkup(result.svg));
-      setStats(result);
+      setSourceImage(dataUrl);
+      const result = await reconstructImage(dataUrl, { invert, fill: filled });
+
+      const layers: Shape[] = filled
+        ? [
+            {
+              // The backend returns one compound path with even-odd holes;
+              // keep it whole, otherwise the holes would be lost.
+              id: "layer-filled",
+              name: `filled artwork (${result.shapes.length} shapes)`,
+              method: "compound",
+              points: result.shapes.reduce((sum, s) => sum + s.points, 0),
+              svg: result.svg,
+              visible: true,
+              locked: false,
+              dx: 0,
+              dy: 0,
+              color: "#111111",
+            },
+          ]
+        : result.shapes.map((shape, index) => ({
+            id: `layer-${index}`,
+            name: `${shape.method} ${index + 1}`,
+            method: shape.method,
+            points: shape.points,
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}" fill="none" stroke="#111111" stroke-width="1.5">${shape.svg}</svg>`,
+            visible: true,
+            locked: false,
+            dx: 0,
+            dy: 0,
+            color: "#111111",
+          }));
+
+      setShapes(layers, result.width, result.height);
+      const summary = Object.entries(result.summary)
+        .filter(([key]) => key !== "total")
+        .map(([key, value]) => `${key} ${value}`)
+        .join(", ");
+      setStats(`${result.contour_count} contours · ${result.width}×${result.height} · ${summary}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reconstruction failed.");
     } finally {
@@ -69,17 +212,19 @@ export default function VectorCanvas() {
     }
   }
 
-  const visible = objects.filter((o) => o.visible);
+  const fit = () => {
+    const rect = surface.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = Math.min(rect.width / width, rect.height / height) * 0.9;
+    setViewport({ zoom, x: (rect.width - width * zoom) / 2, y: (rect.height - height * zoom) / 2 });
+  };
+
+  const zoomPercent = Math.round(viewport.zoom * 100);
+  const visible = shapes.filter((s) => s.visible);
 
   return (
-    <main className="relative flex min-w-0 flex-1 items-center justify-center bg-[#0b0e13]">
-      <input
-        ref={vectorInput}
-        type="file"
-        accept=".svg,image/svg+xml"
-        className="hidden"
-        onChange={onSvgChange}
-      />
+    <main className="relative flex min-w-0 flex-1 flex-col bg-[#0b0e13]">
+      <input ref={vectorInput} type="file" accept=".svg,image/svg+xml" className="hidden" onChange={onSvgChange} />
       <input
         ref={rasterInput}
         type="file"
@@ -88,42 +233,48 @@ export default function VectorCanvas() {
         onChange={onRasterChange}
       />
 
-      <div className="absolute right-3 top-3 z-10 flex max-w-[70%] flex-wrap items-center justify-end gap-2">
-        {error && (
-          <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-300">
-            {error}
-          </span>
-        )}
-        {stats && (
-          <span className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-            {stats.contour_count} contours · {stats.width}×{stats.height} ·{" "}
-            {Object.entries(stats.summary)
-              .filter(([key]) => key !== "total")
-              .map(([key, value]) => `${key} ${value}`)
-              .join(", ")}
-          </span>
-        )}
-        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-          <input
-            type="checkbox"
-            checked={invert}
-            onChange={(event) => setInvert(event.target.checked)}
-            className="accent-[var(--vf-accent)]"
-          />
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--vf-border)] bg-[var(--vf-panel)] px-3 py-1.5">
+        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
+          {(["select", "move", "pan"] as const).map((name) => (
+            <button
+              key={name}
+              onClick={() => setTool(name)}
+              className={`rounded px-2 py-1 text-xs capitalize ${
+                tool === name ? "bg-[var(--vf-accent)] text-white" : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+              }`}
+              title={`${name} tool`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
+          <button onClick={() => zoomBy(1 / 1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom out">
+            −
+          </button>
+          <span className="w-12 text-center text-xs tabular-nums text-[var(--vf-muted)]">{zoomPercent}%</span>
+          <button onClick={() => zoomBy(1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom in">
+            +
+          </button>
+          <button onClick={fit} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Fit to view">
+            Fit
+          </button>
+          <button onClick={resetView} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Reset zoom and pan">
+            1:1
+          </button>
+        </div>
+
+        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+          <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-[var(--vf-accent)]" />
           invert
         </label>
-        {importedSvg && (
-          <button
-            onClick={() => {
-              setImportedSvg(null);
-              setStats(null);
-              setError(null);
-            }}
-            className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
-          >
-            Clear
-          </button>
-        )}
+        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+          <input type="checkbox" checked={filled} onChange={(e) => setFilled(e.target.checked)} className="accent-[var(--vf-accent)]" />
+          filled
+        </label>
+
         <button
           onClick={() => rasterInput.current?.click()}
           disabled={reconstructing}
@@ -133,84 +284,77 @@ export default function VectorCanvas() {
         </button>
         <button
           onClick={() => vectorInput.current?.click()}
-          className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
         >
           Import SVG
         </button>
+        <button
+          onClick={clear}
+          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+        >
+          Clear
+        </button>
+
+        {error && (
+          <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-300">{error}</span>
+        )}
+        {stats && !error && (
+          <span className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">{stats}</span>
+        )}
       </div>
 
-      {importedSvg ? (
-        // Rendered as an image data URL: SVG in an <img> context cannot run
-        // scripts or load external resources. The markup has also passed the
-        // sanitizer before reaching this point (defense in depth).
-        // A white "paper" behind the artwork is essential: traced strokes are
-        // dark, and on the dark canvas they would be invisible.
-        <div className="flex h-full w-full items-center justify-center overflow-auto p-6">
-          <div className="checkerboard max-h-full max-w-full bg-white p-4 shadow-lg">
-            <img
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(importedSvg)}`}
-              alt="Vector preview"
-              className="block max-h-[70vh] max-w-full"
-            />
-          </div>
-        </div>
-      ) : (
-        <svg viewBox="0 0 400 400" className="h-full max-h-[640px] w-full max-w-[640px]">
+      {/* Viewport */}
+      <div
+        ref={surface}
+        className="relative flex-1 overflow-hidden"
+        style={{ cursor: tool === "pan" ? "grab" : tool === "move" ? "move" : "default" }}
+        onPointerDown={(e) => pointerDown(e)}
+        onPointerMove={pointerMove}
+        onPointerUp={pointerUp}
+        onPointerLeave={pointerUp}
+      >
+        <svg width="100%" height="100%" className="block select-none">
           <defs>
-            <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1b212b" strokeWidth="1" />
+            <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1b212b" strokeWidth="1" />
             </pattern>
           </defs>
-          <rect width="400" height="400" fill="url(#grid)" />
+          <rect width="100%" height="100%" fill="url(#grid)" />
 
-          {visible.map((o, index) => {
-            const active = o.id === selectedId;
-            const common = {
-              onClick: () => select(o.id),
-              className: "cursor-pointer",
-              stroke: active ? "#5b8cff" : "#8b93a1",
-              strokeWidth: active ? 3 : 2,
-              fill: "none",
-            };
-            switch (o.type) {
-              case "circle":
-                return <circle key={o.id} cx={200} cy={180} r={110 - index * 10} {...common} />;
-              case "triangle":
-                return (
-                  <polygon
-                    key={o.id}
-                    points={`200,${90 + index * 10} ${270 - index * 5},${240 - index * 8} ${130 + index * 5},${240 - index * 8}`}
-                    {...common}
-                  />
-                );
-              case "text":
-                return (
-                  <text
-                    key={o.id}
-                    x={200}
-                    y={330}
-                    textAnchor="middle"
-                    fill={active ? "#5b8cff" : "#8b93a1"}
-                    fontSize={22}
-                    onClick={() => select(o.id)}
-                    className="cursor-pointer"
-                  >
-                    WORDMARK
-                  </text>
-                );
-              default:
-                return <line key={o.id} x1={120} y1={360} x2={280} y2={360} {...common} />;
-            }
-          })}
+          <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.zoom})`}>
+            {/* Artwork sheet: dark strokes need a light background. */}
+            <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
+
+            {visible.map((shape) => (
+              <g key={shape.id} transform={`translate(${shape.dx} ${shape.dy})`}>
+                <image
+                  href={toDataUrl(shape.svg)}
+                  x={0}
+                  y={0}
+                  width={width}
+                  height={height}
+                  style={{ pointerEvents: "none" }}
+                />
+                {/* Selection outline: clickable hit area. */}
+                <rect
+                  x={0}
+                  y={0}
+                  width={width}
+                  height={height}
+                  fill="transparent"
+                  stroke={selectedId === shape.id ? "#5b8cff" : "transparent"}
+                  strokeWidth={selectedId === shape.id ? 2 / viewport.zoom : 0}
+                  style={{ pointerEvents: "all", cursor: tool === "move" ? "move" : "pointer" }}
+                  onPointerDown={(e) => pointerDown(e, shape.id)}
+                />
+              </g>
+            ))}
+          </g>
         </svg>
-      )}
 
-      <div className="absolute bottom-3 left-3 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-        {importedSvg
-          ? stats
-            ? `Reconstructed · ${stats.contour_count} contours`
-            : "Imported SVG · preview"
-          : "Vector · 100% · 400 × 400"}
+        <div className="pointer-events-none absolute bottom-2 left-2 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)]/90 px-2 py-1 text-xs text-[var(--vf-muted)]">
+          {width} × {height} · {Math.round(cursor.x)} , {Math.round(cursor.y)} · {visible.length}/{shapes.length} layers
+        </div>
       </div>
     </main>
   );

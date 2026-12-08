@@ -134,3 +134,44 @@ class TestFromImage:
         # Ink starts at 100 px in the original image, not at 50 in the half-size copy.
         assert min(xs) == pytest.approx(100.0, abs=2.0)
         assert max(xs) == pytest.approx(900.0, abs=2.0)
+
+    def test_dark_background_is_detected_automatically(self, tmp_path: Path) -> None:
+        path = tmp_path / "dark-logo.png"
+        image = Image.new("RGB", (64, 64), (12, 14, 20))
+        for y in range(20, 44):
+            for x in range(20, 44):
+                image.putpixel((x, y), (240, 240, 240))
+        image.save(path)
+
+        # invert=None means auto: the dark frame is background, so the light
+        # square is the artwork.
+        contours = contours_from_image(path, min_area=10.0)
+        assert len(contours) == 1
+        assert min(p[0] for p in contours[0]) == pytest.approx(20.0, abs=2.0)
+
+    def test_light_background_is_not_inverted(self, tmp_path: Path) -> None:
+        path = tmp_path / "light-logo.png"
+        image = Image.new("RGB", (64, 64), (250, 250, 250))
+        for y in range(20, 44):
+            for x in range(20, 44):
+                image.putpixel((x, y), (10, 10, 10))
+        image.save(path)
+
+        contours = contours_from_image(path, min_area=10.0)
+        assert len(contours) == 1
+        assert min(p[0] for p in contours[0]) == pytest.approx(20.0, abs=2.0)
+
+    def test_auto_invert_can_be_disabled(self, tmp_path: Path) -> None:
+        path = tmp_path / "dark-logo.png"
+        image = Image.new("RGB", (32, 32), (10, 10, 10))
+        for y in range(10, 20):
+            for x in range(10, 20):
+                image.putpixel((x, y), (240, 240, 240))
+        image.save(path)
+
+        # With auto_invert off, the dark frame counts as ink: the traced region
+        # is the whole canvas minus the light square, so there are two rings
+        # (outer border and the hole).
+        contours = contours_from_image(path, auto_invert=False, min_area=10.0)
+        assert len(contours) == 2
+        assert min(min(p[0] for p in c) for c in contours) < 2.0

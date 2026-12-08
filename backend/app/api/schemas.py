@@ -1,4 +1,4 @@
-"""Typed schemas for the sidecar HTTP surface (docs/15).
+﻿"""Typed schemas for the sidecar HTTP surface (docs/15).
 
 These models are the API contract: FastAPI publishes them in the OpenAPI
 schema, and the desktop TypeScript client is generated from that schema
@@ -168,7 +168,7 @@ class ReconstructRequest(BaseModel):
     )
     max_side: int = Field(default=2048, ge=64, le=4096)
     min_area: float = Field(default=20.0, ge=0.0)
-    min_area_ratio: float = Field(default=0.00005, ge=0.0, le=0.5)
+    min_area_ratio: float = Field(default=0.00001, ge=0.0, le=0.5)
     simplify_tolerance: float = Field(default=0.0, ge=0.0)
     tolerance: float = Field(default=0.75, ge=0.0)
     polygon_max_vertices: int = Field(default=12, ge=3, le=64)

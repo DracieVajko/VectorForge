@@ -1,4 +1,4 @@
-"""Image -> vector reconstruction service.
+﻿"""Image -> vector reconstruction service.
 
 Wraps the raster import, contour extraction and native geometry core into one
 call used by the HTTP API and the desktop UI.
@@ -158,7 +158,7 @@ def reconstruct_color_bytes(
     *,
     colors: int = 16,
     max_side: int = 2048,
-    min_area_ratio: float = 0.00005,
+    min_area_ratio: float = 0.00001,
     simplify_tolerance: float = 0.0,
     merge_distance: int = 12,
     denoise: int = 3,

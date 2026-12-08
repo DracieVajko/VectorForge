@@ -1,4 +1,4 @@
-"""Colour-aware reconstruction: quantize, trace per palette entry, fill.
+﻿"""Colour-aware reconstruction: quantize, trace per palette entry, fill.
 
 A single binary mask throws away every distinction the artwork had: a logo with
 five colours becomes one black outline. This module keeps the colours:
@@ -134,7 +134,7 @@ def _srgb_to_linear(channel: int) -> float:
 
 
 def _oklab(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
-    """Perceptual colour coordinates (Björn Ottosson's OkLab)."""
+    """Perceptual colour coordinates (BjÃ¶rn Ottosson's OkLab)."""
     r = _srgb_to_linear(rgb[0])
     g = _srgb_to_linear(rgb[1])
     b = _srgb_to_linear(rgb[2])
@@ -851,7 +851,7 @@ def trace_colors(
     colors: int = 16,
     max_side: int = 2048,
     min_area: float = 0.0,
-    min_area_ratio: float = 0.00005,
+    min_area_ratio: float = 0.00001,
     simplify_tolerance: float = 0.0,
     denoise: int = 3,
     merge_distance: int = 12,

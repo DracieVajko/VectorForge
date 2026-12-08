@@ -378,6 +378,22 @@ class TestExportRobustness:
         svg = export_svg(doc_with(obj))
         assert "<script>" not in svg
 
+    def test_control_characters_are_stripped(self) -> None:
+        document = doc_with(
+            VectorObject(
+                object_id="t", type="text", geometry={"type": "text", "content": "a\x01b\tc"}
+            )
+        )
+        svg = export_svg(document)
+        assert "\x01" not in svg
+        assert "ab\tc" in svg
+        parse_svg(svg)  # must still be valid XML
+
+    def test_control_characters_in_names_are_stripped(self) -> None:
+        obj = circle(name="bad\x01name")
+        svg = export_svg(doc_with(obj))
+        assert "\x01" not in svg
+
     def test_unknown_geometry_is_skipped_silently(self) -> None:
         obj = circle(geometry={"type": "wat"})
         assert export_svg(doc_with(obj)).startswith("<svg")

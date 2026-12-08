@@ -88,8 +88,25 @@ def _segments(mask: Mask) -> list[tuple[Point, Point]]:
     return segments
 
 
+def _validate_mask(mask: Mask) -> None:
+    """A mask must be a rectangular grid; ragged input cannot be traced."""
+    if not mask:
+        return
+    width = len(mask[0])
+    for y, row in enumerate(mask):
+        if len(row) != width:
+            raise ValueError(
+                f"mask rows must all have the same width: row {y} has {len(row)}, expected {width}"
+            )
+
+
 def extract_contours(mask: Mask) -> list[Contour]:
-    """Stitch marching-squares segments into closed ordered rings."""
+    """Stitch marching-squares segments into closed ordered rings.
+
+    Raises:
+        ValueError: if the mask has rows of differing length.
+    """
+    _validate_mask(mask)
     adjacency: dict[Point, list[Point]] = {}
     for start, end in _segments(mask):
         adjacency.setdefault(start, []).append(end)

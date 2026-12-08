@@ -189,6 +189,27 @@ class TestColours:
 
 
 class TestPdfOps:
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            (0.0, "0"),
+            (123.456, "123.456"),
+            (1e-7, "0"),
+            (1234567.89, "1234567.89"),
+            (12345678.9, "12345678.9"),
+            (1e12, "1000000000000"),
+            (-0.0, "0"),
+            (float("nan"), "0"),
+            (float("inf"), "0"),
+        ],
+    )
+    def test_numbers_never_use_exponent_notation(self, value, expected) -> None:
+        from app.export.pdf import _num
+
+        result = _num(value)
+        assert result == expected
+        assert "e" not in result.lower()
+
     def test_moveto_is_y_flipped(self) -> None:
         assert path_to_pdf_ops("M 0 0", 100.0) == ["0 100 m"]
 

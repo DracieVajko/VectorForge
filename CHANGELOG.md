@@ -41,6 +41,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Fixed: nested group transforms were dropped by the `flattened`/`blender` SVG profiles, PDF and EPS, so shapes inside transformed groups landed in the wrong place.
 - Fixed: text objects were silently dropped from PDF and EPS; they are now written with the Base-14 font.
 - `scripts/verify_pdf.py` (pypdf, verification only) and `scripts/e2e_flow.py` (full HTTP flow).
+- `scripts/debug_all.py`: runs all 17 verification and fuzz suites in one command (114 s, all pass).
+- Debug rounds 1-3 found and fixed: nested `<svg>` elements were ignored on import; PDF numbers used exponent notation for large coordinates (`1.23457e+06` is invalid PDF); ragged masks raised `IndexError` instead of a clear error; control characters produced invalid XML in SVG/PDF/EPS. Rounds 4-6 found nothing.
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

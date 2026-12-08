@@ -11,11 +11,13 @@ every y is flipped against the page height.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.export.bake import bake_geometry, flatten_with_transforms
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.sanitize import sanitize_xml_text
 
 DEFAULT_FILL = (0.0, 0.0, 0.0)
 DEFAULT_STROKE_WIDTH = 1.0
@@ -35,10 +37,21 @@ class _Page:
 
 
 def _num(value: float) -> str:
-    rounded = round(float(value), 4)
-    if rounded == int(rounded):
-        return str(int(rounded))
-    return f"{rounded:g}"
+    """Format a number for a PDF content stream.
+
+    PDF does not allow exponent notation, so ``:g`` is unusable: 1234567.89
+    would become ``1.23457e+06`` and corrupt the page. Fixed-point only.
+    """
+    try:
+        rounded = round(float(value), 4)
+    except (TypeError, ValueError, OverflowError):
+        return "0"
+    if math.isnan(rounded):
+        return "0"
+    if math.isinf(rounded):
+        return "0"
+    text = f"{rounded:.4f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0", "-") else text
 
 
 def parse_color(value: Any) -> tuple[float, float, float] | None:
@@ -126,7 +139,7 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
 
 def _text_ops(element: VectorObject, height: float) -> list[str] | None:
     """Draw a text object with the Base-14 font (no embedding needed)."""
-    content = str(element.geometry.get("content", ""))
+    content = sanitize_xml_text(str(element.geometry.get("content", "")))
     if not content.strip():
         return None
     try:

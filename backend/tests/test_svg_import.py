@@ -112,6 +112,14 @@ class TestDocumentImport:
         assert obj.geometry["d"] == "M 0 0 A 5 5 0 0 1 10 10"
         assert "commands" not in obj.geometry
 
+    def test_nested_svg_contents_are_imported(self) -> None:
+        document = document_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg">'
+            '<svg x="10" y="10"><circle cx="1" cy="1" r="1" /></svg></svg>'
+        )
+        assert len(document.objects) == 1
+        assert next(iter(document.objects.values())).geometry["type"] == "circle"
+
     def test_transform_is_parsed_into_matrix(self) -> None:
         document = document_from_svg(
             '<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(5 5)">'

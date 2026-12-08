@@ -26,6 +26,7 @@ from typing import Any, Literal
 
 from app.export.bake import bake_geometry, flatten_with_transforms, geometry_bounds
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.sanitize import sanitize_single_line, sanitize_xml_text
 from app.formats.transforms import format_transform, is_identity, multiply
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -96,7 +97,7 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
         element = ET.Element("text")
         element.set("x", str(geometry.get("x", 0)))
         element.set("y", str(geometry.get("y", 0)))
-        element.text = str(geometry.get("content", ""))
+        element.text = sanitize_xml_text(str(geometry.get("content", "")))
         return element
     if obj.type == "image-reference":
         return None
@@ -169,7 +170,7 @@ def _baked_element(
         element = ET.Element("text")
         element.set("x", str(obj.geometry.get("x", 0)))
         element.set("y", str(obj.geometry.get("y", 0)))
-        element.text = str(obj.geometry.get("content", ""))
+        element.text = sanitize_xml_text(str(obj.geometry.get("content", "")))
         return element
 
     baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
@@ -268,7 +269,7 @@ def export_svg(
 
 def _safe_id(name: str, fallback: str) -> str:
     cleaned = "".join(c if c.isalnum() or c in "-_" else "-" for c in name).strip("-")
-    return cleaned or fallback
+    return sanitize_single_line(cleaned) or fallback
 
 
 def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, float] | None:

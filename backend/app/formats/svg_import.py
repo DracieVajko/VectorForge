@@ -266,6 +266,12 @@ def document_from_svg(
             tag = _local_name(child.tag)
             object_id = next_id()
 
+            # A nested <svg> is a new viewport that still contains drawable
+            # content; treat it as a passthrough group so nothing is lost.
+            if tag == "svg":
+                walk(child, parent_id)
+                continue
+
             if tag == "g":
                 obj = VectorObject(
                     object_id=object_id,

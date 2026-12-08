@@ -70,6 +70,14 @@ class TestExtractContours:
         assert extract_contours([]) == []
         assert extract_contours([[False, False], [False, False]]) == []
 
+    def test_ragged_rows_are_rejected(self) -> None:
+        with pytest.raises(ValueError, match="same width"):
+            extract_contours([[True, True], [True]])
+
+    def test_single_row_and_column(self) -> None:
+        assert extract_contours([[True, True, True]])
+        assert extract_contours([[True], [True], [True]])
+
     def test_contours_are_closed_rings(self) -> None:
         for contour in extract_contours(filled_square(6, hole=True)):
             assert len(contour) >= 4

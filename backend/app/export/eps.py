@@ -10,6 +10,7 @@ from __future__ import annotations
 from app.export.bake import bake_geometry, flatten_with_transforms
 from app.export.pdf import PdfError, parse_color, path_to_pdf_ops
 from app.formats.document import ProjectDocument
+from app.formats.sanitize import sanitize_xml_text
 
 
 def _ps_ops(path_data: str, height: float) -> list[str]:
@@ -57,7 +58,7 @@ def export_eps(
 
     for element, combined in flatten_with_transforms(document):
         if element.type == "text":
-            content = str(element.geometry.get("content", ""))
+            content = sanitize_xml_text(str(element.geometry.get("content", "")))
             if content.strip():
                 try:
                     size = float(element.style.get("font-size", 16.0))

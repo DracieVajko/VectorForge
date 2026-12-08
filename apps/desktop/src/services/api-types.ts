@@ -123,7 +123,11 @@ export interface paths {
         put?: never;
         /**
          * Reconstruct
-         * @description Image -> vector in one call: contours, native reconstruction, SVG.
+         * @description Image -> vector in one call.
+         *
+         *     ``mode="mono"`` traces one binary mask (line art, outlines).
+         *     ``mode="color"`` quantizes into palette layers and fills each one, which
+         *     keeps the artwork's colours and produces far fewer, cleaner shapes.
          */
         post: operations["reconstruct_api_v1_reconstruct_post"];
         delete?: never;
@@ -247,6 +251,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ColorLayerOut */
+        ColorLayerOut: {
+            /** Color */
+            color: string;
+            /** Pixels */
+            pixels: number;
+            /** Rings */
+            rings: number;
+            /** Shapes */
+            shapes: number;
+            /**
+             * Path Data
+             * @default
+             */
+            path_data: string;
+        };
         /** EngineInfo */
         EngineInfo: {
             /** Id */
@@ -472,6 +492,18 @@ export interface components {
              */
             image: string;
             /**
+             * Mode
+             * @description mono = one binary mask; color = quantize into colour layers
+             * @default mono
+             */
+            mode: string;
+            /**
+             * Colors
+             * @description colour layers in color mode
+             * @default 12
+             */
+            colors: number;
+            /**
              * Threshold
              * @default 128
              */
@@ -491,6 +523,11 @@ export interface components {
              * @default 20
              */
             min_area: number;
+            /**
+             * Min Area Ratio
+             * @default 0.00015
+             */
+            min_area_ratio: number;
             /**
              * Simplify Tolerance
              * @default 0.5
@@ -517,6 +554,18 @@ export interface components {
              */
             bezier_error: number;
             /**
+             * Merge Distance
+             * @description colours closer than this merge in color mode
+             * @default 28
+             */
+            merge_distance: number;
+            /**
+             * Denoise
+             * @description median filter size, 0 disables
+             * @default 3
+             */
+            denoise: number;
+            /**
              * Fill
              * @description Merge shapes into one compound path with even-odd holes and fill it
              * @default false
@@ -542,8 +591,21 @@ export interface components {
             summary: {
                 [key: string]: number;
             };
-            /** Shapes */
+            /**
+             * Shapes
+             * @default []
+             */
             shapes: components["schemas"]["ReconstructedShape"][];
+            /**
+             * Mode
+             * @default mono
+             */
+            mode: string;
+            /**
+             * Layers
+             * @default []
+             */
+            layers: components["schemas"]["ColorLayerOut"][];
         };
         /** ReconstructedShape */
         ReconstructedShape: {

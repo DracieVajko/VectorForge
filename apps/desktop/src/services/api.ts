@@ -91,4 +91,7 @@ export function reconstructImage(
   });
 }
 
+export type { ReconstructResponse as Reconstruction };
+export type ColorLayer = NonNullable<ReconstructResponse["layers"]>[number];
+
 export { BASE_URL };

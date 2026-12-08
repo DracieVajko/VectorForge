@@ -141,7 +141,7 @@
     "/api/v1/reconstruct": {
       "post": {
         "summary": "Reconstruct",
-        "description": "Image -> vector in one call: contours, native reconstruction, SVG.",
+        "description": "Image -> vector in one call.\n\n``mode=\"mono\"`` traces one binary mask (line art, outlines).\n``mode=\"color\"`` quantizes into palette layers and fills each one, which\nkeeps the artwork's colours and produces far fewer, cleaner shapes.",
         "operationId": "reconstruct_api_v1_reconstruct_post",
         "requestBody": {
           "content": {
@@ -561,6 +561,39 @@
   },
   "components": {
     "schemas": {
+      "ColorLayerOut": {
+        "properties": {
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "pixels": {
+            "type": "integer",
+            "title": "Pixels"
+          },
+          "rings": {
+            "type": "integer",
+            "title": "Rings"
+          },
+          "shapes": {
+            "type": "integer",
+            "title": "Shapes"
+          },
+          "path_data": {
+            "type": "string",
+            "title": "Path Data",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "color",
+          "pixels",
+          "rings",
+          "shapes"
+        ],
+        "title": "ColorLayerOut"
+      },
       "EngineInfo": {
         "properties": {
           "id": {
@@ -1120,6 +1153,20 @@
             "title": "Image",
             "description": "data:image/png;base64,... or raw base64"
           },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "description": "mono = one binary mask; color = quantize into colour layers",
+            "default": "mono"
+          },
+          "colors": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 2.0,
+            "title": "Colors",
+            "description": "colour layers in color mode",
+            "default": 12
+          },
           "threshold": {
             "type": "integer",
             "maximum": 255.0,
@@ -1152,6 +1199,13 @@
             "title": "Min Area",
             "default": 20.0
           },
+          "min_area_ratio": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Min Area Ratio",
+            "default": 0.00015
+          },
           "simplify_tolerance": {
             "type": "number",
             "minimum": 0.0,
@@ -1181,6 +1235,22 @@
             "minimum": 0.01,
             "title": "Bezier Error",
             "default": 1.0
+          },
+          "merge_distance": {
+            "type": "integer",
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Merge Distance",
+            "description": "colours closer than this merge in color mode",
+            "default": 28
+          },
+          "denoise": {
+            "type": "integer",
+            "maximum": 9.0,
+            "minimum": 0.0,
+            "title": "Denoise",
+            "description": "median filter size, 0 disables",
+            "default": 3
           },
           "fill": {
             "type": "boolean",
@@ -1231,7 +1301,21 @@
               "$ref": "#/components/schemas/ReconstructedShape"
             },
             "type": "array",
-            "title": "Shapes"
+            "title": "Shapes",
+            "default": []
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "mono"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ColorLayerOut"
+            },
+            "type": "array",
+            "title": "Layers",
+            "default": []
           }
         },
         "type": "object",
@@ -1240,8 +1324,7 @@
           "width",
           "height",
           "contour_count",
-          "summary",
-          "shapes"
+          "summary"
         ],
         "title": "ReconstructResponse"
       },

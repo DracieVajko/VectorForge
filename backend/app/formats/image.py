@@ -105,3 +105,23 @@ def preprocess_for_tracing(image: Image.Image, max_side: int = TRACING_MAX_SIDE)
             Image.LANCZOS,
         )
     return ImageOps.autocontrast(processed)
+
+
+def preprocess_color(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Image.Image:
+    """Colour-preserving downscale for the colour-quantizing pipeline.
+
+    ``preprocess_for_tracing`` converts to grayscale, which is right for a
+    single binary mask but destroys every colour. Colour tracing needs the RGB
+    image at a manageable size, with transparency flattened onto white.
+    """
+    if max_side < 1:
+        raise ImageError("max_side must be at least 1")
+    processed = _flatten_alpha(image).convert("RGB")
+    longest = max(processed.width, processed.height, 1)
+    if longest > max_side:
+        scale = max_side / longest
+        processed = processed.resize(
+            (max(1, round(processed.width * scale)), max(1, round(processed.height * scale))),
+            Image.LANCZOS,
+        )
+    return processed

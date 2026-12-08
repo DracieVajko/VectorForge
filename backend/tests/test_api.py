@@ -462,3 +462,40 @@ class TestReconstruct:
             json={"image": self._png_base64(), "threshold": 999},
         )
         assert response.status_code == 422
+
+    def test_color_mode_returns_colour_layers(self) -> None:
+        import base64
+        import io
+
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (128, 128), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse([16, 16, 112, 112], fill=(220, 40, 40))
+        draw.rectangle([48, 48, 80, 80], fill=(30, 160, 70))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        payload = base64.b64encode(buffer.getvalue()).decode()
+
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": payload, "mode": "color", "colors": 8, "max_side": 128},
+        )
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["mode"] == "color"
+        assert len(data["layers"]) >= 2
+        assert data["svg"].startswith("<svg")
+        # Colour output must be filled, not a black outline.
+        assert 'fill="#' in data["svg"]
+        assert 'fill-rule="evenodd"' in data["svg"]
+
+    def test_reconstruct_rejects_unknown_mode(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "mode": "magic"},
+        )
+        assert response.status_code == 422

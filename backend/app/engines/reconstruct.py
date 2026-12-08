@@ -11,12 +11,15 @@ import binascii
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
 from app.engines.vectorize import VectorizeError, reconstruct_contours
 from app.formats.image import ImageError, image_info
+
+if TYPE_CHECKING:  # pragma: no cover
+    from app.engines.color_trace import ColorTraceResult
 
 
 class ReconstructionError(Exception):
@@ -148,3 +151,45 @@ def reconstruct_base64(
 ) -> ReconstructionResult:
     """Convenience wrapper for an HTTP body carrying a data URL or base64."""
     return reconstruct_bytes(decode_base64_image(payload), options)
+
+
+def reconstruct_color_bytes(
+    data: bytes,
+    *,
+    colors: int = 16,
+    max_side: int = 768,
+    min_area_ratio: float = 0.00015,
+    simplify_tolerance: float = 0.4,
+    merge_distance: int = 28,
+    denoise: int = 3,
+    tolerance: float = 0.75,
+) -> ColorTraceResult:
+    """Colour-aware reconstruction from raw bytes."""
+    if not data:
+        raise ReconstructionError("empty image payload")
+
+    from app.engines.color_trace import ColorTraceError, trace_colors
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / "input.bin"
+        path.write_bytes(data)
+        try:
+            image_info(path)
+        except ImageError as exc:
+            message = str(exc)
+            if "cannot read image" in message:
+                message = "the uploaded file is not a readable PNG, JPEG or WEBP image"
+            raise ReconstructionError(message) from exc
+        try:
+            return trace_colors(
+                path,
+                colors=colors,
+                max_side=max_side,
+                min_area_ratio=min_area_ratio,
+                simplify_tolerance=simplify_tolerance,
+                merge_distance=merge_distance,
+                denoise=denoise,
+                native_options={"tolerance": tolerance},
+            )
+        except (ColorTraceError, ValueError) as exc:
+            raise ReconstructionError(str(exc)) from exc

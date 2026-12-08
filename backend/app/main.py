@@ -52,7 +52,9 @@ from app.documentation.manual import BrandManualInput, ManualError, build_manual
 from app.engines.reconstruct import (
     ReconstructionError,
     ReconstructionOptions,
+    decode_base64_image,
     reconstruct_base64,
+    reconstruct_color_bytes,
 )
 from app.export.eps import export_eps
 from app.export.pdf import PdfError, export_pdf
@@ -221,8 +223,51 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
 
     @app.post("/api/v1/reconstruct", response_model=ReconstructResponse)
     def reconstruct(payload: ReconstructRequest) -> ReconstructResponse:
-        """Image -> vector in one call: contours, native reconstruction, SVG."""
+        """Image -> vector in one call.
+
+        ``mode="mono"`` traces one binary mask (line art, outlines).
+        ``mode="color"`` quantizes into palette layers and fills each one, which
+        keeps the artwork's colours and produces far fewer, cleaner shapes.
+        """
+        if payload.mode not in ("mono", "color"):
+            raise HTTPException(
+                status_code=422, detail="mode must be 'mono' or 'color'"
+            )
         try:
+            if payload.mode == "color":
+                colour_result = reconstruct_color_bytes(
+                    decode_base64_image(payload.image),
+                    colors=payload.colors,
+                    max_side=payload.max_side,
+                    min_area_ratio=payload.min_area_ratio,
+                    simplify_tolerance=payload.simplify_tolerance,
+                    merge_distance=payload.merge_distance,
+                    denoise=payload.denoise,
+                    tolerance=payload.tolerance,
+                )
+                return ReconstructResponse(
+                    svg=colour_result.svg,
+                    width=colour_result.width,
+                    height=colour_result.height,
+                    contour_count=sum(layer.rings for layer in colour_result.layers),
+                    summary={
+                        "total": colour_result.total_shapes,
+                        "layers": len(colour_result.layers),
+                    },
+                    shapes=[],
+                    mode="color",
+                    layers=[
+                        {
+                            "color": layer.color,
+                            "pixels": layer.pixels,
+                            "rings": layer.rings,
+                            "shapes": layer.shapes,
+                            "path_data": layer.path_data,
+                        }
+                        for layer in colour_result.layers
+                    ],
+                )
+
             result = reconstruct_base64(
                 payload.image,
                 ReconstructionOptions(
@@ -248,6 +293,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
             contour_count=result.contour_count,
             summary=result.summary,
             shapes=result.shapes,
+            mode="mono",
         )
 
     # -- projects ------------------------------------------------------

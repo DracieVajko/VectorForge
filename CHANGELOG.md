@@ -50,6 +50,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Automatic background detection: dark artwork is no longer traced as its own negative space (7 of 11 samples have dark backgrounds).
 - Filled reconstruction: `fill: true` merges shapes into one compound path with `fill-rule="evenodd"`, so inner rings become real holes — text becomes legible and ring logos match the original.
 - `scripts/build_comparison.py`: side-by-side page (source, outline SVG, filled SVG) for the whole sample corpus.
+- Colour reconstruction (`backend/app/engines/color_trace.py`): palette quantization (16 colours by default), similar-shade merging, median denoise, per-colour tracing and even-odd filled output. Each colour becomes its own editable layer; the dominant border colour is painted as a plain rect instead of a traced path.
+- Fast flat-mask marching squares (`backend/app/engines/masktrace.py`) with bounding-box windows, so 16 colour passes stay under two seconds at 640 px.
+- UI gained Outline / Filled / **Color** modes with a colour-count control; each colour is a separate layer in the Layers panel.
+- Fixed: colour tracing ran on the grayscale preprocessing step, so every result came out monochrome; added `preprocess_color` which preserves RGB.
 - Debug rounds 1-3 found and fixed: nested `<svg>` elements were ignored on import; PDF numbers used exponent notation for large coordinates (`1.23457e+06` is invalid PDF); ragged masks raised `IndexError` instead of a clear error; control characters produced invalid XML in SVG/PDF/EPS. Rounds 4-6 found nothing.
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.

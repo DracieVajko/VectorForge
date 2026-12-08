@@ -58,7 +58,8 @@ export default function VectorCanvas() {
 
   const [error, setError] = useState<string | null>(null);
   const [invert, setInvert] = useState(false);
-  const [filled, setFilled] = useState(true);
+  const [renderMode, setRenderMode] = useState<"outline" | "filled" | "color">("color");
+  const [colorCount, setColorCount] = useState(12);
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const width = canvas?.width ?? 400;
@@ -167,37 +168,59 @@ export default function VectorCanvas() {
     try {
       const dataUrl = await readAsDataUrl(file);
       setSourceImage(dataUrl);
-      const result = await reconstructImage(dataUrl, { invert, fill: filled });
+      const result = await reconstructImage(dataUrl, {
+        invert,
+        fill: renderMode === "filled",
+        mode: renderMode === "color" ? "color" : "mono",
+        colors: colorCount,
+        max_side: 768,
+      });
 
-      const layers: Shape[] = filled
-        ? [
-            {
-              // The backend returns one compound path with even-odd holes;
-              // keep it whole, otherwise the holes would be lost.
-              id: "layer-filled",
-              name: `filled artwork (${result.shapes.length} shapes)`,
-              method: "compound",
-              points: result.shapes.reduce((sum, s) => sum + s.points, 0),
-              svg: result.svg,
-              visible: true,
-              locked: false,
-              dx: 0,
-              dy: 0,
-              color: "#111111",
-            },
-          ]
-        : result.shapes.map((shape, index) => ({
-            id: `layer-${index}`,
-            name: `${shape.method} ${index + 1}`,
-            method: shape.method,
-            points: shape.points,
-            svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}" fill="none" stroke="#111111" stroke-width="1.5">${shape.svg}</svg>`,
+      let layers: Shape[];
+      if (renderMode === "color") {
+        layers = (result.layers ?? []).map((layer, index) => ({
+          id: `color-${index}`,
+          name: `${layer.color} · ${layer.shapes} shapes`,
+          method: "colour",
+          points: layer.rings,
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}"><path d="${layer.path_data}" fill="${layer.color}" fill-rule="evenodd"/></svg>`,
+          visible: true,
+          locked: false,
+          dx: 0,
+          dy: 0,
+          color: layer.color,
+        }));
+      } else if (renderMode === "filled") {
+        layers = [
+          {
+            // The backend returns one compound path with even-odd holes;
+            // keep it whole, otherwise the holes would be lost.
+            id: "layer-filled",
+            name: `filled artwork (${result.shapes.length} shapes)`,
+            method: "compound",
+            points: result.shapes.reduce((sum, s) => sum + s.points, 0),
+            svg: result.svg,
             visible: true,
             locked: false,
             dx: 0,
             dy: 0,
             color: "#111111",
-          }));
+          },
+        ];
+      } else {
+        layers = result.shapes.map((shape, index) => ({
+          id: `layer-${index}`,
+          name: `${shape.method} ${index + 1}`,
+          method: shape.method,
+          points: shape.points,
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}" fill="none" stroke="#111111" stroke-width="1.5">${shape.svg}</svg>`,
+          visible: true,
+          locked: false,
+          dx: 0,
+          dy: 0,
+          color: "#111111",
+        }));
+      }
 
       setShapes(layers, result.width, result.height);
       const summary = Object.entries(result.summary)
@@ -266,13 +289,52 @@ export default function VectorCanvas() {
           </button>
         </div>
 
+        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
+          {(
+            [
+              ["outline", "outline"],
+              ["filled", "filled"],
+              ["color", "color"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              onClick={() => setRenderMode(value)}
+              className={`rounded px-2 py-1 text-xs capitalize ${
+                renderMode === value
+                  ? "bg-[var(--vf-accent)] text-white"
+                  : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+              }`}
+              title={
+                value === "outline"
+                  ? "Stroke every contour"
+                  : value === "filled"
+                    ? "Fill the contours with even-odd holes"
+                    : "Quantize into colour layers and fill them"
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {renderMode === "color" && (
+          <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+            colours
+            <input
+              type="number"
+              min={2}
+              max={64}
+              value={colorCount}
+              onChange={(e) => setColorCount(Math.min(64, Math.max(2, Number(e.target.value) || 12)))}
+              className="w-12 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-1 py-0.5 text-center"
+            />
+          </label>
+        )}
+
         <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
           <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-[var(--vf-accent)]" />
           invert
-        </label>
-        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-          <input type="checkbox" checked={filled} onChange={(e) => setFilled(e.target.checked)} className="accent-[var(--vf-accent)]" />
-          filled
         </label>
 
         <button

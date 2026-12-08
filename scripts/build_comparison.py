@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from PIL import Image  # noqa: E402
 
+from app.engines.color_trace import ColorTraceError, trace_colors  # noqa: E402
 from app.engines.contour import contours_from_image  # noqa: E402
 from app.engines.regions import filled_svg, outlined_svg  # noqa: E402
 from app.engines.vectorize import reconstruct_contours  # noqa: E402
@@ -37,7 +38,7 @@ PRELUDE = """<!doctype html>
          font-family: system-ui, -apple-system, sans-serif; }
   h1 { font-size: 22px; margin: 0 0 4px; }
   p.lead { color: #8b93a1; margin: 0 0 28px; font-size: 14px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 26px;
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 26px;
          background: #151a21; border: 1px solid #232a35; border-radius: 12px; padding: 18px; }
   .row h2 { grid-column: 1 / -1; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
   .row h2 small { color: #8b93a1; font-weight: 400; margin-left: 8px; }
@@ -81,14 +82,24 @@ def build_row(path: Path) -> tuple[str, dict[str, int]] | None:
     outlined = outlined_svg(shapes, width, height)
     filled = filled_svg(shapes, width, height, fill="#111111")
 
+    colour_svg = ""
+    colour_note = "not traced"
+    try:
+        colour = trace_colors(path, colors=16, max_side=640, merge_distance=8)
+        colour_svg = colour.svg
+        colour_note = f"{len(colour.layers)} colours · {colour.total_shapes} shapes"
+    except ColorTraceError as exc:
+        colour_note = f"colour trace skipped: {exc}"
+
     summary = dict(batch.summary)
     stats = " ".join(f"{name} {count}" for name, count in sorted(summary.items()) if name != "total")
     row = f"""<section class="row">
   <h2>{html.escape(path.name)}<small>{width} × {height}</small></h2>
   <div class="pane"><span>source image</span><div class="sheet"><img src="{preview_name}" alt="source"></div></div>
   <div class="pane"><span>outline svg</span><div class="sheet">{outlined}</div></div>
-  <div class="pane"><span>filled svg (even-odd holes)</span><div class="sheet">{filled}</div></div>
-  <div class="stats">{len(contours)} contours · {summary.get("total", 0)} shapes · {stats} · <code>{len(filled)} B filled svg</code></div>
+  <div class="pane"><span>filled svg (mono)</span><div class="sheet">{filled}</div></div>
+  <div class="pane"><span>colour svg</span><div class="sheet">{colour_svg}</div></div>
+  <div class="stats">{len(contours)} contours · {summary.get("total", 0)} mono shapes · {stats} · colour: {colour_note}</div>
 </section>
 """
     return row, summary

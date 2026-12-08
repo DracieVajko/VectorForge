@@ -82,10 +82,33 @@ Tracing returns one ring per boundary, so a letter or a ring-shaped logo
 produces an outer ring and an inner ring. Drawn separately, the inner ring
 looks like another outline.
 
-Pass `fill: true` to `/api/v1/reconstruct` (the UI has a **filled** checkbox)
-and every shape is merged into one compound path with `fill-rule="evenodd"`,
-where an inner ring becomes a real hole. This is what makes text legible and
-ring logos look like the original.
+`mode: "filled"` (or `fill: true`) merges every shape into one compound path
+with `fill-rule="evenodd"`, where an inner ring becomes a real hole. This is
+what makes text legible and ring logos look like the original.
 
-With `fill` off, each contour stays its own stroked shape - useful for line
-work, but holes look like extra outlines.
+## Colour reconstruction
+
+`mode: "color"` (the UI's **Color** button) keeps the artwork's colours:
+
+1. reduce the image to a palette (16 by default, median cut),
+2. merge palette entries closer than `merge_distance` so one background does
+   not become four near-identical dark layers,
+3. trace one mask per remaining colour,
+4. paint the dominant border colour as a plain `<rect>`,
+5. emit one compound, even-odd filled `<path>` per colour.
+
+Each colour becomes its own editable layer with a real `fill`, absolute path
+commands and no transforms - Illustrator, Affinity, Inkscape and Blender all
+edit it directly. In the UI every colour appears as a separate layer you can
+hide, lock, recolour or move.
+
+Continuous gradients (an AI-generated illustration, for example) cannot be
+captured by a flat palette; the result approximates them with bands. Flat
+logos, icons and diagrams reconstruct very closely.
+
+## Outline vs filled vs colour
+
+- `outline` - strokes every contour. Useful for line work and for editing
+  curves, but holes read as extra outlines.
+- `filled` - one black compound shape with real holes.
+- `color` - palette layers with their original colours (recommended default).

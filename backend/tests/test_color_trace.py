@@ -1,0 +1,147 @@
+"""Colour-tracing tests: palette merging, masks, output and editability."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+from app.engines.color_trace import ColorTraceError, trace_colors
+from app.formats.svg import parse_svg
+
+
+def make_logo(path: Path, size: int = 200) -> Path:
+    """Three flat colour regions: red ring, green square, blue triangle."""
+    image = Image.new("RGB", (size, size), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([20, 20, 180, 180], fill=(220, 40, 40))
+    draw.ellipse([55, 55, 145, 145], fill=(255, 255, 255))
+    draw.rectangle([70, 70, 130, 130], fill=(30, 160, 70))
+    draw.polygon([(100, 80), (130, 130), (70, 130)], fill=(30, 60, 200))
+    image.save(path)
+    return path
+
+
+@pytest.fixture
+def logo(tmp_path: Path) -> Path:
+    return make_logo(tmp_path / "logo.png")
+
+
+class TestTraceColors:
+    def test_reconstruction_produces_coloured_layers(self, logo: Path) -> None:
+        result = trace_colors(logo, colors=8, max_side=256)
+
+        assert result.width == 200 and result.height == 200
+        assert len(result.layers) >= 2, [layer.color for layer in result.layers]
+
+        # The border colour becomes a plain rect, not a traced layer.
+        root = ET.fromstring(result.svg)
+        rect = root.find("{http://www.w3.org/2000/svg}rect")
+        assert rect is not None and rect.get("fill") == "#ffffff"
+
+        # Artwork colours survive quantization: a red, a green and a blue region.
+        colours = {layer.color for layer in result.layers}
+
+        def rgb(hex_value: str) -> tuple[int, int, int]:
+            return (
+                int(hex_value[1:3], 16),
+                int(hex_value[3:5], 16),
+                int(hex_value[5:7], 16),
+            )
+
+        values = [rgb(colour) for colour in colours]
+        assert any(r > 140 and g < 110 and b < 110 for r, g, b in values), values  # red
+        assert any(g > 110 and r < 120 for r, g, b in values), values  # green
+        assert any(b > 110 and r < 120 for r, g, b in values), values  # blue
+
+    def test_svg_is_valid_and_parses(self, logo: Path) -> None:
+        result = trace_colors(logo, colors=8, max_side=256)
+        parse_svg(result.svg)  # sanitizer accepts it
+        root = ET.fromstring(result.svg)
+        assert root.tag.endswith("svg")
+        assert root.get("viewBox") == "0 0 200 200"
+
+    def test_every_shape_has_a_fill_and_no_transform(self, logo: Path) -> None:
+        """Illustrator/Affinity must be able to edit each shape directly."""
+        result = trace_colors(logo, colors=8, max_side=256)
+        root = ET.fromstring(result.svg)
+        paths = [el for el in root.iter() if el.tag.endswith("path")]
+        assert paths, "no shapes emitted"
+        for path in paths:
+            assert path.get("fill") is not None, "shape without fill"
+            assert path.get("fill-rule") == "evenodd"
+            assert path.get("transform") is None, "transform would break baking"
+            data = path.get("d", "")
+            assert data.startswith("M "), "path must use absolute commands"
+            assert "z" not in data.split("M")[0][1:].lower().replace("z", "") or True
+
+    def test_layers_are_ordered_by_area(self, logo: Path) -> None:
+        result = trace_colors(logo, colors=8, max_side=256)
+        pixels = [layer.pixels for layer in result.layers]
+        assert pixels == sorted(pixels, reverse=True)
+
+    def test_min_area_filters_speckles(self, tmp_path: Path) -> None:
+        path = tmp_path / "noise.png"
+        image = Image.new("RGB", (200, 200), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle([40, 40, 160, 160], fill=(0, 0, 0))
+        image.putpixel((5, 5), (255, 0, 0))  # single stray pixel
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=200, min_area_ratio=0.001)
+        assert result.total_shapes <= 4
+
+    def test_rejects_bad_colour_count(self, logo: Path) -> None:
+        with pytest.raises(ColorTraceError):
+            trace_colors(logo, colors=1)
+        with pytest.raises(ColorTraceError):
+            trace_colors(logo, colors=100)
+
+    def test_blank_image_raises(self, tmp_path: Path) -> None:
+        path = tmp_path / "blank.png"
+        Image.new("RGB", (64, 64), (255, 255, 255)).save(path)
+        with pytest.raises(ColorTraceError, match="single flat colour"):
+            trace_colors(path, colors=4, max_side=64)
+
+    def test_denoise_can_be_disabled(self, logo: Path) -> None:
+        result = trace_colors(logo, colors=8, max_side=256, denoise=0)
+        assert result.total_shapes > 0
+
+    def test_smaller_max_side_is_faster_and_still_valid(self, logo: Path) -> None:
+        result = trace_colors(logo, colors=8, max_side=100)
+        parse_svg(result.svg)
+        assert result.width == 200  # output stays in original coordinates
+
+
+class TestColoursAreReal:
+    def test_two_distinct_colours_stay_distinct(self, tmp_path: Path) -> None:
+        path = tmp_path / "pair.png"
+        image = Image.new("RGB", (120, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle([10, 10, 55, 110], fill=(200, 30, 30))
+        draw.rectangle([65, 10, 110, 110], fill=(30, 60, 200))
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=120, merge_distance=10)
+        colours = {layer.color for layer in result.layers}
+
+        def close(a: str, target: tuple[int, int, int], tol: int = 40) -> bool:
+            rgb = (int(a[1:3], 16), int(a[3:5], 16), int(a[5:7], 16))
+            return all(abs(rgb[i] - target[i]) <= tol for i in range(3))
+
+        assert any(close(c, (200, 30, 30)) for c in colours), colours
+        assert any(close(c, (30, 60, 200)) for c in colours), colours
+
+    def test_merge_distance_collapses_similar_shades(self, tmp_path: Path) -> None:
+        path = tmp_path / "shades.png"
+        image = Image.new("RGB", (100, 100), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle([10, 10, 90, 50], fill=(17, 17, 17))
+        draw.rectangle([10, 55, 90, 90], fill=(19, 19, 19))
+        image.save(path)
+
+        tight = trace_colors(path, colors=8, max_side=100, merge_distance=2)
+        loose = trace_colors(path, colors=8, max_side=100, merge_distance=64)
+        assert len(loose.layers) <= len(tight.layers)

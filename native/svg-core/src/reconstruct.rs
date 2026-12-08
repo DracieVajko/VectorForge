@@ -274,6 +274,7 @@ pub fn reconstruct_contours(
         .map(|contour| reconstruct_contour(contour, options))
         .collect();
     snap_to_containers(&mut results);
+    snap_shared_axes(&mut results);
     results
 }
 
@@ -386,6 +387,61 @@ fn snap_to_containers(results: &mut [ReconstructionResult]) {
                 shift_reconstruction(result, delta);
                 break;
             }
+        }
+    }
+}
+
+/// Snap shapes that already agree on an axis onto one shared row or column.
+///
+/// Graphic designers place a wordmark and its icon on one baseline, siblings in
+/// one column. Only centres that already agree within 2% of the drawing span are
+/// merged, so loose compositions stay untouched.
+fn snap_shared_axes(results: &mut [ReconstructionResult]) {
+    let entries: Vec<(usize, Point)> = results
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| shape_center(&r.reconstruction).map(|c| (i, c)))
+        .collect();
+    if entries.len() < 2 {
+        return;
+    }
+
+    let min_x = entries.iter().map(|(_, c)| c.x).fold(f64::MAX, f64::min);
+    let max_x = entries.iter().map(|(_, c)| c.x).fold(f64::MIN, f64::max);
+    let min_y = entries.iter().map(|(_, c)| c.y).fold(f64::MAX, f64::min);
+    let max_y = entries.iter().map(|(_, c)| c.y).fold(f64::MIN, f64::max);
+    let span = (max_x - min_x).max(max_y - min_y).max(1.0);
+    let tolerance = span * 0.02;
+
+    // Group by y (a row) and by x (a column), align each group to its mean.
+    for axis in [0, 1] {
+        let mut values: Vec<(usize, f64)> = entries
+            .iter()
+            .map(|(i, c)| (*i, if axis == 0 { c.y } else { c.x }))
+            .collect();
+        values.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        let mut start = 0;
+        while start < values.len() {
+            let mut end = start + 1;
+            while end < values.len() && values[end].1 - values[start].1 <= tolerance {
+                end += 1;
+            }
+            if end - start >= 2 {
+                let mean: f64 =
+                    values[start..end].iter().map(|v| v.1).sum::<f64>() / (end - start) as f64;
+                for (index, value) in &values[start..end] {
+                    let delta = if axis == 0 {
+                        Point::new(0.0, mean - value)
+                    } else {
+                        Point::new(mean - value, 0.0)
+                    };
+                    if delta.x.abs() > 1e-9 || delta.y.abs() > 1e-9 {
+                        shift_reconstruction(&mut results[*index], delta);
+                    }
+                }
+            }
+            start = end;
         }
     }
 }
@@ -558,6 +614,65 @@ mod tests {
             }
             other => panic!("expected polygon, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn shapes_on_one_row_are_aligned() {
+        // Two squares whose centres differ by 3 units: a wordmark row.
+        let left = dense_polygon(
+            &[
+                Point::new(0.0, 100.0),
+                Point::new(40.0, 100.0),
+                Point::new(40.0, 140.0),
+                Point::new(0.0, 140.0),
+            ],
+            10,
+        );
+        let right = dense_polygon(
+            &[
+                Point::new(200.0, 103.0),
+                Point::new(240.0, 103.0),
+                Point::new(240.0, 143.0),
+                Point::new(200.0, 143.0),
+            ],
+            10,
+        );
+
+        let results = reconstruct_contours(&[left, right], ReconstructionOptions::default());
+        let centres: Vec<Point> = results
+            .iter()
+            .map(|r| shape_center(&r.reconstruction).expect("centre"))
+            .collect();
+        assert!(
+            (centres[0].y - centres[1].y).abs() < 1e-6,
+            "expected one row, got {centres:?}"
+        );
+    }
+
+    #[test]
+    fn distant_shapes_keep_their_place() {
+        let a = dense_polygon(
+            &[
+                Point::new(0.0, 0.0),
+                Point::new(40.0, 0.0),
+                Point::new(40.0, 40.0),
+                Point::new(0.0, 40.0),
+            ],
+            10,
+        );
+        let b = dense_polygon(
+            &[
+                Point::new(300.0, 90.0),
+                Point::new(340.0, 90.0),
+                Point::new(340.0, 130.0),
+                Point::new(300.0, 130.0),
+            ],
+            10,
+        );
+
+        let results = reconstruct_contours(&[a, b], ReconstructionOptions::default());
+        let centre = shape_center(&results[1].reconstruction).expect("centre");
+        assert!((centre.y - 110.0).abs() < 1e-6, "y was {}", centre.y);
     }
 
     #[test]

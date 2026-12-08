@@ -95,6 +95,23 @@ def _geometry_from_svg_snippet(markup: str) -> dict | None:
     return None
 
 
+def _with_solid_fill(document: ProjectDocument) -> ProjectDocument:
+    """Copy of the document where every shape gets a solid grey fill.
+
+    Blender turns filled closed contours into faces; unfilled ones stay
+    open curves. This variant is what users want for shaded geometry.
+    """
+    from dataclasses import replace
+
+    filled = ProjectDocument(project_id=document.project_id, name=document.name)
+    for obj in document.objects.values():
+        style = dict(obj.style)
+        style["fill"] = "#808080"
+        style.pop("stroke", None)
+        filled.add_object(replace(obj, style=style))
+    return filled
+
+
 def validate_svg(text: str) -> str:
     parse_svg(text)  # raises on invalid or unsafe SVG
     root = ET.fromstring(text)
@@ -157,6 +174,18 @@ def main() -> int:
                 )
                 (OUTPUT / f"{stem}{suffix}.svg").write_text(svg_text, encoding="utf-8")
                 written.append(f"{suffix or 'std'}:{validate_svg(svg_text)}")
+
+            # Filled Blender variant: closed contours become filled faces there.
+            filled = _with_solid_fill(document)
+            filled_svg = export_svg(
+                filled,
+                profile="blender",
+                width=width,
+                height=height,
+                view_box=f"0 0 {width} {height}",
+            )
+            (OUTPUT / f"{stem}-blender-filled.svg").write_text(filled_svg, encoding="utf-8")
+            written.append(f"filled:{validate_svg(filled_svg)}")
 
             pdf_bytes = export_pdf(document, width=width, height=height)
             (OUTPUT / f"{stem}.pdf").write_bytes(pdf_bytes)

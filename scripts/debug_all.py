@@ -35,6 +35,7 @@ SUITES: list[tuple[str, list[str], Path]] = [
     ("fuzz round 4", ["../scripts/fuzz_probe4.py"], ROOT / "backend"),
     ("fuzz round 5", ["../scripts/fuzz_probe5.py"], ROOT / "backend"),
     ("fuzz round 6", ["../scripts/fuzz_probe6.py"], ROOT / "backend"),
+    ("blender import", ["../scripts/blender_verify.py"], ROOT / "backend"),
 ]
 
 

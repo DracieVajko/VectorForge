@@ -23,6 +23,14 @@ Blender specifics:
 - `File > Import > SVG` reads `<path>` elements; `<text>` is ignored, so the
   `blender` profile drops text instead of producing broken objects.
 - Set `fill` to get filled curves (faces), `fill="none"` for outlines only.
+  The `-blender-filled.svg` variant is filled for exactly this reason.
+
+**Verified in Blender 5.3**: all 22 exported Blender SVGs import as curve
+objects (up to 133 objects / 2266 points per file). Filled variants come back
+with `fill_mode = BOTH` and a material, i.e. proper faces.
+
+Blender divides SVG units by 1000, so a 2048 px canvas arrives about 2 units
+wide - scale up by 1000 after import.
 
 ## How to export
 
@@ -58,6 +66,11 @@ backend/.venv/Scripts/python scripts/verify_pdf.py
 
 `scripts/e2e_flow.py` starts the sidecar and runs the whole application flow
 over HTTP: sample -> reconstruction -> project save -> export in every format.
+
+`scripts/blender_verify.py` imports every exported Blender SVG into a real
+Blender installation (headless) and reports curve, spline and point counts.
+Skips cleanly when Blender is not installed. Verified on Blender 5.3: 22/22
+files import as curve objects.
 
 Known limitation: each contour becomes its own shape, so nested rings are drawn
 as separate filled areas rather than cut-outs. Use `fill-rule="evenodd"` in an

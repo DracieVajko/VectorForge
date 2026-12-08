@@ -41,8 +41,8 @@
 - Consumes: sidecar `GET /health`.
 - Produces: sidecar supervision (spawn, token handoff, health), bundle icons.
 
-- [ ] Add bundle icons (`src-tauri/icons/`) and verify `tauri.conf.json` bundle settings.
-- [ ] Implement sidecar supervision in the Tauri shell: spawn the Python sidecar, pass `VECTORFORGE_SESSION_TOKEN`, poll `/health`, terminate on exit.
+- [x] Add bundle icons (`src-tauri/icons/`, generated from `icon-source.png` via `tauri icon`) and verify `tauri.conf.json` bundle settings.
+- [x] Implement sidecar supervision in the Tauri shell: spawn the Python sidecar, pass `VECTORFORGE_SESSION_TOKEN`, wait for the port, terminate on exit (`src-tauri/src/sidecar.rs`; compile verification happens in CI, not on this machine).
 - [ ] `cargo build` the Tauri app with the MSVC toolchain (requires Visual Studio Build Tools, C++ workload).
 - [ ] `npm run tauri build` → verify `.exe`/`.msi` artifacts on Windows.
 - [ ] Verify launch on a clean machine without Python or Node installed.
@@ -52,8 +52,9 @@
 **Files:**
 - Modify: `.github/workflows/ci.yml`
 
-- [ ] Add Tauri build jobs: Windows (NSIS/MSI), Linux (AppImage/DEB), macOS (DMG) on native runners.
-- [ ] Upload artifacts and verify no model weights are included.
+- [x] Add Tauri build jobs: Windows (NSIS/MSI), Linux (AppImage/DEB), macOS (DMG) on native runners.
+- [x] Upload artifacts and verify no model weights are included.
+- [ ] First green CI run on GitHub (requires a push of this workflow).
 
 ### Task 7: Phase 0 exit gate (remaining)
 

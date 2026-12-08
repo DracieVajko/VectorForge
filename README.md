@@ -115,6 +115,10 @@ version:
   are folded into the real colour; the background rect uses the sampled border
   colour. Colour layers do not get translated (that would open cracks between
   fills), but shape inference still runs per contour.
+- **Background and transparency.** The background is detected as a region,
+  including smooth gradients, and can be cut out entirely (`transparent`).
+  A flat background becomes a rect; a smooth one becomes a real linear or
+  radial SVG gradient. The desktop UI exports SVG and 2x PNG with real alpha.
 - **Native resolution.** Mono and colour trace up to 2048 px, which is what
   makes 20 px taglines legible.
 

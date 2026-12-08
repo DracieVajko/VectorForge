@@ -36,7 +36,7 @@ impl Default for ReconstructionOptions {
             tolerance: 0.75,
             polygon_max_vertices: 12,
             fit_curves: true,
-            bezier_error: 1.0,
+            bezier_error: 1.25,
             design_passes: true,
         }
     }
@@ -237,7 +237,7 @@ pub fn reconstruct_contour(
     // keeps every jaggy (glyph edges end up as torn paper); three quarters of
     // the primitive tolerance smooths sampling noise without rounding corners
     // that the polygon stage should keep.
-    let simplified = douglas_peucker(&cleaned, options.tolerance * 0.75);
+    let simplified = douglas_peucker(&cleaned, options.tolerance * 0.9);
 
     // Judge primitives on the full contour, subsampled to bound cost: a
     // polygon's corners lie exactly on a circle, so fitting the simplified
@@ -251,7 +251,7 @@ pub fn reconstruct_contour(
     // enough that a triangle or square never fits a circle by accident.
     let (min_x, min_y, max_x, max_y) = bounding_box(&sampled);
     let diagonal = ((max_x - min_x).powi(2) + (max_y - min_y).powi(2)).sqrt();
-    let shape_tolerance = options.tolerance.max(diagonal * 0.01);
+    let shape_tolerance = options.tolerance.max(diagonal * 0.012);
 
     if let Some(primitive) = detect_primitive(&sampled, shape_tolerance) {
         let method = match primitive {
@@ -272,7 +272,7 @@ pub fn reconstruct_contour(
         // Bézier curves and its straight edges bulge. Scale the polygon
         // tolerance with the shape: 0.5% of the diagonal snaps a large
         // triangle to its three corners, while a small glyph keeps its detail.
-        let polygon_tolerance = options.tolerance.max(diagonal * 0.005);
+        let polygon_tolerance = options.tolerance.max(diagonal * 0.008);
         if let Some(vertices) =
             detect_polygon(&simplified, polygon_tolerance, options.polygon_max_vertices)
         {

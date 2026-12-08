@@ -500,7 +500,7 @@ export interface components {
             /**
              * Colors
              * @description colour layers in color mode
-             * @default 12
+             * @default 16
              */
             colors: number;
             /**
@@ -515,7 +515,7 @@ export interface components {
             invert?: boolean | null;
             /**
              * Max Side
-             * @default 1024
+             * @default 2048
              */
             max_side: number;
             /**
@@ -525,12 +525,12 @@ export interface components {
             min_area: number;
             /**
              * Min Area Ratio
-             * @default 0.00015
+             * @default 0.00005
              */
             min_area_ratio: number;
             /**
              * Simplify Tolerance
-             * @default 0.5
+             * @default 0
              */
             simplify_tolerance: number;
             /**
@@ -550,15 +550,27 @@ export interface components {
             fit_curves: boolean;
             /**
              * Bezier Error
-             * @default 1
+             * @default 1.25
              */
             bezier_error: number;
             /**
              * Merge Distance
              * @description colours closer than this merge in color mode
-             * @default 28
+             * @default 12
              */
             merge_distance: number;
+            /**
+             * Transparent Background
+             * @description cut the detected background out instead of painting it
+             * @default false
+             */
+            transparent_background: boolean;
+            /**
+             * Gradients
+             * @description paint a fitted gradient background instead of one flat colour
+             * @default true
+             */
+            gradients: boolean;
             /**
              * Denoise
              * @description median filter size, 0 disables

@@ -18,6 +18,71 @@ function toDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Compose visible layers when no raw reconstruction SVG is available. */
+function composeScene(shapes: Shape[], width: number, height: number): string {
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  const groups = shapes
+    .filter((shape) => shape.visible)
+    .map((shape) => {
+      const parsed = parser.parseFromString(shape.svg, "image/svg+xml");
+      const root = parsed.documentElement;
+      const inner = Array.from(root.childNodes)
+        .map((node) => serializer.serializeToString(node))
+        .join("");
+      return `<g transform="translate(${shape.dx} ${shape.dy})">${inner}</g>`;
+    })
+    .join("");
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" ` +
+    `viewBox="0 0 ${width} ${height}">${groups}</svg>`
+  );
+}
+
+/** Rasterise an SVG at up to 2x (capped at 4096 px) with real alpha. */
+async function svgToPng(
+  svg: string,
+  fallbackWidth: number,
+  fallbackHeight: number,
+): Promise<Blob> {
+  const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const width = Number(parsed.documentElement.getAttribute("width")) || fallbackWidth;
+  const height = Number(parsed.documentElement.getAttribute("height")) || fallbackHeight;
+  const scale = Math.min(2, 4096 / Math.max(width, height, 1));
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("The SVG could not be rendered for PNG export."));
+      image.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas is not available for PNG export.");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed."))),
+        "image/png",
+      );
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 interface DragState {
   kind: "pan" | "move" | null;
   startX: number;
@@ -59,11 +124,35 @@ export default function VectorCanvas() {
   const [error, setError] = useState<string | null>(null);
   const [invert, setInvert] = useState(false);
   const [renderMode, setRenderMode] = useState<"outline" | "filled" | "color">("color");
-  const [colorCount, setColorCount] = useState(12);
+  const [colorCount, setColorCount] = useState(16);
+  const [transparent, setTransparent] = useState(false);
+  const [gradients, setGradients] = useState(true);
+  const [artworkSvg, setArtworkSvg] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const width = canvas?.width ?? 400;
   const height = canvas?.height ?? 400;
+
+  const canExport = shapes.length > 0 || Boolean(artworkSvg);
+  const exportSource = () => artworkSvg ?? composeScene(shapes, width, height);
+
+  function downloadSvg() {
+    downloadBlob(new Blob([exportSource()], { type: "image/svg+xml" }), "vectorforge.svg");
+  }
+
+  async function downloadPng() {
+    setExporting(true);
+    setError(null);
+    try {
+      const blob = await svgToPng(exportSource(), width, height);
+      downloadBlob(blob, "vectorforge.png");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PNG export failed.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // Wheel = zoom at the cursor (like every editor).
   useEffect(() => {
@@ -148,6 +237,7 @@ export default function VectorCanvas() {
         color: "#111111",
       }));
       setShapes(layers, w, h);
+      setArtworkSvg(null);
       setStats(`Imported SVG · ${layers.length} layers`);
       setError(null);
     } catch (err) {
@@ -173,8 +263,11 @@ export default function VectorCanvas() {
         fill: renderMode === "filled",
         mode: renderMode === "color" ? "color" : "mono",
         colors: colorCount,
-        max_side: 768,
+        max_side: 2048,
+        transparent_background: transparent,
+        gradients,
       });
+      setArtworkSvg(result.svg);
 
       let layers: Shape[];
       if (renderMode === "color") {
@@ -326,10 +419,23 @@ export default function VectorCanvas() {
               min={2}
               max={64}
               value={colorCount}
-              onChange={(e) => setColorCount(Math.min(64, Math.max(2, Number(e.target.value) || 12)))}
+              onChange={(e) => setColorCount(Math.min(64, Math.max(2, Number(e.target.value) || 16)))}
               className="w-12 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-1 py-0.5 text-center"
             />
           </label>
+        )}
+
+        {renderMode === "color" && (
+          <>
+            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Cut the detected background out; PNG keeps real alpha">
+              <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="accent-[var(--vf-accent)]" />
+              transparent
+            </label>
+            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Fit a real linear/radial gradient for the background">
+              <input type="checkbox" checked={gradients} onChange={(e) => setGradients(e.target.checked)} className="accent-[var(--vf-accent)]" />
+              gradients
+            </label>
+          </>
         )}
 
         <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
@@ -351,7 +457,26 @@ export default function VectorCanvas() {
           Import SVG
         </button>
         <button
-          onClick={clear}
+          onClick={downloadSvg}
+          disabled={!canExport}
+          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)] disabled:opacity-40"
+          title="Download the current artwork as SVG"
+        >
+          Export SVG
+        </button>
+        <button
+          onClick={downloadPng}
+          disabled={!canExport || exporting}
+          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)] disabled:opacity-40"
+          title="Download a 2x PNG with real transparency"
+        >
+          {exporting ? "PNG…" : "Export PNG"}
+        </button>
+        <button
+          onClick={() => {
+            setArtworkSvg(null);
+            clear();
+          }}
           className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
         >
           Clear

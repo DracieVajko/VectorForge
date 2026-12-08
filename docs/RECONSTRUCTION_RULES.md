@@ -59,6 +59,8 @@ These passes only run in mono/filled mode. Colour layers pass
 | Counters below the floor | A small ring enclosed by a kept ring is a counter and is retained. | `test_counter_survives_an_area_floor_above_its_size` |
 | Sliver rejection | Rings longer than 30 px and thinner than 3.5% of their length are dropped; they are JPEG seams, not artwork. | `test_long_thin_sliver_is_rejected` |
 | True background | The `<rect>` uses the most common exact border colour. The palette may choose one dark entry for navy and olive artwork; the border is the authority. | `test_background_uses_the_real_border_colour` |
+| Background as a region | Palette entries touching the border and perceptually adjacent (OkLab step <= 0.06) form a graph; a BFS collects the whole gradient. Those entries never become artwork layers. | `test_transparent_flat_background_is_cut_out`, `test_gradient_background_becomes_a_real_gradient` |
+| Background gradient | A linear or radial gradient is fitted to the background pixels and emitted as a real SVG gradient. A flat background stays a rect. | `test_gradient_background_becomes_a_real_gradient` |
 | Native resolution | Both mono and colour trace up to 2048 px. `STUDIOS` at 20 px tall is unreadable at 640; at 2048 it is legible. | `test_smaller_max_side_is_faster_and_still_valid` |
 
 ## Research basis

@@ -244,6 +244,8 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                     merge_distance=payload.merge_distance,
                     denoise=payload.denoise,
                     tolerance=payload.tolerance,
+                    transparent=payload.transparent_background,
+                    gradients=payload.gradients,
                 )
                 return ReconstructResponse(
                     svg=colour_result.svg,

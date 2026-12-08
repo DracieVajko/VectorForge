@@ -109,6 +109,26 @@ is a fragment of one drawing, so moving a fragment opens a crack between fills.
 Shape inference (circles, ellipses, polygons, straight Bézier runs) still runs
 per contour, and counters (`O`, `A`, `e`) are kept even below the speckle floor.
 
+### Background, gradients and transparency
+
+The background is detected as a region, not as one palette entry: palette
+entries that touch the image border and are perceptually adjacent form a graph,
+and a breadth-first walk collects the whole smooth gradient. Those entries are
+removed from the artwork layers.
+
+- `transparent_background: true` cuts the region out: the SVG has no `<rect>`
+  and PNG export keeps a real alpha channel.
+- `gradients: true` (default) fits a linear or radial gradient to the background
+  pixels. A flat background stays a `<rect>`; a smooth one becomes an editable
+  `<linearGradient>` or `<radialGradient>`.
+- The desktop UI exposes both switches in the Color toolbar. **Export SVG**
+  downloads the artwork; **Export PNG** rasterises it at 2x (up to 4096 px) with
+  real transparency.
+
+Gradient fills are currently used for the background. Artwork itself is still
+built from flat palette layers, which is the right model for logos but
+approximates complex painted illustrations with bands.
+
 Each colour becomes its own editable layer with a real `fill`, absolute path
 commands and no transforms - Illustrator, Affinity, Inkscape and Blender all
 edit it directly. In the UI every colour appears as a separate layer you can

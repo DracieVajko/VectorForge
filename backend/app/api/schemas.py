@@ -173,9 +173,17 @@ class ReconstructRequest(BaseModel):
     tolerance: float = Field(default=0.75, ge=0.0)
     polygon_max_vertices: int = Field(default=12, ge=3, le=64)
     fit_curves: bool = True
-    bezier_error: float = Field(default=1.0, ge=0.01)
+    bezier_error: float = Field(default=1.25, ge=0.01)
     merge_distance: int = Field(
         default=12, ge=0, le=255, description="colours closer than this merge in color mode"
+    )
+    transparent_background: bool = Field(
+        default=False,
+        description="cut the detected background out instead of painting it",
+    )
+    gradients: bool = Field(
+        default=True,
+        description="paint a fitted gradient background instead of one flat colour",
     )
     denoise: int = Field(default=3, ge=0, le=9, description="median filter size, 0 disables")
     fill: bool = Field(

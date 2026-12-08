@@ -382,6 +382,249 @@ def _border_colour(image: Image.Image) -> tuple[int, int, int] | None:
     return max(counts, key=counts.get) if counts else None
 
 
+def _background_indices(
+    quantized: Image.Image,
+    palette: list[tuple[int, int, int]],
+    width: int,
+    height: int,
+    *,
+    smooth: float = 0.06,
+) -> set[int]:
+    """Palette entries that make up the background.
+
+    The graph is built between palette entries that touch in the image and are
+    perceptually adjacent (a gradient step is tiny; a logo edge is not). A
+    breadth-first walk starts at every border colour, so a smooth gradient
+    background is absorbed as one region while the artwork stays separate.
+    This is what makes a transparent cutout possible.
+    """
+    data = quantized.tobytes()
+    present = set(data)
+    labs = {index: _oklab(palette[index]) for index in present if index < len(palette)}
+    adjacency: dict[int, set[int]] = {index: set() for index in present}
+
+    def link(a: int, b: int) -> None:
+        if a == b or a not in labs or b not in labs:
+            return
+        lab_a, lab_b = labs[a], labs[b]
+        distance = sum((lab_a[channel] - lab_b[channel]) ** 2 for channel in range(3)) ** 0.5
+        if distance <= smooth:
+            adjacency[a].add(b)
+            adjacency[b].add(a)
+
+    step = 1 if width * height <= 1_500_000 else 2
+    for y in range(0, height, step):
+        row = y * width
+        for x in range(0, width - step, step):
+            link(data[row + x], data[row + x + step])
+        if y + step < height:
+            next_row = (y + step) * width
+            for x in range(0, width, step):
+                link(data[row + x], data[next_row + x])
+
+    background: set[int] = set()
+    stack: list[int] = []
+    for x in range(width):
+        for value in (data[x], data[(height - 1) * width + x]):
+            if value not in background:
+                background.add(value)
+                stack.append(value)
+    for y in range(height):
+        for value in (data[y * width], data[y * width + width - 1]):
+            if value not in background:
+                background.add(value)
+                stack.append(value)
+    while stack:
+        current = stack.pop()
+        for neighbour in adjacency.get(current, ()):
+            if neighbour not in background:
+                background.add(neighbour)
+                stack.append(neighbour)
+    return background
+
+
+def _gradient_score(
+    samples: list[tuple[float, float, int, int, int]],
+    projections: list[float],
+    variance: float,
+) -> float:
+    """Residual of a linear colour-vs-projection fit, normalised by variance."""
+    total = 0.0
+    count = len(samples)
+    mean_t = sum(projections) / count
+    for channel in (2, 3, 4):
+        values = [sample[channel] for sample in samples]
+        mean_c = sum(values) / count
+        covariance = sum(
+            (t - mean_t) * (c - mean_c)
+            for t, c in zip(projections, values, strict=True)
+        )
+        slope_var = sum((t - mean_t) ** 2 for t in projections)
+        slope = covariance / slope_var if slope_var > 1e-9 else 0.0
+        intercept = mean_c - slope * mean_t
+        total += sum(
+            (c - (intercept + slope * t)) ** 2
+            for t, c in zip(projections, values, strict=True)
+        )
+    return total / max(variance, 1e-9)
+
+
+def _background_markup(
+    processed: Image.Image,
+    quantized: Image.Image,
+    background: set[int],
+    width: int,
+    height: int,
+    scale_x: float,
+    scale_y: float,
+    fallback: str,
+) -> str:
+    """Flat rect or a fitted linear/radial gradient for the background.
+
+    AI logos usually sit on a smooth dark gradient or a radial glow. Painting
+    it as one flat colour loses the depth; painting every quantized band as a
+    traced layer produces the banding users see as "bad colours". One real
+    gradient is exact, editable and small.
+    """
+    data = quantized.tobytes()
+    pixels = processed.convert("RGB")
+    step = max(1, max(width, height) // 300)
+    samples: list[tuple[float, float, int, int, int]] = []
+    for y in range(0, height, step):
+        row = y * width
+        for x in range(0, width, step):
+            if data[row + x] in background:
+                red, green, blue = pixels.getpixel((x, y))
+                samples.append((float(x), float(y), red, green, blue))
+    output_width = width * scale_x
+    output_height = height * scale_y
+    if len(samples) < 60:
+        return (
+            f'<rect width="{output_width:g}" height="{output_height:g}" '
+            f'fill="{fallback}" />'
+        )
+
+    mean_rgb = [
+        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
+    ]
+    variance = sum(
+        (sample[channel] - mean_rgb[channel - 2]) ** 2
+        for sample in samples
+        for channel in (2, 3, 4)
+    )
+    if variance / (len(samples) * 3.0) < 4.0:
+        return (
+            f'<rect width="{output_width:g}" height="{output_height:g}" '
+            f'fill="{fallback}" />'
+        )
+
+    directions = [
+        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
+        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
+        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
+        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
+    ]
+    best_linear: tuple[float, tuple[float, float], tuple[float, float, float, float]] | None = None
+    for direction, endpoints in directions:
+        projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
+        if max(projections) - min(projections) < 1e-6:
+            continue
+        score = _gradient_score(samples, projections, variance)
+        if best_linear is None or score < best_linear[0]:
+            best_linear = (score, direction, endpoints)
+
+    # Radial glow: search a coarse centre grid on a smaller sample so the
+    # search stays cheap. A vignette is very common around AI logo marks.
+    fit_samples = samples
+    if len(fit_samples) > 2500:
+        stride = len(fit_samples) // 2500
+        fit_samples = fit_samples[::stride]
+    best_radial: tuple[float, float, float] | None = None
+    for fx in (0.15, 0.3, 0.5, 0.7, 0.85):
+        for fy in (0.15, 0.3, 0.5, 0.7, 0.85):
+            centre_x, centre_y = width * fx, height * fy
+            projections = [
+                ((sample[0] - centre_x) ** 2 + (sample[1] - centre_y) ** 2) ** 0.5
+                for sample in fit_samples
+            ]
+            score = _gradient_score(fit_samples, projections, variance)
+            if best_radial is None or score < best_radial[0]:
+                best_radial = (score, centre_x, centre_y)
+
+    average_variance = variance / (len(samples) * 3.0)
+    if (
+        best_radial is not None
+        and average_variance >= 6.0
+        and best_radial[0] < 0.25
+        and (best_linear is None or best_radial[0] < best_linear[0] * 0.8)
+    ):
+        score, centre_x, centre_y = best_radial
+        projections = [
+            ((sample[0] - centre_x) ** 2 + (sample[1] - centre_y) ** 2) ** 0.5
+            for sample in samples
+        ]
+        low, high = 0.0, max(projections)
+        bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
+        for sample, projection in zip(samples, projections, strict=True):
+            position = min(4, int(projection / max(high, 1e-9) * 5.0))
+            bins[position].append((sample[2], sample[3], sample[4]))
+        stops: list[str] = []
+        last = mean_rgb
+        for position, bucket in enumerate(bins):
+            if bucket:
+                last = [
+                    sum(colour[channel] for colour in bucket) / len(bucket)
+                    for channel in range(3)
+                ]
+            red, green, blue = (round(channel) for channel in last)
+            stops.append(
+                f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
+            )
+        radius = max(high, 1e-9) * max(scale_x, scale_y)
+        return (
+            '<defs><radialGradient id="vf-background" gradientUnits="userSpaceOnUse" '
+            f'cx="{centre_x * scale_x:g}" cy="{centre_y * scale_y:g}" r="{radius:g}">'
+            + "".join(stops)
+            + '</radialGradient></defs>'
+            + f'<rect width="{output_width:g}" height="{output_height:g}" '
+            f'fill="url(#vf-background)" />'
+        )
+
+    if best_linear is None or best_linear[0] > 0.08:
+        return (
+            f'<rect width="{output_width:g}" height="{output_height:g}" '
+            f'fill="{fallback}" />'
+        )
+
+    _, direction, endpoints = best_linear
+    projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
+    low, high = min(projections), max(projections)
+    span = high - low
+    bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
+    for sample, projection in zip(samples, projections, strict=True):
+        position = min(4, int((projection - low) / span * 5.0))
+        bins[position].append((sample[2], sample[3], sample[4]))
+    stops: list[str] = []
+    last = mean_rgb
+    for position, bucket in enumerate(bins):
+        if bucket:
+            last = [sum(colour[channel] for colour in bucket) / len(bucket) for channel in range(3)]
+        offset = position / 4.0
+        red, green, blue = (round(channel) for channel in last)
+        stops.append(
+            f'<stop offset="{offset:g}" stop-color="rgb({red},{green},{blue})" />'
+        )
+    x1, y1, x2, y2 = endpoints
+    return (
+        '<defs><linearGradient id="vf-background" '
+        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">'
+        + "".join(stops)
+        + '</linearGradient></defs>'
+        + f'<rect width="{output_width:g}" height="{output_height:g}" '
+        f'fill="url(#vf-background)" />'
+    )
+
+
 def _border_index(quantized: Image.Image, width: int, height: int) -> int | None:
     """Most common palette index along the image border (the background)."""
     data = quantized.tobytes()
@@ -411,6 +654,8 @@ def trace_colors(
     merge_distance: int = 12,
     min_color_share: float = 0.002,
     background: str | None = None,
+    transparent: bool = False,
+    gradients: bool = True,
     quantize_method: str = "maxcoverage",
     clean_masks: bool = True,
     native_options: dict | None = None,
@@ -462,6 +707,7 @@ def trace_colors(
         )
 
     background_index = _border_index(quantized, width, height)
+    background_indices = _background_indices(quantized, palette, width, height)
     background_hex = background
     if background_hex is None:
         border = _border_colour(processed)
@@ -476,6 +722,24 @@ def trace_colors(
             background_hex = _hex((rgb[0], rgb[1], rgb[2]))
     background_hex = background_hex or "#ffffff"
 
+    if transparent:
+        background_markup = ""
+    elif gradients and background is None:
+        background_markup = _background_markup(
+            processed,
+            quantized,
+            background_indices,
+            width,
+            height,
+            scale_x,
+            scale_y,
+            background_hex,
+        )
+    else:
+        background_markup = (
+            f'<rect width="{width}" height="{height}" fill="{background_hex}" />'
+        )
+
     # Background first: the most common colour at the border of the image.
     order = sorted(counts, key=lambda index: -counts[index])
 
@@ -484,8 +748,8 @@ def trace_colors(
     per_layer: dict[int, int] = {}
 
     for index in order:
-        if index == background_index:
-            continue  # painted as a plain rect below
+        if index in background_indices:
+            continue  # painted as a rect/gradient, or cut out entirely
         row_data = quantized.tobytes()
         flat = bytearray(1 if value == index else 0 for value in row_data)
         box = _bbox(flat, width, height)
@@ -556,7 +820,7 @@ def trace_colors(
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{original_width}" '
         f'height="{original_height}" viewBox="0 0 {original_width} {original_height}">'
-        f'<rect width="{original_width}" height="{original_height}" fill="{background_hex}" />'
+        + background_markup
         + "".join(parts)
         + "</svg>"
     )

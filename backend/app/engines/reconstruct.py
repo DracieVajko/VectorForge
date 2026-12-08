@@ -37,7 +37,7 @@ class ReconstructionOptions:
     tolerance: float = 0.75
     polygon_max_vertices: int = 12
     fit_curves: bool = True
-    bezier_error: float = 1.0
+    bezier_error: float = 1.25
     fill: bool = False
     fill_color: str = "#111111"
 
@@ -163,6 +163,8 @@ def reconstruct_color_bytes(
     merge_distance: int = 12,
     denoise: int = 3,
     tolerance: float = 0.75,
+    transparent: bool = False,
+    gradients: bool = True,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
@@ -189,6 +191,8 @@ def reconstruct_color_bytes(
                 simplify_tolerance=simplify_tolerance,
                 merge_distance=merge_distance,
                 denoise=denoise,
+                transparent=transparent,
+                gradients=gradients,
                 native_options={
                     "tolerance": tolerance,
                     # Colour layers are fragments of one artwork: translating a

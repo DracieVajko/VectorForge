@@ -235,3 +235,62 @@ class TestColoursAreReal:
         image = Image.new("RGB", (10, 10), (11, 17, 31))
         image.paste((16, 17, 0), (3, 3, 7, 7))
         assert _border_colour(image) == (11, 17, 31)
+
+    def test_gradient_background_becomes_a_real_gradient(self, tmp_path: Path) -> None:
+        path = tmp_path / "gradient.png"
+        image = Image.new("RGB", (200, 200))
+        draw = ImageDraw.Draw(image)
+        for x in range(200):
+            draw.line(
+                [(x, 0), (x, 199)],
+                fill=(10 + int(50 * x / 199), 20 + int(40 * x / 199), 80 + int(30 * x / 199)),
+            )
+        draw.rectangle([80, 80, 120, 120], fill=(220, 30, 30))
+        image.save(path)
+
+        result = trace_colors(path, colors=8, max_side=200)
+        assert "<linearGradient" in result.svg
+        assert "url(#vf-background)" in result.svg
+
+        transparent = trace_colors(path, colors=8, max_side=200, transparent=True)
+        assert "<rect" not in transparent.svg
+        assert "<linearGradient" not in transparent.svg
+        assert any(
+            int(layer.color[1:3], 16) > 150
+            and int(layer.color[3:5], 16) < 100
+            for layer in transparent.layers
+        ), [layer.color for layer in transparent.layers]
+
+    def test_radial_glow_background_becomes_a_radial_gradient(self, tmp_path: Path) -> None:
+        path = tmp_path / "glow.png"
+        image = Image.new("RGB", (200, 200))
+        draw = ImageDraw.Draw(image)
+        for y in range(200):
+            for x in range(200):
+                distance = ((x - 100) ** 2 + (y - 100) ** 2) ** 0.5
+                glow = max(0.0, 1.0 - distance / 140.0)
+                draw.point(
+                    (x, y),
+                    fill=(
+                        int(8 + 90 * glow),
+                        int(12 + 120 * glow),
+                        int(30 + 150 * glow),
+                    ),
+                )
+        draw.rectangle([90, 90, 110, 110], fill=(240, 200, 30))
+        image.save(path)
+
+        result = trace_colors(path, colors=8, max_side=200)
+        assert "<radialGradient" in result.svg
+        assert "url(#vf-background)" in result.svg
+
+    def test_transparent_flat_background_is_cut_out(self, tmp_path: Path) -> None:
+        path = tmp_path / "cutout.png"
+        image = Image.new("RGB", (120, 120), (255, 255, 255))
+        ImageDraw.Draw(image).rectangle([40, 40, 80, 80], fill=(20, 20, 20))
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=120, transparent=True)
+        assert "<rect" not in result.svg
+        assert len(result.layers) == 1
+        assert int(result.layers[0].color[1:3], 16) < 60

@@ -502,6 +502,35 @@ class TestReconstruct:
         assert 'fill="#' in data["svg"]
         assert 'fill-rule="evenodd"' in data["svg"]
 
+    def test_transparent_background_is_cut_out(self) -> None:
+        import base64
+        import io
+
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (128, 128), (255, 255, 255))
+        ImageDraw.Draw(image).rectangle([40, 40, 88, 88], fill=(20, 20, 20))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        payload = base64.b64encode(buffer.getvalue()).decode()
+
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={
+                "image": payload,
+                "mode": "color",
+                "colors": 4,
+                "max_side": 128,
+                "transparent_background": True,
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert "<rect" not in data["svg"]
+        assert data["layers"], "the logo layer must survive the cutout"
+
     def test_reconstruct_rejects_unknown_mode(self) -> None:
         response = make_client().post(
             "/api/v1/reconstruct",

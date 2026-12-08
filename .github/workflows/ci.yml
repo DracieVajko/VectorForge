@@ -21,6 +21,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The sidecar shells out to the native geometry CLI, so the integration
+      # tests need it built. Without this the reconstruct endpoints fail with
+      # "vectorforge CLI not found".
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native geometry CLI
+        working-directory: native
+        run: cargo build -p vectorforge-cli
       - name: Install
         run: pip install -e ".[dev]"
       - name: Lint

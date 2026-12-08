@@ -9,10 +9,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import SidecarConfig
+from app.engines.vectorize import find_cli_executable
 from app.main import create_app
 
 TOKEN = "test-session-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+# Reconstruction runs through the native geometry CLI; CI builds it first.
+requires_cli = pytest.mark.skipif(
+    find_cli_executable() is None,
+    reason="native vectorforge CLI not built (cargo build -p vectorforge-cli)",
+)
 
 
 def make_client(**config_overrides) -> TestClient:
@@ -388,7 +395,10 @@ class TestProjectsApi:
         assert response.status_code == 422
 
 
+@requires_cli
 class TestReconstruct:
+    """Reconstruction needs the native CLI; CI builds it before testing."""
+
     def _png_base64(self) -> str:
         import base64
         import io

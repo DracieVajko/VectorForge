@@ -246,6 +246,10 @@ class TestExternalInput:
         assert payload["summary"]["total"] == 0
 
     def test_cli_handles_single_point_contour(self) -> None:
+        from app.engines.vectorize import find_cli_executable
+
+        if find_cli_executable() is None:
+            pytest.skip("native CLI not built")
         batch = reconstruct_contours([[(5.0, 5.0)]])
         assert batch.results[0].method == "empty"
 

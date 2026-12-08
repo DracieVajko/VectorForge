@@ -205,6 +205,8 @@ class ColorLayerOut(BaseModel):
     rings: int
     shapes: int
     path_data: str = ""
+    fill: str = ""
+    defs: str = ""
 
 
 class ReconstructResponse(BaseModel):

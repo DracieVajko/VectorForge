@@ -61,6 +61,7 @@ These passes only run in mono/filled mode. Colour layers pass
 | True background | The `<rect>` uses the most common exact border colour. The palette may choose one dark entry for navy and olive artwork; the border is the authority. | `test_background_uses_the_real_border_colour` |
 | Background as a region | Palette entries touching the border and perceptually adjacent (OkLab step <= 0.06) form a graph; a BFS collects the whole gradient. Those entries never become artwork layers. | `test_transparent_flat_background_is_cut_out`, `test_gradient_background_becomes_a_real_gradient` |
 | Background gradient | A linear or radial gradient is fitted to the background pixels and emitted as a real SVG gradient. A flat background stays a rect. | `test_gradient_background_becomes_a_real_gradient` |
+| Gradient artwork | If the whole foreground fits one linear 8-stop ramp (smooth steps, no brand-colour jump), it becomes one compound shape with one gradient instead of many flat bands. A two-colour logo fails the fit and keeps its layers. | `test_gradient_artwork_layer_gets_a_real_gradient`, `test_two_distinct_colours_stay_distinct` |
 | Native resolution | Both mono and colour trace up to 2048 px. `STUDIOS` at 20 px tall is unreadable at 640; at 2048 it is legible. | `test_smaller_max_side_is_faster_and_still_valid` |
 
 ## Research basis

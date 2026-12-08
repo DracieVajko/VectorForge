@@ -39,6 +39,8 @@ class ColorLayer:
     rings: int
     shapes: int
     path_data: str = ""
+    fill: str = ""
+    defs: str = ""
 
 
 @dataclass
@@ -469,6 +471,224 @@ def _gradient_score(
     return total / max(variance, 1e-9)
 
 
+def _linear_gradient(
+    samples: list[tuple[float, float, int, int, int]],
+    *,
+    gradient_id: str,
+    max_score: float,
+    min_variance: float,
+) -> str | None:
+    """Fit a linear colour ramp and return a `<linearGradient>` definition.
+
+    Returns `None` when the region is flat or the ramp does not explain the
+    variation. Used for the background and for individual colour layers, so a
+    band of a gradient logo carries a real gradient instead of one flat shade.
+    """
+    if len(samples) < 20:
+        return None
+    mean_rgb = [
+        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
+    ]
+    variance = sum(
+        (sample[channel] - mean_rgb[channel - 2]) ** 2
+        for sample in samples
+        for channel in (2, 3, 4)
+    )
+    if variance / (len(samples) * 3.0) < min_variance:
+        return None
+
+    directions = [
+        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
+        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
+        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
+        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
+    ]
+    best: tuple[float, tuple[float, float], tuple[float, float, float, float]] | None = None
+    for direction, endpoints in directions:
+        projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
+        if max(projections) - min(projections) < 1e-6:
+            continue
+        score = _gradient_score(samples, projections, variance)
+        if best is None or score < best[0]:
+            best = (score, direction, endpoints)
+    if best is None or best[0] > max_score:
+        return None
+
+    _, direction, endpoints = best
+    projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
+    low, high = min(projections), max(projections)
+    span = high - low
+    bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
+    for sample, projection in zip(samples, projections, strict=True):
+        position = min(4, int((projection - low) / span * 5.0))
+        bins[position].append((sample[2], sample[3], sample[4]))
+    stops: list[str] = []
+    last = mean_rgb
+    for position, bucket in enumerate(bins):
+        if bucket:
+            last = [sum(colour[channel] for colour in bucket) / len(bucket) for channel in range(3)]
+        red, green, blue = (round(channel) for channel in last)
+        stops.append(
+            f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
+        )
+    x1, y1, x2, y2 = endpoints
+    return (
+        f'<linearGradient id="{gradient_id}" '
+        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">'
+        + "".join(stops)
+        + "</linearGradient>"
+    )
+
+
+def _foreground_gradient(
+    processed: Image.Image,
+    quantized: Image.Image,
+    background: set[int],
+    width: int,
+    height: int,
+) -> tuple[str, str, tuple[int, int, int]] | None:
+    """One multi-stop gradient for the whole foreground, if it truly fits.
+
+    A gradient wordmark ("Flow") is traced as a dozen flat colour bands. A
+    single linear multi-stop gradient explains all of them, so the whole
+    foreground can become one compound shape with one real gradient. A logo
+    with several brand colours fails this fit and keeps its colour layers.
+    """
+    data = quantized.tobytes()
+    pixels = processed.convert("RGB")
+    step = max(1, max(width, height) // 420)
+    samples: list[tuple[float, float, int, int, int]] = []
+    for y in range(0, height, step):
+        row = y * width
+        for x in range(0, width, step):
+            if data[row + x] not in background:
+                red, green, blue = pixels.getpixel((x, y))
+                samples.append((float(x), float(y), red, green, blue))
+    if len(samples) < 150:
+        return None
+
+    mean_rgb = [
+        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
+    ]
+    variance = sum(
+        (sample[channel] - mean_rgb[channel - 2]) ** 2
+        for sample in samples
+        for channel in (2, 3, 4)
+    )
+    if variance / (len(samples) * 3.0) < 4.0:
+        return None
+
+    directions = [
+        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
+        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
+        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
+        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
+    ]
+    bins = 8
+    best: (
+        tuple[
+            float,
+            tuple[float, float],
+            tuple[float, float, float, float],
+            list[tuple[float, float, float]],
+        ]
+        | None
+    ) = None
+    for direction, endpoints in directions:
+        projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
+        low, high = min(projections), max(projections)
+        span = high - low
+        if span < 1e-6:
+            continue
+        sums = [[0.0, 0.0, 0.0] for _ in range(bins)]
+        counts = [0] * bins
+        for sample, projection in zip(samples, projections, strict=True):
+            position = min(bins - 1, int((projection - low) / span * bins))
+            counts[position] += 1
+            for channel in range(3):
+                sums[position][channel] += sample[channel + 2]
+        populated = sum(1 for count in counts if count)
+        if populated < 4:
+            continue
+        colours: list[tuple[float, float, float] | None] = [
+            (
+                tuple(
+                    value / counts[position] if counts[position] else 0.0
+                    for value in sums[position]
+                )
+                if counts[position]
+                else None
+            )
+            for position in range(bins)
+        ]
+        last: tuple[float, float, float] | None = None
+        for position in range(bins):
+            if colours[position] is None:
+                colours[position] = last
+            else:
+                last = colours[position]
+        first = next((colour for colour in colours if colour is not None), None)
+        if first is None:
+            continue
+        for position in range(bins):
+            if colours[position] is None:
+                colours[position] = first
+
+        labs = [
+            _oklab(
+                (
+                    round(colour[0]),
+                    round(colour[1]),
+                    round(colour[2]),
+                )
+            )
+            for colour in colours
+            if colour is not None
+        ]
+        gaps = [
+            sum((labs[index][channel] - labs[index + 1][channel]) ** 2 for channel in range(3))
+            ** 0.5
+            for index in range(len(labs) - 1)
+        ]
+        # A hard step between two brand colours is not a gradient, even when
+        # eight stops can reproduce it. Smooth ramps step gently at every bin.
+        if max(gaps, default=0.0) > 0.2:
+            continue
+
+        residual = 0.0
+        for sample, projection in zip(samples, projections, strict=True):
+            position = min(bins - 1, int((projection - low) / span * bins))
+            colour = colours[position]
+            assert colour is not None
+            for channel in range(3):
+                residual += (sample[channel + 2] - colour[channel]) ** 2
+        score = residual / max(variance, 1e-9)
+        if best is None or score < best[0]:
+            best = (score, direction, endpoints, colours)  # type: ignore[arg-type]
+
+    if best is None or best[0] > 0.18:
+        return None
+
+    _, _direction, endpoints, colours = best
+    stops = "".join(
+        f'<stop offset="{position / (bins - 1):g}" '
+        f'stop-color="rgb({round(colour[0])},{round(colour[1])},{round(colour[2])})" />'
+        for position, colour in enumerate(colours)
+    )
+    x1, y1, x2, y2 = endpoints
+    gradient = (
+        '<linearGradient id="vf-artwork" '
+        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">{stops}</linearGradient>'
+    )
+    middle = colours[len(colours) // 2]
+    representative = (
+        round(middle[0]),
+        round(middle[1]),
+        round(middle[2]),
+    ) if middle is not None else (128, 128, 128)
+    return gradient, "url(#vf-artwork)", representative
+
+
 def _background_markup(
     processed: Image.Image,
     quantized: Image.Image,
@@ -563,7 +783,7 @@ def _background_markup(
             ((sample[0] - centre_x) ** 2 + (sample[1] - centre_y) ** 2) ** 0.5
             for sample in samples
         ]
-        low, high = 0.0, max(projections)
+        high = max(projections)
         bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
         for sample, projection in zip(samples, projections, strict=True):
             position = min(4, int(projection / max(high, 1e-9) * 5.0))
@@ -590,37 +810,20 @@ def _background_markup(
             f'fill="url(#vf-background)" />'
         )
 
-    if best_linear is None or best_linear[0] > 0.08:
+    gradient = _linear_gradient(
+        samples,
+        gradient_id="vf-background",
+        max_score=0.08,
+        min_variance=4.0,
+    )
+    if gradient is None:
         return (
             f'<rect width="{output_width:g}" height="{output_height:g}" '
             f'fill="{fallback}" />'
         )
-
-    _, direction, endpoints = best_linear
-    projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
-    low, high = min(projections), max(projections)
-    span = high - low
-    bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
-    for sample, projection in zip(samples, projections, strict=True):
-        position = min(4, int((projection - low) / span * 5.0))
-        bins[position].append((sample[2], sample[3], sample[4]))
-    stops: list[str] = []
-    last = mean_rgb
-    for position, bucket in enumerate(bins):
-        if bucket:
-            last = [sum(colour[channel] for colour in bucket) / len(bucket) for channel in range(3)]
-        offset = position / 4.0
-        red, green, blue = (round(channel) for channel in last)
-        stops.append(
-            f'<stop offset="{offset:g}" stop-color="rgb({red},{green},{blue})" />'
-        )
-    x1, y1, x2, y2 = endpoints
     return (
-        '<defs><linearGradient id="vf-background" '
-        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">'
-        + "".join(stops)
-        + '</linearGradient></defs>'
-        + f'<rect width="{output_width:g}" height="{output_height:g}" '
+        f"<defs>{gradient}</defs>"
+        f'<rect width="{output_width:g}" height="{output_height:g}" '
         f'fill="url(#vf-background)" />'
     )
 
@@ -737,11 +940,84 @@ def trace_colors(
         )
     else:
         background_markup = (
-            f'<rect width="{width}" height="{height}" fill="{background_hex}" />'
+            f'<rect width="{width * scale_x:g}" height="{height * scale_y:g}" '
+            f'fill="{background_hex}" />'
         )
 
     # Background first: the most common colour at the border of the image.
     order = sorted(counts, key=lambda index: -counts[index])
+
+    if gradients:
+        artwork = _foreground_gradient(
+            processed, quantized, background_indices, width, height
+        )
+        if artwork is not None:
+            gradient_defs, gradient_fill, average = artwork
+            union = bytearray(
+                1 if value not in background_indices else 0
+                for value in quantized.tobytes()
+            )
+            box = _bbox(union, width, height)
+            if box is not None:
+                rings = stitch(segments_flat(union, width, height, box))
+                areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
+                large = [i for i, area in enumerate(areas) if area >= area_floor]
+                large_boxes = [_ring_bbox(rings[i]) for i in large]
+                union_requests: list[list[list[float]]] = []
+                for position, ring in enumerate(rings):
+                    if _is_sliver(ring):
+                        continue
+                    if areas[position] < area_floor:
+                        bbox = _ring_bbox(ring)
+                        if not any(_contains(large_box, bbox) for large_box in large_boxes):
+                            continue
+                    simplified = _simplify(ring, simplify_tolerance)
+                    if len(simplified) < 3:
+                        continue
+                    union_requests.append(
+                        [[x * scale_x, y * scale_y] for x, y in simplified]
+                    )
+                if union_requests:
+                    try:
+                        union_batch = reconstruct_contours(
+                            union_requests, options=native_options or {}
+                        )
+                    except VectorizeError as exc:
+                        raise ColorTraceError(str(exc)) from exc
+                    union_parts = [
+                        d
+                        for d in (shape_to_path(result.svg) for result in union_batch.results)
+                        if d
+                    ]
+                    merged_union = " ".join(union_parts)
+                    if merged_union:
+                        svg = (
+                            f'<svg xmlns="http://www.w3.org/2000/svg" '
+                            f'width="{original_width}" height="{original_height}" '
+                            f'viewBox="0 0 {original_width} {original_height}">'
+                            + background_markup
+                            + f"<defs>{gradient_defs}</defs>"
+                            + f'<path d="{merged_union}" fill="{gradient_fill}" '
+                            f'fill-rule="evenodd" />'
+                            + "</svg>"
+                        )
+                        return ColorTraceResult(
+                            svg=svg,
+                            width=original_width,
+                            height=original_height,
+                            layers=[
+                                ColorLayer(
+                                    color=_hex(average),
+                                    pixels=int(sum(union) * scale_x * scale_y),
+                                    rings=len(union_requests),
+                                    shapes=len(union_requests),
+                                    path_data=merged_union,
+                                    fill=gradient_fill,
+                                    defs=gradient_defs,
+                                )
+                            ],
+                            total_shapes=len(union_requests),
+                        )
 
     requests: list[list[list[float]]] = []
     owners: list[tuple[int, float]] = []
@@ -800,7 +1076,7 @@ def trace_colors(
     layers: list[ColorLayer] = []
     total_shapes = 0
     for index in order:
-        if index == background_index:
+        if index in background_indices:
             continue
         shapes = groups.get(index)
         if not shapes:
@@ -813,7 +1089,14 @@ def trace_colors(
         merged = " ".join(data_parts)
         parts.append(f'<path d="{merged}" fill="{colour}" fill-rule="evenodd" />')
         layers.append(
-            ColorLayer(color=colour, pixels=counts[index], rings=per_layer.get(index, 0), shapes=len(shapes), path_data=merged)
+            ColorLayer(
+                color=colour,
+                pixels=counts[index],
+                rings=per_layer.get(index, 0),
+                shapes=len(shapes),
+                path_data=merged,
+                fill=colour,
+            )
         )
         total_shapes += len(shapes)
 

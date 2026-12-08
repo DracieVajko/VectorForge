@@ -90,7 +90,7 @@ def build_row(path: Path) -> tuple[str, dict[str, int]] | None:
         # so two rows with `vf-background` would resolve to the first one and
         # paint the wrong (or no) gradient. Give every row its own id.
         suffix = "".join(character if character.isalnum() else "-" for character in path.stem)[:40]
-        colour_svg = colour.svg.replace("vf-background", f"vf-background-{suffix}")
+        colour_svg = colour.svg.replace("vf-", f"vf-{suffix}-")
         colour_note = f"{len(colour.layers)} colours · {colour.total_shapes} shapes"
     except ColorTraceError as exc:
         colour_note = f"colour trace skipped: {exc}"

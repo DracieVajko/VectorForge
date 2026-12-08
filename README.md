@@ -118,7 +118,8 @@ version:
 - **Background and transparency.** The background is detected as a region,
   including smooth gradients, and can be cut out entirely (`transparent`).
   A flat background becomes a rect; a smooth one becomes a real linear or
-  radial SVG gradient. The desktop UI exports SVG and 2x PNG with real alpha.
+  radial SVG gradient. A gradient wordmark can become one compound shape with
+  one multi-stop gradient. The desktop UI exports SVG and 2x PNG with real alpha.
 - **Native resolution.** Mono and colour trace up to 2048 px, which is what
   makes 20 px taglines legible.
 

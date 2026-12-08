@@ -276,7 +276,7 @@ export default function VectorCanvas() {
           name: `${layer.color} · ${layer.shapes} shapes`,
           method: "colour",
           points: layer.rings,
-          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}"><path d="${layer.path_data}" fill="${layer.color}" fill-rule="evenodd"/></svg>`,
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${layer.defs ? `<defs>${layer.defs}</defs>` : ""}<path d="${layer.path_data}" fill="${layer.fill || layer.color}" fill-rule="evenodd"/></svg>`,
           visible: true,
           locked: false,
           dx: 0,

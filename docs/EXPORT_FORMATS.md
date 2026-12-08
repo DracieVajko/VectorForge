@@ -125,9 +125,11 @@ removed from the artwork layers.
   downloads the artwork; **Export PNG** rasterises it at 2x (up to 4096 px) with
   real transparency.
 
-Gradient fills are currently used for the background. Artwork itself is still
-built from flat palette layers, which is the right model for logos but
-approximates complex painted illustrations with bands.
+Gradient fills are used for the background. They are also used for the whole
+foreground when every artwork pixel fits one linear multi-stop ramp (a gradient
+wordmark such as "Flow"): the foreground becomes one compound shape with one
+real `<linearGradient>`, losing the band seams of a dozen flat layers. Logos
+with several distinct brand colours fail that fit and keep their colour layers.
 
 Each colour becomes its own editable layer with a real `fill`, absolute path
 commands and no transforms - Illustrator, Affinity, Inkscape and Blender all

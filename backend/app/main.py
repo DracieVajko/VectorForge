@@ -265,6 +265,8 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                             "rings": layer.rings,
                             "shapes": layer.shapes,
                             "path_data": layer.path_data,
+                            "fill": layer.fill,
+                            "defs": layer.defs,
                         }
                         for layer in colour_result.layers
                     ],

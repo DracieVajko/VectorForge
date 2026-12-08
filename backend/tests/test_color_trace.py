@@ -284,6 +284,40 @@ class TestColoursAreReal:
         assert "<radialGradient" in result.svg
         assert "url(#vf-background)" in result.svg
 
+    def test_gradient_artwork_layer_gets_a_real_gradient(self, tmp_path: Path) -> None:
+        path = tmp_path / "art-gradient.png"
+        image = Image.new("RGB", (200, 200), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        for x in range(40, 161):
+            ratio = (x - 40) / 120.0
+            draw.line(
+                [(x, 40), (x, 160)],
+                fill=(int(240 * (1 - ratio) + 20 * ratio), 30, int(30 * (1 - ratio) + 220 * ratio)),
+            )
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=200, merge_distance=0)
+        gradient_layers = [
+            layer for layer in result.layers if layer.fill.startswith("url(#vf-artwork)")
+        ]
+        assert gradient_layers, [layer.fill for layer in result.layers]
+        assert len(result.layers) == 1, "one gradient object should become one layer"
+        assert "<linearGradient" in gradient_layers[0].defs
+        assert "vf-artwork" in result.svg
+
+    def test_flat_logo_layers_stay_flat(self, tmp_path: Path) -> None:
+        path = tmp_path / "flat.png"
+        image = Image.new("RGB", (120, 120), (255, 255, 255))
+        ImageDraw.Draw(image).rectangle([30, 30, 90, 90], fill=(200, 30, 30))
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=120)
+        red = next(
+            layer for layer in result.layers if int(layer.color[1:3], 16) > 150
+        )
+        assert not red.fill.startswith("url("), red.fill
+        assert red.defs == ""
+
     def test_transparent_flat_background_is_cut_out(self, tmp_path: Path) -> None:
         path = tmp_path / "cutout.png"
         image = Image.new("RGB", (120, 120), (255, 255, 255))

@@ -266,6 +266,10 @@ export interface components {
              * @default
              */
             path_data: string;
+            /** Fill */
+            fill: string;
+            /** Defs */
+            defs: string;
         };
         /** EngineInfo */
         EngineInfo: {

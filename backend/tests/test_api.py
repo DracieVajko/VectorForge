@@ -87,6 +87,42 @@ class TestAuth:
     def test_unknown_paths_require_token(self) -> None:
         assert make_client().get("/nope").status_code == 401
 
+    def test_non_ascii_token_returns_401_not_500(self) -> None:
+        import asyncio
+
+        app = create_app(SidecarConfig(session_token=TOKEN))
+
+        async def call() -> int:
+            # httpx refuses non-ASCII header values, but a raw HTTP client
+            # can send latin-1 bytes; Starlette decodes them to a non-ASCII str.
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/api/v1/engines",
+                "raw_path": b"/api/v1/engines",
+                "query_string": b"",
+                "headers": [(b"authorization", "Bearer café".encode("latin-1"))],
+                "client": ("127.0.0.1", 12345),
+                "server": ("127.0.0.1", 8765),
+                "root_path": "",
+            }
+            status: dict[str, int] = {}
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    status["code"] = message["status"]
+
+            await app(scope, receive, send)
+            return status["code"]
+
+        assert asyncio.run(call()) == 401
+
 
 class TestEndpoints:
     def test_hardware_endpoint(self) -> None:

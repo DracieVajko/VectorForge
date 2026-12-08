@@ -106,8 +106,10 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         if not public:
             header = request.headers.get("authorization", "")
             scheme, _, token = header.partition(" ")
+            # Compare bytes: compare_digest raises TypeError for non-ASCII
+            # str tokens, which would turn a bad header into a 500.
             if scheme.lower() != "bearer" or not hmac.compare_digest(
-                token, config.session_token
+                token.encode("utf-8", "replace"), config.session_token.encode("utf-8")
             ):
                 return JSONResponse(
                     status_code=401,

@@ -24,14 +24,16 @@ target/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 
-# Models and datasets (never committed)
-models/
+# Downloaded AI models and datasets (never committed).
+# Anchored to the repository root: an unanchored "models/" would also ignore
+# backend/app/models, which is Python source code.
+/models/
+/datasets/
 *.gguf
 *.onnx
 *.safetensors
 *.pt
 *.pth
-datasets/
 *.vfd
 
 # Environment and secrets

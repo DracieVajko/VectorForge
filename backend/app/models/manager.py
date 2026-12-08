@@ -1,0 +1,239 @@
+"""Model installation: resumable download, checksum verification, local index.
+
+Models are installed only on explicit user request, never bundled with the
+application. A download can be paused and resumed (HTTP Range), is verified
+against the manifest SHA-256 before being activated, and can be removed at
+any time (docs/06, docs/11).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from app.models.catalog import ModelCatalog
+
+INDEX_NAME = "index.json"
+CHUNK_SIZE = 1024 * 1024
+
+
+class ModelError(Exception):
+    """Base error for model management."""
+
+
+class ModelNotFoundError(ModelError):
+    """The requested model is not in the catalog."""
+
+
+class ChecksumError(ModelError):
+    """Downloaded content does not match the manifest hash."""
+
+
+class Fetcher(Protocol):
+    """Downloads `url` into `destination`, appending from `offset`."""
+
+    def fetch(
+        self,
+        url: str,
+        destination: Path,
+        offset: int = 0,
+        on_chunk: Callable[[int], None] | None = None,
+    ) -> int: ...
+
+
+class UrlFetcher:
+    """Default fetcher using HTTP with Range-based resume."""
+
+    def fetch(
+        self,
+        url: str,
+        destination: Path,
+        offset: int = 0,
+        on_chunk: Callable[[int], None] | None = None,
+    ) -> int:
+        request = urllib.request.Request(url)
+        if offset:
+            request.add_header("Range", f"bytes={offset}-")
+        written = 0
+        with (
+            # http(s) only: source_url is validated by the manifest.
+            urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
+            open(destination, "ab") as out,
+        ):
+            while chunk := response.read(CHUNK_SIZE):
+                out.write(chunk)
+                written += len(chunk)
+                if on_chunk:
+                    on_chunk(written)
+        return written
+
+
+@dataclass(frozen=True)
+class InstalledModel:
+    id: str
+    path: Path
+    sha256: str
+    size_bytes: int
+    installed_at: str
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while chunk := handle.read(CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class ModelManager:
+    """Installs, verifies and removes models inside `models_dir`."""
+
+    def __init__(
+        self,
+        models_dir: str | Path,
+        catalog: ModelCatalog,
+        fetcher: Fetcher | None = None,
+    ) -> None:
+        self.models_dir = Path(models_dir)
+        self.catalog = catalog
+        self.fetcher: Fetcher = fetcher or UrlFetcher()
+        self._index_path = self.models_dir / INDEX_NAME
+
+    # -- index ---------------------------------------------------------
+
+    def _load_index(self) -> dict[str, dict]:
+        if not self._index_path.exists():
+            return {}
+        try:
+            data = json.loads(self._index_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ModelError(f"model index is corrupted: {self._index_path}") from exc
+        models = data.get("models")
+        if not isinstance(models, dict):
+            raise ModelError(f"model index is malformed: {self._index_path}")
+        return models
+
+    def _save_index(self, models: dict[str, dict]) -> None:
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps({"models": models}, ensure_ascii=False, indent=2, sort_keys=True)
+        self._index_path.write_text(payload, encoding="utf-8")
+
+    # -- queries -------------------------------------------------------
+
+    def list_installed(self) -> list[InstalledModel]:
+        result = []
+        for model_id, record in sorted(self._load_index().items()):
+            result.append(
+                InstalledModel(
+                    id=model_id,
+                    path=Path(record["path"]),
+                    sha256=str(record["sha256"]),
+                    size_bytes=int(record["size_bytes"]),
+                    installed_at=str(record["installed_at"]),
+                )
+            )
+        return result
+
+    def is_installed(self, model_id: str) -> bool:
+        return model_id in self._load_index()
+
+    def verify(self, model_id: str) -> bool:
+        """True when the installed file matches the manifest size and hash."""
+        manifest = self.catalog.by_id(model_id)
+        if manifest is None:
+            raise ModelNotFoundError(model_id)
+        record = self._load_index().get(model_id)
+        if record is None:
+            return False
+        path = Path(record["path"])
+        if not path.exists() or path.stat().st_size != manifest.size_bytes:
+            return False
+        return _sha256_file(path) == manifest.sha256.lower()
+
+    # -- mutations -----------------------------------------------------
+
+    def install(
+        self,
+        model_id: str,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> InstalledModel:
+        """Download (or resume), verify and activate a model."""
+        manifest = self.catalog.by_id(model_id)
+        if manifest is None:
+            raise ModelNotFoundError(model_id)
+
+        if self.is_installed(model_id) and self.verify(model_id):
+            return next(m for m in self.list_installed() if m.id == model_id)
+
+        target_dir = self.models_dir / model_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        final_path = target_dir / "model.bin"
+        partial_path = target_dir / "model.bin.part"
+
+        offset = partial_path.stat().st_size if partial_path.exists() else 0
+        if offset > manifest.size_bytes:
+            partial_path.unlink()
+            offset = 0
+
+        def chunk_progress(written: int) -> None:
+            if on_progress:
+                on_progress(offset + written, manifest.size_bytes)
+
+        self.fetcher.fetch(manifest.source_url, partial_path, offset, chunk_progress)
+
+        downloaded = partial_path.stat().st_size if partial_path.exists() else 0
+        if downloaded != manifest.size_bytes:
+            raise ModelError(
+                f"incomplete download for {model_id!r}: {downloaded} of {manifest.size_bytes} bytes"
+            )
+
+        digest = _sha256_file(partial_path)
+        if digest != manifest.sha256.lower():
+            partial_path.unlink(missing_ok=True)
+            raise ChecksumError(
+                f"checksum mismatch for {model_id!r}: expected {manifest.sha256}, got {digest}"
+            )
+
+        os.replace(partial_path, final_path)
+
+        record = InstalledModel(
+            id=model_id,
+            path=final_path,
+            sha256=digest,
+            size_bytes=manifest.size_bytes,
+            installed_at=_now(),
+        )
+        index = self._load_index()
+        index[model_id] = {
+            "path": str(final_path),
+            "sha256": digest,
+            "size_bytes": manifest.size_bytes,
+            "installed_at": record.installed_at,
+        }
+        self._save_index(index)
+        return record
+
+    def remove(self, model_id: str) -> None:
+        """Delete an installed model and its index entry."""
+        index = self._load_index()
+        record = index.pop(model_id, None)
+        if record is None:
+            raise ModelNotFoundError(model_id)
+        path = Path(record["path"])
+        if path.exists():
+            path.unlink()
+        parent = path.parent
+        if parent.exists() and not any(parent.iterdir()):
+            parent.rmdir()
+        self._save_index(index)

@@ -1,0 +1,132 @@
+"""Image -> vector reconstruction service.
+
+Wraps the raster import, contour extraction and native geometry core into one
+call used by the HTTP API and the desktop UI.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from app.engines.contour import contours_from_image
+from app.engines.vectorize import VectorizeError, reconstruct_contours
+from app.formats.image import ImageError, image_info
+
+
+class ReconstructionError(Exception):
+    """The image cannot be reconstructed."""
+
+
+@dataclass(frozen=True)
+class ReconstructionOptions:
+    threshold: int = 128
+    invert: bool = False
+    max_side: int = 1024
+    min_area: float = 20.0
+    simplify_tolerance: float = 0.5
+    tolerance: float = 0.75
+    polygon_max_vertices: int = 12
+    fit_curves: bool = True
+    bezier_error: float = 1.0
+
+    def native_options(self) -> dict[str, Any]:
+        return {
+            "tolerance": self.tolerance,
+            "polygon_max_vertices": self.polygon_max_vertices,
+            "fit_curves": self.fit_curves,
+            "bezier_error": self.bezier_error,
+        }
+
+
+@dataclass(frozen=True)
+class ReconstructionResult:
+    svg: str
+    width: int
+    height: int
+    contour_count: int
+    summary: dict[str, int]
+    shapes: list[dict[str, Any]]
+
+
+def decode_base64_image(payload: str) -> bytes:
+    """Decode a data URL or raw base64 string into image bytes."""
+    if "," in payload and payload.strip().startswith("data:"):
+        payload = payload.split(",", 1)[1]
+    try:
+        return base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ReconstructionError(f"invalid base64 image data: {exc}") from exc
+
+
+def reconstruct_bytes(
+    data: bytes,
+    options: ReconstructionOptions | None = None,
+) -> ReconstructionResult:
+    """Run the full image -> SVG pipeline on raw image bytes."""
+    options = options or ReconstructionOptions()
+    if not data:
+        raise ReconstructionError("empty image payload")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / "input.bin"
+        path.write_bytes(data)
+        try:
+            info = image_info(path)
+        except ImageError as exc:
+            raise ReconstructionError(str(exc)) from exc
+
+        try:
+            contours = contours_from_image(
+                path,
+                threshold=options.threshold,
+                invert=options.invert,
+                max_side=options.max_side,
+                min_area=options.min_area,
+                simplify_tolerance=options.simplify_tolerance,
+            )
+        except (ValueError, ImageError) as exc:
+            raise ReconstructionError(str(exc)) from exc
+
+        if not contours:
+            raise ReconstructionError(
+                "no shapes found; try adjusting the threshold or enabling invert "
+                "for light content on a dark background"
+            )
+
+        try:
+            batch = reconstruct_contours(contours, options=options.native_options())
+        except VectorizeError as exc:
+            raise ReconstructionError(str(exc)) from exc
+
+    body = "\n".join(f"  {result.svg}" for result in batch.results)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{info.width}" height="{info.height}" '
+        f'viewBox="0 0 {info.width} {info.height}" fill="none" stroke="#111111" '
+        f'stroke-width="1.5">\n{body}\n</svg>\n'
+    )
+
+    shapes = [
+        {"method": result.method, "points": result.points, "svg": result.svg}
+        for result in batch.results
+    ]
+    return ReconstructionResult(
+        svg=svg,
+        width=info.width,
+        height=info.height,
+        contour_count=len(contours),
+        summary=dict(batch.summary),
+        shapes=shapes,
+    )
+
+
+def reconstruct_base64(
+    payload: str,
+    options: ReconstructionOptions | None = None,
+) -> ReconstructionResult:
+    """Convenience wrapper for an HTTP body carrying a data URL or base64."""
+    return reconstruct_bytes(decode_base64_image(payload), options)

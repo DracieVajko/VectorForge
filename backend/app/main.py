@@ -34,6 +34,8 @@ from app.api.schemas import (
     ProjectsResponse,
     ProviderRouteOut,
     ProvidersResponse,
+    ReconstructRequest,
+    ReconstructResponse,
     SaveProjectResponse,
     WorkflowValidationResponse,
 )
@@ -47,6 +49,11 @@ from app.core.projects import (
 from app.core.registry import registry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
+from app.engines.reconstruct import (
+    ReconstructionError,
+    ReconstructionOptions,
+    reconstruct_base64,
+)
 from app.export.eps import export_eps
 from app.export.pdf import PdfError, export_pdf
 from app.export.svg_export import PROFILES, ExportError, export_svg
@@ -210,6 +217,35 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
             id=workflow.id,
             mode=workflow.mode,
             order=workflow.topological_order(),
+        )
+
+    @app.post("/api/v1/reconstruct", response_model=ReconstructResponse)
+    def reconstruct(payload: ReconstructRequest) -> ReconstructResponse:
+        """Image -> vector in one call: contours, native reconstruction, SVG."""
+        try:
+            result = reconstruct_base64(
+                payload.image,
+                ReconstructionOptions(
+                    threshold=payload.threshold,
+                    invert=payload.invert,
+                    max_side=payload.max_side,
+                    min_area=payload.min_area,
+                    simplify_tolerance=payload.simplify_tolerance,
+                    tolerance=payload.tolerance,
+                    polygon_max_vertices=payload.polygon_max_vertices,
+                    fit_curves=payload.fit_curves,
+                    bezier_error=payload.bezier_error,
+                ),
+            )
+        except ReconstructionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return ReconstructResponse(
+            svg=result.svg,
+            width=result.width,
+            height=result.height,
+            contour_count=result.contour_count,
+            summary=result.summary,
+            shapes=result.shapes,
         )
 
     # -- projects ------------------------------------------------------

@@ -20,6 +20,8 @@ export type ModelsResponse = Schemas["ModelsResponse"];
 export type ProjectSummary = Schemas["ProjectSummaryOut"];
 export type ProjectDocument = Schemas["ProjectDocumentOut"];
 export type WorkflowValidation = Schemas["WorkflowValidationResponse"];
+export type ReconstructRequest = Schemas["ReconstructRequest"];
+export type ReconstructResponse = Schemas["ReconstructResponse"];
 
 const BASE_URL = import.meta.env.VITE_SIDECAR_URL ?? "http://127.0.0.1:8765";
 const SESSION_TOKEN = import.meta.env.VITE_SIDECAR_TOKEN;
@@ -69,6 +71,17 @@ export function validateWorkflow(definition: unknown): Promise<WorkflowValidatio
   return request("/api/v1/workflows/validate", {
     method: "POST",
     body: JSON.stringify(definition),
+  });
+}
+
+/** Send an image as a data URL and get the reconstructed SVG back. */
+export function reconstructImage(
+  imageDataUrl: string,
+  options: Partial<Omit<ReconstructRequest, "image">> = {},
+): Promise<ReconstructResponse> {
+  return request<ReconstructResponse>("/api/v1/reconstruct", {
+    method: "POST",
+    body: JSON.stringify({ image: imageDataUrl, ...options }),
   });
 }
 

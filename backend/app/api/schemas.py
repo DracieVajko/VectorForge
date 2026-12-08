@@ -150,3 +150,33 @@ class ExportFormatOut(BaseModel):
 class ExportFormatsResponse(BaseModel):
     formats: list[ExportFormatOut]
     profiles: list[str]
+
+
+class ReconstructRequest(BaseModel):
+    """Image payload as a data URL or raw base64 string."""
+
+    image: str = Field(description="data:image/png;base64,... or raw base64")
+    threshold: int = Field(default=128, ge=0, le=255)
+    invert: bool = False
+    max_side: int = Field(default=1024, ge=64, le=4096)
+    min_area: float = Field(default=20.0, ge=0.0)
+    simplify_tolerance: float = Field(default=0.5, ge=0.0)
+    tolerance: float = Field(default=0.75, ge=0.0)
+    polygon_max_vertices: int = Field(default=12, ge=3, le=64)
+    fit_curves: bool = True
+    bezier_error: float = Field(default=1.0, ge=0.01)
+
+
+class ReconstructedShape(BaseModel):
+    method: str
+    points: int
+    svg: str
+
+
+class ReconstructResponse(BaseModel):
+    svg: str
+    width: int
+    height: int
+    contour_count: int
+    summary: dict[str, int]
+    shapes: list[ReconstructedShape]

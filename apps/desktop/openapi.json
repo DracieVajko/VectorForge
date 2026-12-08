@@ -138,6 +138,45 @@
         }
       }
     },
+    "/api/v1/reconstruct": {
+      "post": {
+        "summary": "Reconstruct",
+        "description": "Image -> vector in one call: contours, native reconstruction, SVG.",
+        "operationId": "reconstruct_api_v1_reconstruct_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconstructRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconstructResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "summary": "List Projects",
@@ -1073,6 +1112,143 @@
           "disabled"
         ],
         "title": "ProvidersResponse"
+      },
+      "ReconstructRequest": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "data:image/png;base64,... or raw base64"
+          },
+          "threshold": {
+            "type": "integer",
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "default": 128
+          },
+          "invert": {
+            "type": "boolean",
+            "title": "Invert",
+            "default": false
+          },
+          "max_side": {
+            "type": "integer",
+            "maximum": 4096.0,
+            "minimum": 64.0,
+            "title": "Max Side",
+            "default": 1024
+          },
+          "min_area": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Min Area",
+            "default": 20.0
+          },
+          "simplify_tolerance": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Simplify Tolerance",
+            "default": 0.5
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tolerance",
+            "default": 0.75
+          },
+          "polygon_max_vertices": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 3.0,
+            "title": "Polygon Max Vertices",
+            "default": 12
+          },
+          "fit_curves": {
+            "type": "boolean",
+            "title": "Fit Curves",
+            "default": true
+          },
+          "bezier_error": {
+            "type": "number",
+            "minimum": 0.01,
+            "title": "Bezier Error",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "image"
+        ],
+        "title": "ReconstructRequest",
+        "description": "Image payload as a data URL or raw base64 string."
+      },
+      "ReconstructResponse": {
+        "properties": {
+          "svg": {
+            "type": "string",
+            "title": "Svg"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "contour_count": {
+            "type": "integer",
+            "title": "Contour Count"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Summary"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/ReconstructedShape"
+            },
+            "type": "array",
+            "title": "Shapes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "svg",
+          "width",
+          "height",
+          "contour_count",
+          "summary",
+          "shapes"
+        ],
+        "title": "ReconstructResponse"
+      },
+      "ReconstructedShape": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "svg": {
+            "type": "string",
+            "title": "Svg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "points",
+          "svg"
+        ],
+        "title": "ReconstructedShape"
       },
       "SaveProjectResponse": {
         "properties": {

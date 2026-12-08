@@ -112,6 +112,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reconstruct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconstruct
+         * @description Image -> vector in one call: contours, native reconstruction, SVG.
+         */
+        post: operations["reconstruct_api_v1_reconstruct_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -441,6 +461,88 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /**
+         * ReconstructRequest
+         * @description Image payload as a data URL or raw base64 string.
+         */
+        ReconstructRequest: {
+            /**
+             * Image
+             * @description data:image/png;base64,... or raw base64
+             */
+            image: string;
+            /**
+             * Threshold
+             * @default 128
+             */
+            threshold: number;
+            /**
+             * Invert
+             * @default false
+             */
+            invert: boolean;
+            /**
+             * Max Side
+             * @default 1024
+             */
+            max_side: number;
+            /**
+             * Min Area
+             * @default 20
+             */
+            min_area: number;
+            /**
+             * Simplify Tolerance
+             * @default 0.5
+             */
+            simplify_tolerance: number;
+            /**
+             * Tolerance
+             * @default 0.75
+             */
+            tolerance: number;
+            /**
+             * Polygon Max Vertices
+             * @default 12
+             */
+            polygon_max_vertices: number;
+            /**
+             * Fit Curves
+             * @default true
+             */
+            fit_curves: boolean;
+            /**
+             * Bezier Error
+             * @default 1
+             */
+            bezier_error: number;
+        };
+        /** ReconstructResponse */
+        ReconstructResponse: {
+            /** Svg */
+            svg: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Contour Count */
+            contour_count: number;
+            /** Summary */
+            summary: {
+                [key: string]: number;
+            };
+            /** Shapes */
+            shapes: components["schemas"]["ReconstructedShape"][];
+        };
+        /** ReconstructedShape */
+        ReconstructedShape: {
+            /** Method */
+            method: string;
+            /** Points */
+            points: number;
+            /** Svg */
+            svg: string;
+        };
         /** SaveProjectResponse */
         SaveProjectResponse: {
             /** Saved */
@@ -603,6 +705,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconstruct_api_v1_reconstruct_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconstructRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconstructResponse"];
                 };
             };
             /** @description Validation Error */

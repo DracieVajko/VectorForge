@@ -1,11 +1,23 @@
 import { useRef, useState } from "react";
+import { reconstructImage, type ReconstructResponse } from "../services/api";
 import { useWorkspace } from "../stores/workspace";
 import { sanitizeSvgMarkup } from "./svgImport";
 
+const RASTER_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read the file."));
+    reader.readAsDataURL(file);
+  });
+}
+
 /**
- * SVG canvas. Renders either the sample placeholder document or an
- * imported SVG file (sanitized). Node editing, annotation overlays and mask
- * selection come in later phases.
+ * SVG canvas. Shows the reconstructed document, or an imported SVG file.
+ * Importing a PNG/JPEG/WEBP runs the backend reconstruction pipeline
+ * (image -> contours -> native geometry -> SVG).
  */
 export default function VectorCanvas() {
   const objects = useWorkspace((s) => s.objects);
@@ -13,20 +25,47 @@ export default function VectorCanvas() {
   const select = useWorkspace((s) => s.select);
   const importedSvg = useWorkspace((s) => s.importedSvg);
   const setImportedSvg = useWorkspace((s) => s.setImportedSvg);
+  const reconstructing = useWorkspace((s) => s.reconstructing);
+  const setReconstructing = useWorkspace((s) => s.setReconstructing);
 
-  const fileInput = useRef<HTMLInputElement>(null);
+  const vectorInput = useRef<HTMLInputElement>(null);
+  const rasterInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<ReconstructResponse | null>(null);
+  const [invert, setInvert] = useState(false);
 
-  async function onFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+  async function onSvgChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     try {
-      const text = await file.text();
-      setImportedSvg(sanitizeSvgMarkup(text));
+      setImportedSvg(sanitizeSvgMarkup(await file.text()));
+      setStats(null);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import the SVG file.");
+    }
+  }
+
+  async function onRasterChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!RASTER_TYPES.includes(file.type)) {
+      setError("Supported raster formats: PNG, JPEG, WEBP.");
+      return;
+    }
+    setReconstructing(true);
+    setError(null);
+    try {
+      const dataUrl = await readAsDataUrl(file);
+      const result = await reconstructImage(dataUrl, { invert });
+      setImportedSvg(sanitizeSvgMarkup(result.svg));
+      setStats(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reconstruction failed.");
+    } finally {
+      setReconstructing(false);
     }
   }
 
@@ -35,23 +74,49 @@ export default function VectorCanvas() {
   return (
     <main className="relative flex min-w-0 flex-1 items-center justify-center bg-[#0b0e13]">
       <input
-        ref={fileInput}
+        ref={vectorInput}
         type="file"
         accept=".svg,image/svg+xml"
         className="hidden"
-        onChange={onFileChange}
+        onChange={onSvgChange}
+      />
+      <input
+        ref={rasterInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={onRasterChange}
       />
 
-      <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+      <div className="absolute right-3 top-3 z-10 flex max-w-[70%] flex-wrap items-center justify-end gap-2">
         {error && (
           <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-300">
             {error}
           </span>
         )}
+        {stats && (
+          <span className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+            {stats.contour_count} contours · {stats.width}×{stats.height} ·{" "}
+            {Object.entries(stats.summary)
+              .filter(([key]) => key !== "total")
+              .map(([key, value]) => `${key} ${value}`)
+              .join(", ")}
+          </span>
+        )}
+        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+          <input
+            type="checkbox"
+            checked={invert}
+            onChange={(event) => setInvert(event.target.checked)}
+            className="accent-[var(--vf-accent)]"
+          />
+          invert
+        </label>
         {importedSvg && (
           <button
             onClick={() => {
               setImportedSvg(null);
+              setStats(null);
               setError(null);
             }}
             className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
@@ -60,7 +125,14 @@ export default function VectorCanvas() {
           </button>
         )}
         <button
-          onClick={() => fileInput.current?.click()}
+          onClick={() => rasterInput.current?.click()}
+          disabled={reconstructing}
+          className="rounded border border-[var(--vf-accent)] bg-[var(--vf-accent)]/20 px-2 py-1 text-xs text-[var(--vf-text)] disabled:opacity-40"
+        >
+          {reconstructing ? "Reconstructing…" : "Import image"}
+        </button>
+        <button
+          onClick={() => vectorInput.current?.click()}
           className="rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
         >
           Import SVG
@@ -73,7 +145,7 @@ export default function VectorCanvas() {
         // sanitizer before reaching this point (defense in depth).
         <img
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(importedSvg)}`}
-          alt="Imported SVG preview"
+          alt="Vector preview"
           className="max-h-full max-w-full object-contain"
         />
       ) : (
@@ -128,7 +200,11 @@ export default function VectorCanvas() {
       )}
 
       <div className="absolute bottom-3 left-3 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-        {importedSvg ? "Imported SVG · preview" : "Vector · 100% · 400 × 400"}
+        {importedSvg
+          ? stats
+            ? `Reconstructed · ${stats.contour_count} contours`
+            : "Imported SVG · preview"
+          : "Vector · 100% · 400 × 400"}
       </div>
     </main>
   );

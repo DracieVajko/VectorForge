@@ -91,13 +91,28 @@ def main() -> int:
 
         print("1. health              OK")
 
+        # Direct image -> vector reconstruction (the UI uses this endpoint).
+        import base64
+
+        raw = sample.read_bytes()
+        result = call(
+            "POST",
+            "/api/v1/reconstruct",
+            {"image": base64.b64encode(raw).decode(), "invert": False},
+        )
+        print(
+            f"2. reconstruct         {result['contour_count']} contours "
+            f"-> {result['summary'].get('total', 0)} shapes, {len(result['svg'])} B SVG"
+        )
+        (OUT / "reconstructed.svg").write_text(result["svg"], encoding="utf-8")
+
         contours = contours_from_image(sample, simplify_tolerance=0.5, min_area=20.0)
         batch = reconstruct_contours(contours)
-        print(f"2. reconstruction      {len(contours)} contours -> {len(batch.results)} shapes")
+        print(f"3. local pipeline      {len(contours)} contours -> {len(batch.results)} shapes")
 
         created = call("POST", "/api/v1/projects", {"name": "E2E logo"})
         project_id = created["project_id"]
-        print(f"3. project created     {project_id}")
+        print(f"4. project created     {project_id}")
 
         document = call("GET", f"/api/v1/projects/{project_id}")
         document["objects"] = []
@@ -116,17 +131,17 @@ def main() -> int:
                 }
             )
         saved = call("PUT", f"/api/v1/projects/{project_id}", document)
-        print(f"4. document saved      {len(document['objects'])} objects -> {Path(saved['path']).name}")
+        print(f"5. document saved      {len(document['objects'])} objects -> {Path(saved['path']).name}")
 
         OUT.mkdir(parents=True, exist_ok=True)
         formats = call("GET", "/api/v1/export/formats")
-        print(f"5. formats available   {[f['format'] for f in formats['formats']]}")
+        print(f"6. formats available   {[f['format'] for f in formats['formats']]}")
 
         for fmt in ("svg", "pdf", "eps"):
             payload = call("GET", f"/api/v1/projects/{project_id}/export/{fmt}", raw=True)
             target = OUT / f"e2e.{fmt}"
             target.write_bytes(payload)
-            print(f"6. export {fmt:<4}         {len(payload):>7} bytes -> {target.name}")
+            print(f"7. export {fmt:<4}         {len(payload):>7} bytes -> {target.name}")
 
         for profile in ("standard", "flattened", "blender"):
             payload = call(
@@ -136,17 +151,17 @@ def main() -> int:
             )
             target = OUT / f"e2e-{profile}.svg"
             target.write_bytes(payload)
-            print(f"7. profile {profile:<9}   {len(payload):>7} bytes")
+            print(f"8. profile {profile:<9}   {len(payload):>7} bytes")
 
         manual = call("POST", f"/api/v1/projects/{project_id}/manual", {"tagline": "E2E"}, raw=True)
         (OUT / "e2e-manual.html").write_bytes(manual)
-        print(f"8. brand manual        {len(manual):>7} bytes")
+        print(f"9. brand manual        {len(manual):>7} bytes")
 
         listing = call("GET", "/api/v1/projects")
-        print(f"9. project list        {len(listing['projects'])} project(s)")
+        print(f"10. project list        {len(listing['projects'])} project(s)")
 
         deleted = call("DELETE", f"/api/v1/projects/{project_id}")
-        print(f"10. cleanup            {deleted}")
+        print(f"11. cleanup            {deleted}")
 
         print("\nE2E flow completed successfully")
         return 0

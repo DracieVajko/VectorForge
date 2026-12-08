@@ -18,11 +18,15 @@ interface WorkspaceState {
   selectedId: string | null;
   mode: WorkflowMode;
   importedSvg: string | null;
+  sourceImage: string | null;
+  reconstructing: boolean;
   select: (id: string | null) => void;
   setMode: (mode: WorkflowMode) => void;
   toggleLock: (id: string) => void;
   toggleVisibility: (id: string) => void;
   setImportedSvg: (svg: string | null) => void;
+  setSourceImage: (dataUrl: string | null) => void;
+  setReconstructing: (value: boolean) => void;
 }
 
 /**
@@ -41,9 +45,13 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   selectedId: "obj-1",
   mode: "guided",
   importedSvg: null,
+  sourceImage: null,
+  reconstructing: false,
   select: (id) => set({ selectedId: id }),
   setMode: (mode) => set({ mode }),
   setImportedSvg: (svg) => set({ importedSvg: svg }),
+  setSourceImage: (dataUrl) => set({ sourceImage: dataUrl }),
+  setReconstructing: (value) => set({ reconstructing: value }),
   toggleLock: (id) =>
     set((state) => ({
       objects: state.objects.map((o) => (o.id === id ? { ...o, locked: !o.locked } : o)),

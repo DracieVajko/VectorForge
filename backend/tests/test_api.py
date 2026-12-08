@@ -386,3 +386,76 @@ class TestProjectsApi:
             f"/api/v1/projects/{project_id}/export/svg?profile=bogus", headers=AUTH
         )
         assert response.status_code == 422
+
+
+class TestReconstruct:
+    def _png_base64(self) -> str:
+        import base64
+        import io
+
+        from PIL import Image
+
+        image = Image.new("RGB", (64, 64), (255, 255, 255))
+        for y in range(16, 48):
+            for x in range(16, 48):
+                image.putpixel((x, y), (0, 0, 0))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return base64.b64encode(buffer.getvalue()).decode()
+
+    def test_reconstruct_returns_svg(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct", headers=AUTH, json={"image": self._png_base64()}
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["svg"].startswith("<svg")
+        assert data["contour_count"] >= 1
+        assert data["width"] == 64
+        assert data["summary"]["total"] >= 1
+
+    def test_reconstruct_accepts_data_url(self) -> None:
+        payload = f"data:image/png;base64,{self._png_base64()}"
+        response = make_client().post(
+            "/api/v1/reconstruct", headers=AUTH, json={"image": payload}
+        )
+        assert response.status_code == 200
+
+    def test_reconstruct_rejects_bad_base64(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct", headers=AUTH, json={"image": "not base64!!"}
+        )
+        assert response.status_code == 422
+
+    def test_reconstruct_rejects_non_image_bytes(self) -> None:
+        import base64
+
+        payload = base64.b64encode(b"definitely not an image").decode()
+        response = make_client().post(
+            "/api/v1/reconstruct", headers=AUTH, json={"image": payload}
+        )
+        assert response.status_code == 422
+
+    def test_reconstruct_rejects_blank_image(self) -> None:
+        import base64
+        import io
+
+        from PIL import Image
+
+        image = Image.new("RGB", (32, 32), (255, 255, 255))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        payload = base64.b64encode(buffer.getvalue()).decode()
+        response = make_client().post(
+            "/api/v1/reconstruct", headers=AUTH, json={"image": payload}
+        )
+        assert response.status_code == 422
+        assert "no shapes" in response.json()["detail"]
+
+    def test_reconstruct_validates_threshold(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "threshold": 999},
+        )
+        assert response.status_code == 422

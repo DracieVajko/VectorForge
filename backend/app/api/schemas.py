@@ -1,0 +1,141 @@
+"""Typed schemas for the sidecar HTTP surface (docs/15).
+
+These models are the API contract: FastAPI publishes them in the OpenAPI
+schema, and the desktop TypeScript client is generated from that schema
+instead of being maintained by hand.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class HealthResponse(BaseModel):
+    status: str
+    service: str
+    version: str
+
+
+class EngineInfo(BaseModel):
+    id: str
+    category: str
+    capabilities: list[str]
+    local: bool
+    requires_model: bool
+    version: str
+
+
+class EnginesResponse(BaseModel):
+    engines: list[EngineInfo]
+
+
+class GpuInfoOut(BaseModel):
+    name: str
+    vram_gb: float
+    backend: str
+
+
+class HardwareResponse(BaseModel):
+    cpu: str
+    cores: int
+    ram_gb: float
+    gpus: list[GpuInfoOut]
+    npu: bool
+    storage_free_gb: float
+    max_vram_gb: float
+
+
+class ModelEntryOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    capabilities: list[str]
+    license: str
+    size_bytes: int
+    min_ram_gb: float
+    min_vram_gb: float
+    description: str
+
+
+class InstalledModelOut(BaseModel):
+    id: str
+    path: str
+    sha256: str
+    size_bytes: int
+    installed_at: str
+
+
+class ModelsResponse(BaseModel):
+    available: list[ModelEntryOut]
+    compatible: list[str]
+    installed: list[InstalledModelOut]
+    installed_error: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ProviderRouteOut(BaseModel):
+    capability: str
+    primary: str
+    fallback: str | None = None
+    require_user_approval: bool
+
+
+class ProvidersResponse(BaseModel):
+    routes: list[ProviderRouteOut]
+    disabled: list[str]
+    warnings: list[str] = Field(default_factory=list)
+
+
+class WorkflowValidationResponse(BaseModel):
+    valid: bool
+    id: str
+    mode: str
+    order: list[str]
+
+
+class ProjectCreateRequest(BaseModel):
+    name: str = ""
+
+
+class ProjectCreatedResponse(BaseModel):
+    project_id: str
+    name: str
+
+
+class ProjectSummaryOut(BaseModel):
+    project_id: str
+    name: str
+    updated_at: str
+    object_count: int
+
+
+class ProjectsResponse(BaseModel):
+    projects: list[ProjectSummaryOut]
+
+
+class SaveProjectResponse(BaseModel):
+    saved: bool
+    path: str
+
+
+class ManualRequest(BaseModel):
+    brand_name: str | None = None
+    tagline: str = ""
+
+
+class ProjectDocumentOut(BaseModel):
+    """Editable project document.
+
+    Unknown fields are preserved (``extra="allow"``) so newer documents keep
+    their data when saved by an older sidecar (docs/08 section 10).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    project_id: str
+    name: str = ""
+    objects: list[dict[str, Any]] = Field(default_factory=list)
+    relationships: list[dict[str, Any]] = Field(default_factory=list)
+    constraints: list[dict[str, Any]] = Field(default_factory=list)

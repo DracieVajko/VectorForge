@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.export.svg_export import export_svg
 from app.formats.svg_import import document_from_svg, parse_path_commands
 
@@ -50,8 +52,13 @@ class TestPathParsing:
     def test_arc_returns_none(self) -> None:
         assert parse_path_commands("M 0 0 A 5 5 0 0 1 10 10") is None
 
-    def test_garbage_returns_none(self) -> None:
-        assert parse_path_commands("10 10 L 20") is None
+    def test_malformed_path_raises(self) -> None:
+        from app.formats.svg import SvgError
+
+        with pytest.raises(SvgError):
+            parse_path_commands("10 10 L 20")
+        with pytest.raises(SvgError):
+            parse_path_commands("M 10")
 
 
 class TestDocumentImport:
@@ -104,6 +111,24 @@ class TestDocumentImport:
         obj = next(iter(document.objects.values()))
         assert obj.geometry["d"] == "M 0 0 A 5 5 0 0 1 10 10"
         assert "commands" not in obj.geometry
+
+    def test_transform_is_parsed_into_matrix(self) -> None:
+        document = document_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(5 5)">'
+            '<circle cx="0" cy="0" r="1" /></g></svg>'
+        )
+        group = next(o for o in document.objects.values() if o.type == "group")
+        assert group.transform == (1.0, 0.0, 0.0, 1.0, 5.0, 5.0)
+        assert "transform" not in group.extra
+
+    def test_invalid_transform_raises(self) -> None:
+        from app.formats.svg import SvgError
+
+        with pytest.raises(SvgError):
+            document_from_svg(
+                '<svg xmlns="http://www.w3.org/2000/svg">'
+                '<circle cx="0" cy="0" r="1" transform="bogus(1)" /></svg>'
+            )
 
     def test_import_then_export_roundtrip(self) -> None:
         source = (

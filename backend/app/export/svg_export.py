@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.transforms import format_transform, is_identity
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -164,8 +165,8 @@ def export_svg(
         if element is None:
             return
         _apply_style(element, obj.style)
-        if "transform" in obj.extra:
-            element.set("transform", str(obj.extra["transform"]))
+        if not is_identity(obj.transform):
+            element.set("transform", format_transform(obj.transform))
         for child in children.get(obj.object_id, []):
             append_object(element, child)
         parent.append(element)

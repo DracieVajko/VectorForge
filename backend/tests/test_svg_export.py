@@ -146,14 +146,21 @@ class TestPathData:
         assert path is not None
         assert path.get("d") == "M 0 0 A 5 5 0 0 1 10 10"
 
-    def test_preserved_transform_is_reemitted(self) -> None:
+    def test_transform_matrix_is_exported(self) -> None:
         obj = VectorObject(
             object_id="g",
             type="group",
             geometry={"type": "group"},
+            transform=(2.0, 0.0, 0.0, 2.0, 5.0, 5.0),
         )
-        obj.extra["transform"] = "translate(5 5)"
         root = ET.fromstring(export_svg(doc_with(obj)))
         group = root.find("{http://www.w3.org/2000/svg}g")
         assert group is not None
-        assert group.get("transform") == "translate(5 5)"
+        assert group.get("transform") == "matrix(2 0 0 2 5 5)"
+
+    def test_identity_transform_is_omitted(self) -> None:
+        obj = VectorObject(object_id="g", type="group", geometry={"type": "group"})
+        root = ET.fromstring(export_svg(doc_with(obj)))
+        group = root.find("{http://www.w3.org/2000/svg}g")
+        assert group is not None
+        assert group.get("transform") is None

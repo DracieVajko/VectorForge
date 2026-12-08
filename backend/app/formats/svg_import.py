@@ -16,7 +16,8 @@ import uuid
 
 from app.export.svg_export import STYLE_ATTRIBUTES
 from app.formats.document import ProjectDocument, VectorObject
-from app.formats.svg import SvgDocument, parse_svg
+from app.formats.svg import SvgDocument, SvgError, parse_svg
+from app.formats.transforms import IDENTITY, TransformError, parse_transform
 
 _TOKEN_RE = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
 _COMMAND_SIZES = {
@@ -32,8 +33,8 @@ def _local_name(tag: str) -> str:
 def parse_path_commands(d: str) -> list[dict] | None:
     """Parse SVG path data into absolute M/L/C/Q/Z command dicts.
 
-    Returns None for unsupported commands (elliptical arcs), so callers can
-    preserve the original data instead of failing the whole import.
+    Returns None only for unsupported commands (elliptical arcs), so callers
+    can preserve the original data. Malformed path data raises SvgError.
     """
     tokens = _TOKEN_RE.findall(d)
     commands: list[dict] = []
@@ -130,11 +131,11 @@ def parse_path_commands(d: str) -> list[dict] | None:
                     return None
                 continue
         elif command is None:
-            return None  # numbers without a command
+            raise SvgError(f"invalid path data (numbers without a command): {d!r}")
         size = _COMMAND_SIZES[command.upper()]
         values = [float(t) for t in tokens[index : index + size]]
         if len(values) != size:
-            return None
+            raise SvgError(f"invalid path data (incomplete command {command!r}): {d!r}")
         index += size
         if command.islower():
             x, y = current
@@ -164,6 +165,16 @@ def _style_of(element) -> dict[str, str]:
         for key, value in element.attrib.items()
         if _local_name(key) in STYLE_ATTRIBUTES
     }
+
+
+def _transform_of(element) -> tuple[float, ...]:
+    raw = element.attrib.get("transform")
+    if not raw:
+        return IDENTITY
+    try:
+        return parse_transform(raw)
+    except TransformError as exc:
+        raise SvgError(f"invalid transform on <{_local_name(element.tag)}>: {exc}") from exc
 
 
 def _geometry_of(name: str, element) -> dict | None:
@@ -262,9 +273,8 @@ def document_from_svg(
                     name=child.attrib.get("id", ""),
                     parent_id=parent_id,
                     style=_style_of(child),
+                    transform=_transform_of(child),
                 )
-                if "transform" in child.attrib:
-                    obj.extra["transform"] = child.attrib["transform"]
                 document.add_object(obj)
                 walk(child, object_id)
             elif tag == "text":
@@ -289,9 +299,8 @@ def document_from_svg(
                     parent_id=parent_id,
                     geometry=geometry,
                     style=_style_of(child),
+                    transform=_transform_of(child),
                 )
-                if "transform" in child.attrib:
-                    obj.extra["transform"] = child.attrib["transform"]
                 document.add_object(obj)
 
     walk(parsed.root, None)

@@ -2,7 +2,8 @@
 
 The sidecar is a local process managed by the Tauri shell. It binds to
 loopback and authenticates every ``/api`` request with a per-session bearer
-token (docs/14 section 3, docs/15 section 1).
+token (docs/14 section 3, docs/15 section 1). The HTTP contract is typed with
+pydantic schemas (app/api/schemas.py) and published as OpenAPI.
 """
 
 from __future__ import annotations
@@ -11,12 +12,29 @@ import hmac
 import json
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.schemas import (
+    EngineInfo,
+    EnginesResponse,
+    HardwareResponse,
+    HealthResponse,
+    ManualRequest,
+    ModelsResponse,
+    ProjectCreatedResponse,
+    ProjectCreateRequest,
+    ProjectDocumentOut,
+    ProjectsResponse,
+    ProviderRouteOut,
+    ProvidersResponse,
+    SaveProjectResponse,
+    WorkflowValidationResponse,
+)
 from app.core.config import SidecarConfig
 from app.core.projects import (
     InvalidProjectIdError,
@@ -98,34 +116,36 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
 
-    @app.get("/health")
-    def health() -> dict[str, str]:
+    @app.get("/health", response_model=HealthResponse)
+    def health() -> HealthResponse:
         """Unauthenticated liveness probe (no project data is exposed)."""
-        return {"status": "ok", "service": "vectorforge-sidecar", "version": __version__}
+        return HealthResponse(
+            status="ok", service="vectorforge-sidecar", version=__version__
+        )
 
-    @app.get("/api/v1/engines")
-    def list_engines() -> dict[str, list[dict]]:
-        return {"engines": registry.list()}
+    @app.get("/api/v1/engines", response_model=EnginesResponse)
+    def list_engines() -> EnginesResponse:
+        return EnginesResponse(engines=[EngineInfo(**entry) for entry in registry.list()])
 
-    @app.get("/api/v1/hardware")
-    def hardware() -> dict:
+    @app.get("/api/v1/hardware", response_model=HardwareResponse)
+    def hardware() -> HardwareResponse:
         profile = detect_hardware(config.resolved_models_dir)
         data = asdict(profile)
         data["max_vram_gb"] = profile.max_vram_gb
-        return data
+        return HardwareResponse(**data)
 
-    @app.get("/api/v1/models")
-    def models() -> dict:
+    @app.get("/api/v1/models", response_model=ModelsResponse)
+    def models() -> ModelsResponse:
         profile = detect_hardware(config.resolved_models_dir)
         try:
             installed = model_manager.list_installed()
             installed_error = None
         except ModelError as exc:
             installed, installed_error = [], str(exc)
-        return {
-            "available": [m.to_dict() for m in catalog.models],
-            "compatible": [m.id for m in compatible_models(catalog.models, profile)],
-            "installed": [
+        return ModelsResponse(
+            available=[m.to_dict() for m in catalog.models],
+            compatible=[m.id for m in compatible_models(catalog.models, profile)],
+            installed=[
                 {
                     "id": m.id,
                     "path": str(m.path),
@@ -135,38 +155,39 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                 }
                 for m in installed
             ],
-            "installed_error": installed_error,
-            "warnings": config_warnings,
-        }
+            installed_error=installed_error,
+            warnings=config_warnings,
+        )
 
-    @app.get("/api/v1/providers")
-    def providers() -> dict:
-        return {
-            "routes": [
-                {
-                    "capability": route.capability,
-                    "primary": route.primary,
-                    "fallback": route.fallback,
-                    "require_user_approval": route.require_user_approval,
-                }
+    @app.get("/api/v1/providers", response_model=ProvidersResponse)
+    def providers() -> ProvidersResponse:
+        return ProvidersResponse(
+            routes=[
+                ProviderRouteOut(
+                    capability=route.capability,
+                    primary=route.primary,
+                    fallback=route.fallback,
+                    require_user_approval=route.require_user_approval,
+                )
                 for route in routing.routes.values()
             ],
-            "disabled": sorted(routing.disabled_providers),
-            "warnings": config_warnings,
-        }
+            disabled=sorted(routing.disabled_providers),
+            warnings=config_warnings,
+        )
 
-    @app.post("/api/v1/workflows/validate")
-    def validate_workflow(definition: dict) -> dict:
+    @app.post("/api/v1/workflows/validate", response_model=WorkflowValidationResponse)
+    def validate_workflow(definition: dict[str, Any]) -> WorkflowValidationResponse:
+        """The body is validated by the workflow domain parser, not by a model."""
         try:
             workflow = parse_workflow(definition)
         except WorkflowValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {
-            "valid": True,
-            "id": workflow.id,
-            "mode": workflow.mode,
-            "order": workflow.topological_order(),
-        }
+        return WorkflowValidationResponse(
+            valid=True,
+            id=workflow.id,
+            mode=workflow.mode,
+            order=workflow.topological_order(),
+        )
 
     # -- projects ------------------------------------------------------
 
@@ -181,35 +202,33 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         except ProjectError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    @app.get("/api/v1/projects")
-    def list_projects() -> dict:
-        projects = project_store.list()
-        return {
-            "projects": [
+    @app.get("/api/v1/projects", response_model=ProjectsResponse)
+    def list_projects() -> ProjectsResponse:
+        return ProjectsResponse(
+            projects=[
                 {
                     "project_id": p.project_id,
                     "name": p.name,
                     "updated_at": p.updated_at,
                     "object_count": p.object_count,
                 }
-                for p in projects
+                for p in project_store.list()
             ]
-        }
+        )
 
-    @app.post("/api/v1/projects", status_code=201)
-    def create_project(payload: dict | None = None) -> dict:
-        name = str((payload or {}).get("name", ""))
-        document = project_store.create(name=name)
-        return {"project_id": document.project_id, "name": document.name}
+    @app.post("/api/v1/projects", status_code=201, response_model=ProjectCreatedResponse)
+    def create_project(payload: ProjectCreateRequest | None = None) -> ProjectCreatedResponse:
+        document = project_store.create(name=(payload.name if payload else ""))
+        return ProjectCreatedResponse(project_id=document.project_id, name=document.name)
 
-    @app.get("/api/v1/projects/{project_id}")
-    def get_project(project_id: str) -> dict:
+    @app.get("/api/v1/projects/{project_id}", response_model=ProjectDocumentOut)
+    def get_project(project_id: str) -> dict[str, Any]:
         return _load_project_or_http(project_store, project_id).to_dict()
 
-    @app.put("/api/v1/projects/{project_id}")
-    def save_project(project_id: str, document: dict) -> dict:
+    @app.put("/api/v1/projects/{project_id}", response_model=SaveProjectResponse)
+    def save_project(project_id: str, document: ProjectDocumentOut) -> SaveProjectResponse:
         try:
-            parsed = ProjectDocument.from_dict(document)
+            parsed = ProjectDocument.from_dict(document.model_dump())
         except DocumentError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if parsed.project_id != project_id:
@@ -221,7 +240,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
             path = project_store.save(parsed)
         except (InvalidProjectIdError, ProjectError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"saved": True, "path": str(path)}
+        return SaveProjectResponse(saved=True, path=str(path))
 
     @app.delete("/api/v1/projects/{project_id}", status_code=204)
     def delete_project(project_id: str) -> None:
@@ -232,25 +251,32 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         except ProjectNotFoundError as exc:
             raise HTTPException(status_code=404, detail="project not found") from exc
 
-    @app.get("/api/v1/projects/{project_id}/export/svg")
+    @app.get(
+        "/api/v1/projects/{project_id}/export/svg",
+        response_class=Response,
+        responses={200: {"content": {"image/svg+xml": {}}}},
+    )
     def export_project_svg(project_id: str) -> Response:
         document = _load_project_or_http(project_store, project_id)
         return Response(content=export_svg(document), media_type="image/svg+xml")
 
-    @app.post("/api/v1/projects/{project_id}/manual")
+    @app.post(
+        "/api/v1/projects/{project_id}/manual",
+        response_class=Response,
+        responses={200: {"content": {"text/html": {}}}},
+    )
     def generate_project_manual(
         project_id: str,
-        payload: dict | None = None,
+        payload: ManualRequest | None = None,
     ) -> Response:
         document = _load_project_or_http(project_store, project_id)
-
-        body = payload or {}
+        body = payload or ManualRequest()
         try:
             manual = build_manual_html(
                 BrandManualInput(
-                    brand_name=str(body.get("brand_name") or document.name or document.project_id),
+                    brand_name=body.brand_name or document.name or document.project_id,
                     logo_svg=export_svg(document),
-                    tagline=str(body.get("tagline", "")),
+                    tagline=body.tagline,
                 )
             )
         except ManualError as exc:

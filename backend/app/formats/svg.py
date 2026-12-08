@@ -67,7 +67,11 @@ class SvgDocument:
     root: ET.Element
 
     def to_svg(self) -> str:
-        return serialize_svg(self)
+        """Serialize this document back to SVG text (primary API)."""
+        root = _strip_namespaces(self.root)
+        root.set("xmlns", SVG_NS)
+        ET.indent(root, space="  ")
+        return ET.tostring(root, encoding="unicode", short_empty_elements=True)
 
 
 def _local_name(tag: str) -> str:
@@ -166,11 +170,8 @@ def _append_text_before(parent: ET.Element, child: ET.Element, text: str) -> Non
 
 
 def serialize_svg(document: SvgDocument) -> str:
-    """Serialize a sanitized document back to SVG text."""
-    root = _strip_namespaces(document.root)
-    root.set("xmlns", SVG_NS)
-    ET.indent(root, space="  ")
-    return ET.tostring(root, encoding="unicode", short_empty_elements=True)
+    """Compatibility helper; prefer ``document.to_svg()``."""
+    return document.to_svg()
 
 
 def _strip_namespaces(root: ET.Element) -> ET.Element:

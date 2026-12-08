@@ -90,6 +90,15 @@ def _numbers(value: str | None) -> list[float]:
     return result
 
 
+def _attr_number(attrs: dict, key: str) -> float:
+    """Numeric SVG attribute; malformed values become ManualError."""
+    raw = attrs.get(key, "0")
+    try:
+        return float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ManualError(f"invalid numeric SVG attribute {key}={raw!r}") from exc
+
+
 def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
     """Bounding box (min_x, min_y, max_x, max_y) of the primitives in an SVG.
 
@@ -116,23 +125,23 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
         name = _local_name(element.tag)
         attrs = element.attrib
         if name == "circle":
-            cx, cy, r = float(attrs.get("cx", 0)), float(attrs.get("cy", 0)), float(attrs.get("r", 0))
+            cx, cy, r = _attr_number(attrs, "cx"), _attr_number(attrs, "cy"), _attr_number(attrs, "r")
             add(cx - r, cy - r)
             add(cx + r, cy + r)
         elif name == "ellipse":
-            cx, cy = float(attrs.get("cx", 0)), float(attrs.get("cy", 0))
-            rx, ry = float(attrs.get("rx", 0)), float(attrs.get("ry", 0))
+            cx, cy = _attr_number(attrs, "cx"), _attr_number(attrs, "cy")
+            rx, ry = _attr_number(attrs, "rx"), _attr_number(attrs, "ry")
             reach = max(rx, ry)  # conservative under rotation
             add(cx - reach, cy - reach)
             add(cx + reach, cy + reach)
         elif name == "rect":
-            x, y = float(attrs.get("x", 0)), float(attrs.get("y", 0))
-            w, h = float(attrs.get("width", 0)), float(attrs.get("height", 0))
+            x, y = _attr_number(attrs, "x"), _attr_number(attrs, "y")
+            w, h = _attr_number(attrs, "width"), _attr_number(attrs, "height")
             add(x, y)
             add(x + w, y + h)
         elif name == "line":
-            add(float(attrs.get("x1", 0)), float(attrs.get("y1", 0)))
-            add(float(attrs.get("x2", 0)), float(attrs.get("y2", 0)))
+            add(_attr_number(attrs, "x1"), _attr_number(attrs, "y1"))
+            add(_attr_number(attrs, "x2"), _attr_number(attrs, "y2"))
         elif name in ("polygon", "polyline"):
             values = _numbers(attrs.get("points"))
             for i in range(0, len(values) - 1, 2):

@@ -242,12 +242,12 @@ class WorkflowEngine:
                 return WorkflowRun(definition, RunStatus.FAILED, node_runs, outputs, state.error)
 
             params = dict(node.params)
-            params["inputs"] = {name: result.output for name, result in resolved.items()}
             context = EngineContext(
                 project_id=project_id,
                 job_id=job_id,
                 node_id=node.id,
                 input_asset_id=node.inputs[0] if node.inputs else node.id,
+                inputs=resolved,
                 cancellation_requested=cancelled(),
             )
 

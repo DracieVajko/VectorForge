@@ -18,7 +18,7 @@ import json
 import uuid
 import zipfile
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -139,7 +139,7 @@ def write_vfd(
     project_bytes = _json_bytes(dict(project))
     payload: dict[str, bytes] = {PROJECT_NAME: project_bytes, **assets}
     entries = {name: _sha256(data) for name, data in payload.items()}
-    manifest = VfdManifest(**{**manifest.to_dict(), "entries": entries})  # type: ignore[arg-type]
+    manifest = replace(manifest, entries=entries)
 
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)

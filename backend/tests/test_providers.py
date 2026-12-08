@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from app.providers.base import AIProvider
 from app.providers.openai_compatible import (
     OpenAICompatibleProvider,
     ProviderError,
@@ -78,6 +79,14 @@ class TestOpenAICompatibleProvider:
             base_url="http://127.0.0.1:1234/v1",
             transport=FakeTransport(responses),
         )
+
+    def test_adapter_satisfies_ai_provider_protocol(self) -> None:
+        # Annotated assignment: a type checker catches future drift between
+        # the protocol and the adapter; the assert checks it at runtime.
+        provider: AIProvider = self.make_provider({})
+        assert isinstance(provider, AIProvider)
+        assert provider.id == "local_lmstudio"
+        assert isinstance(provider.capabilities, frozenset)
 
     def test_health_ok(self) -> None:
         provider = self.make_provider({"GET http://127.0.0.1:1234/v1/models": (200, b'{"data": []}')})

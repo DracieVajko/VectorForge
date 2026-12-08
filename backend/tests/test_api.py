@@ -46,6 +46,26 @@ class TestAuth:
         config = SidecarConfig(host="0.0.0.0", lan_mode=True, session_token=TOKEN)
         assert config.lan_mode is True
 
+    def test_cors_preflight_is_not_blocked_by_auth(self) -> None:
+        response = make_client().options(
+            "/api/v1/projects",
+            headers={
+                "Origin": "http://localhost:1420",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == "http://localhost:1420"
+
+    def test_unauthorized_response_carries_cors_headers(self) -> None:
+        # The browser UI must be able to read the 401 body.
+        response = make_client().get(
+            "/api/v1/engines", headers={"Origin": "http://localhost:1420"}
+        )
+        assert response.status_code == 401
+        assert response.headers.get("access-control-allow-origin") == "http://localhost:1420"
+
 
 class TestEndpoints:
     def test_hardware_endpoint(self) -> None:
@@ -84,7 +104,7 @@ class TestEndpoints:
     def test_providers_endpoint_without_config(self) -> None:
         response = make_client().get("/api/v1/providers", headers=AUTH)
         assert response.status_code == 200
-        assert response.json() == {"routes": [], "disabled": []}
+        assert response.json() == {"routes": [], "disabled": [], "warnings": []}
 
     def test_providers_endpoint_with_routing_config(self, tmp_path: Path) -> None:
         routing = tmp_path / "routing.json"
@@ -104,6 +124,25 @@ class TestEndpoints:
                 "require_user_approval": True,
             }
         ]
+
+    def test_malformed_catalog_degrades_with_warning(self, tmp_path: Path) -> None:
+        catalog = tmp_path / "catalog.json"
+        catalog.write_text("{not json", encoding="utf-8")
+        client = make_client(catalog_path=str(catalog), models_dir=str(tmp_path / "models"))
+
+        response = client.get("/api/v1/models", headers=AUTH)
+        assert response.status_code == 200
+        assert response.json()["available"] == []
+        assert any("catalog" in warning for warning in response.json()["warnings"])
+
+    def test_malformed_routing_degrades_with_warning(self, tmp_path: Path) -> None:
+        routing = tmp_path / "routing.json"
+        routing.write_text("{not json", encoding="utf-8")
+        response = make_client(routing_path=str(routing)).get("/api/v1/providers", headers=AUTH)
+
+        assert response.status_code == 200
+        assert response.json()["routes"] == []
+        assert any("routing" in warning for warning in response.json()["warnings"])
 
     def test_workflow_validation_accepts_dag(self) -> None:
         definition = {
@@ -184,3 +223,44 @@ class TestProjectsApi:
 
         response = client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document)
         assert response.status_code == 422
+
+    def test_export_svg_endpoint(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post("/api/v1/projects", headers=AUTH, json={"name": "Export"}).json()[
+            "project_id"
+        ]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["objects"] = [
+            {
+                "object_id": "c1",
+                "type": "primitive",
+                "geometry": {"type": "circle", "cx": 5, "cy": 6, "r": 7},
+            }
+        ]
+        assert client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document).status_code == 200
+
+        response = client.get(f"/api/v1/projects/{project_id}/export/svg", headers=AUTH)
+        assert response.status_code == 200
+        assert "image/svg+xml" in response.headers["content-type"]
+        assert "<circle" in response.text
+
+    def test_manual_endpoint(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post("/api/v1/projects", headers=AUTH, json={"name": "BrandX"}).json()[
+            "project_id"
+        ]
+
+        response = client.post(
+            f"/api/v1/projects/{project_id}/manual", headers=AUTH, json={"tagline": "Hello"}
+        )
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+        assert "BrandX" in response.text
+        assert "Hello" in response.text
+        assert "not provided" in response.text  # honest gaps, no invented strategy
+
+    def test_export_missing_project_returns_404(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        assert (
+            client.get("/api/v1/projects/prj-missing/export/svg", headers=AUTH).status_code == 404
+        )

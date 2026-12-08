@@ -37,7 +37,10 @@ class FakeEngine:
         if self.fail_times > 0:
             self.fail_times -= 1
             return EngineResult(success=False, warnings=["transient failure"])
-        return EngineResult(success=True, output={"echo": params.get("inputs", {})})
+        return EngineResult(
+            success=True,
+            output={"echo": {name: result.output for name, result in context.inputs.items()}},
+        )
 
     async def shutdown(self) -> None:
         return None

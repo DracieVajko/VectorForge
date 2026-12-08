@@ -12,8 +12,9 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from app.providers.base import ProviderResponse
 
 
 class ProviderError(Exception):
@@ -50,15 +51,6 @@ class UrllibTransport:
                 return response.status, response.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read()
-
-
-@dataclass(frozen=True)
-class ProviderResponse:
-    provider_id: str
-    model: str
-    content: str
-    usage: Mapping[str, Any] = field(default_factory=dict)
-    warnings: tuple[str, ...] = ()
 
 
 class OpenAICompatibleProvider:

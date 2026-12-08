@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterable
 
 from app.export.svg_export import STYLE_ATTRIBUTES
 from app.formats.document import ProjectDocument, VectorObject
@@ -297,8 +296,3 @@ def document_from_svg(
 
     walk(parsed.root, None)
     return document
-
-
-def iter_objects(document: ProjectDocument) -> Iterable[VectorObject]:
-    """Objects in stable z/creation order."""
-    return sorted(document.objects.values(), key=lambda o: (o.z_index, o.object_id))

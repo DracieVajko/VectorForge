@@ -12,7 +12,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -26,6 +26,8 @@ from app.core.projects import (
 )
 from app.core.registry import registry
 from app.core.workflow import WorkflowValidationError, parse_workflow
+from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
+from app.export.svg_export import export_svg
 from app.formats.document import DocumentError, ProjectDocument
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.hardware import compatible_models, detect_hardware
@@ -33,23 +35,25 @@ from app.models.manager import ModelError, ModelManager
 from app.providers.routing import RoutingError, RoutingTable
 
 
-def _load_catalog(config: SidecarConfig) -> ModelCatalog:
-    if config.catalog_path and Path(config.catalog_path).exists():
-        try:
-            return load_catalog(config.catalog_path)
-        except CatalogError:
-            return ModelCatalog()
-    return ModelCatalog()
+def _load_catalog(config: SidecarConfig, warnings: list[str]) -> ModelCatalog:
+    if not config.catalog_path:
+        return ModelCatalog()
+    try:
+        return load_catalog(config.catalog_path)
+    except CatalogError as exc:
+        warnings.append(f"model catalog ignored: {exc}")
+        return ModelCatalog()
 
 
-def _load_routing(config: SidecarConfig) -> RoutingTable:
-    if config.routing_path and Path(config.routing_path).exists():
-        try:
-            data = json.loads(Path(config.routing_path).read_text(encoding="utf-8"))
-            return RoutingTable.from_config(data)
-        except (json.JSONDecodeError, RoutingError):
-            return RoutingTable(routes={})
-    return RoutingTable(routes={})
+def _load_routing(config: SidecarConfig, warnings: list[str]) -> RoutingTable:
+    if not config.routing_path:
+        return RoutingTable(routes={})
+    try:
+        data = json.loads(Path(config.routing_path).read_text(encoding="utf-8"))
+        return RoutingTable.from_config(data)
+    except (OSError, json.JSONDecodeError, RoutingError) as exc:
+        warnings.append(f"routing config ignored: {exc}")
+        return RoutingTable(routes={})
 
 
 def create_app(config: SidecarConfig | None = None) -> FastAPI:
@@ -59,22 +63,17 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         version=__version__,
         description="Local orchestration API for VectorForge engines and providers.",
     )
-    app.state.config = config
-    app.state.catalog = _load_catalog(config)
-    app.state.model_manager = ModelManager(config.resolved_models_dir, app.state.catalog)
-    app.state.routing = _load_routing(config)
-    app.state.project_store = ProjectStore(config.resolved_projects_dir)
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(config.cors_origins),
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
+    config_warnings: list[str] = []
+    catalog = _load_catalog(config, config_warnings)
+    model_manager = ModelManager(config.resolved_models_dir, catalog)
+    routing = _load_routing(config, config_warnings)
+    project_store = ProjectStore(config.resolved_projects_dir)
 
     @app.middleware("http")
     async def require_session_token(request: Request, call_next):
+        # CORS preflights never carry credentials; let CORS answer them.
+        if request.method == "OPTIONS":
+            return await call_next(request)
         if request.url.path.startswith("/api/"):
             header = request.headers.get("authorization", "")
             scheme, _, token = header.partition(" ")
@@ -88,6 +87,17 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                 )
         return await call_next(request)
 
+    # Registered after the auth middleware so CORS is the outermost layer:
+    # preflights are handled before auth and even 401 responses carry CORS
+    # headers, so the browser UI can read them.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(config.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
     @app.get("/health")
     def health() -> dict[str, str]:
         """Unauthenticated liveness probe (no project data is exposed)."""
@@ -98,19 +108,17 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         return {"engines": registry.list()}
 
     @app.get("/api/v1/hardware")
-    def hardware(request: Request) -> dict:
-        profile = detect_hardware(request.app.state.config.resolved_models_dir)
+    def hardware() -> dict:
+        profile = detect_hardware(config.resolved_models_dir)
         data = asdict(profile)
         data["max_vram_gb"] = profile.max_vram_gb
         return data
 
     @app.get("/api/v1/models")
-    def models(request: Request) -> dict:
-        catalog: ModelCatalog = request.app.state.catalog
-        manager: ModelManager = request.app.state.model_manager
-        profile = detect_hardware(request.app.state.config.resolved_models_dir)
+    def models() -> dict:
+        profile = detect_hardware(config.resolved_models_dir)
         try:
-            installed = manager.list_installed()
+            installed = model_manager.list_installed()
             installed_error = None
         except ModelError as exc:
             installed, installed_error = [], str(exc)
@@ -128,11 +136,11 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                 for m in installed
             ],
             "installed_error": installed_error,
+            "warnings": config_warnings,
         }
 
     @app.get("/api/v1/providers")
-    def providers(request: Request) -> dict:
-        routing: RoutingTable = request.app.state.routing
+    def providers() -> dict:
         return {
             "routes": [
                 {
@@ -144,6 +152,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                 for route in routing.routes.values()
             ],
             "disabled": sorted(routing.disabled_providers),
+            "warnings": config_warnings,
         }
 
     @app.post("/api/v1/workflows/validate")
@@ -161,12 +170,20 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
 
     # -- projects ------------------------------------------------------
 
-    def _store(request: Request) -> ProjectStore:
-        return request.app.state.project_store
+    def _load_project_or_http(store: ProjectStore, project_id: str) -> ProjectDocument:
+        """Load a project, mapping the three storage errors to HTTP once."""
+        try:
+            return store.load(project_id)
+        except InvalidProjectIdError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="project not found") from exc
+        except ProjectError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @app.get("/api/v1/projects")
-    def list_projects(request: Request) -> dict:
-        projects = _store(request).list()
+    def list_projects() -> dict:
+        projects = project_store.list()
         return {
             "projects": [
                 {
@@ -180,24 +197,17 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         }
 
     @app.post("/api/v1/projects", status_code=201)
-    def create_project(request: Request, payload: dict | None = None) -> dict:
+    def create_project(payload: dict | None = None) -> dict:
         name = str((payload or {}).get("name", ""))
-        document = _store(request).create(name=name)
+        document = project_store.create(name=name)
         return {"project_id": document.project_id, "name": document.name}
 
     @app.get("/api/v1/projects/{project_id}")
-    def get_project(project_id: str, request: Request) -> dict:
-        try:
-            return _store(request).load(project_id).to_dict()
-        except InvalidProjectIdError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except ProjectNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="project not found") from exc
-        except ProjectError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+    def get_project(project_id: str) -> dict:
+        return _load_project_or_http(project_store, project_id).to_dict()
 
     @app.put("/api/v1/projects/{project_id}")
-    def save_project(project_id: str, document: dict, request: Request) -> dict:
+    def save_project(project_id: str, document: dict) -> dict:
         try:
             parsed = ProjectDocument.from_dict(document)
         except DocumentError as exc:
@@ -208,21 +218,44 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                 detail="project_id in the body does not match the URL",
             )
         try:
-            path = _store(request).save(parsed)
-        except InvalidProjectIdError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except ProjectError as exc:
+            path = project_store.save(parsed)
+        except (InvalidProjectIdError, ProjectError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"saved": True, "path": str(path)}
 
     @app.delete("/api/v1/projects/{project_id}", status_code=204)
-    def delete_project(project_id: str, request: Request) -> None:
+    def delete_project(project_id: str) -> None:
         try:
-            _store(request).delete(project_id)
+            project_store.delete(project_id)
         except InvalidProjectIdError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except ProjectNotFoundError as exc:
             raise HTTPException(status_code=404, detail="project not found") from exc
+
+    @app.get("/api/v1/projects/{project_id}/export/svg")
+    def export_project_svg(project_id: str) -> Response:
+        document = _load_project_or_http(project_store, project_id)
+        return Response(content=export_svg(document), media_type="image/svg+xml")
+
+    @app.post("/api/v1/projects/{project_id}/manual")
+    def generate_project_manual(
+        project_id: str,
+        payload: dict | None = None,
+    ) -> Response:
+        document = _load_project_or_http(project_store, project_id)
+
+        body = payload or {}
+        try:
+            manual = build_manual_html(
+                BrandManualInput(
+                    brand_name=str(body.get("brand_name") or document.name or document.project_id),
+                    logo_svg=export_svg(document),
+                    tagline=str(body.get("tagline", "")),
+                )
+            )
+        except ManualError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return Response(content=manual, media_type="text/html")
 
     return app
 

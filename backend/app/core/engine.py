@@ -8,18 +8,24 @@ See docs/15_API_AND_PLUGIN_CONTRACTS.md.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass
 class EngineContext:
-    """Execution context passed to an engine."""
+    """Execution context passed to an engine.
+
+    ``inputs`` carries the resolved outputs of upstream workflow nodes;
+    ``params`` stays the node's own validated configuration.
+    """
 
     project_id: str
     job_id: str
     input_asset_id: str
     node_id: str = ""
+    inputs: Mapping[str, EngineResult] = field(default_factory=dict)
     cancellation_requested: bool = False
 
 

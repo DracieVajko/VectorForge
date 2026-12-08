@@ -46,6 +46,12 @@ class TestBoundingBox:
         with pytest.raises(ManualError):
             svg_bounding_box("<svg><unclosed></svg>")
 
+    def test_invalid_numeric_attribute_raises(self) -> None:
+        with pytest.raises(ManualError):
+            svg_bounding_box(
+                '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="abc" cy="0" r="1" /></svg>'
+            )
+
 
 class TestGrid:
     def test_grid_unit_is_short_side_over_ten(self) -> None:

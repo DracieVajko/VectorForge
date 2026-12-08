@@ -148,6 +148,15 @@ class TestValidation:
         with pytest.raises(DocumentError):
             doc.add_object(VectorObject(object_id="a", type="primitive"))
 
+    def test_invalid_numeric_field_raises_document_error(self) -> None:
+        with pytest.raises(DocumentError):
+            ProjectDocument.from_dict(
+                {
+                    "project_id": "p",
+                    "objects": [{"object_id": "a", "type": "primitive", "z_index": "not-a-number"}],
+                }
+            )
+
 
 class TestAnnotations:
     def test_jsonl_roundtrip(self) -> None:
@@ -174,3 +183,13 @@ class TestAnnotations:
     def test_invalid_jsonl_line_raises(self) -> None:
         with pytest.raises(DocumentError):
             annotations_from_jsonl('{"annotation_id": "a"}\nnot-json\n')
+
+    def test_unknown_annotation_fields_are_preserved(self) -> None:
+        raw = {
+            "annotation_id": "ann-9",
+            "object_id": "obj-1",
+            "action": "classify",
+            "future_metric": {"score": 0.5},
+        }
+        record = AnnotationRecord.from_dict(raw)
+        assert record.to_dict()["future_metric"] == {"score": 0.5}

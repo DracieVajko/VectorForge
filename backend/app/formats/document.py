@@ -10,9 +10,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
 from typing import Any
+
+
+def _known_fields(cls: type) -> set[str]:
+    """Field names of a dataclass, excluding the ``extra`` overflow dict."""
+    return {f.name for f in fields(cls)} - {"extra"}
 
 
 def _extra(data: Mapping[str, Any], known: set[str]) -> dict[str, Any]:
@@ -64,24 +69,6 @@ class VectorObject:
     provenance: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
 
-    _KNOWN = frozenset(
-        {
-            "object_id",
-            "type",
-            "name",
-            "parent_id",
-            "geometry",
-            "style",
-            "transform",
-            "z_index",
-            "locked",
-            "visible",
-            "source_region_id",
-            "confidence",
-            "provenance",
-        }
-    )
-
     def to_dict(self) -> dict[str, Any]:
         return {
             **self.extra,
@@ -117,10 +104,10 @@ class VectorObject:
                 source_region_id=data.get("source_region_id"),
                 confidence=data.get("confidence"),
                 provenance=dict(data.get("provenance", {})),
-                extra=_extra(data, set(cls._KNOWN)),
+                extra=_extra(data, _known_fields(cls)),
             )
-        except KeyError as exc:
-            raise DocumentError(f"object is missing field: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DocumentError(f"object has invalid field: {exc}") from exc
 
 
 @dataclass
@@ -134,19 +121,6 @@ class Relationship:
     confirmed: bool = False
     evidence: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
-
-    _KNOWN = frozenset(
-        {
-            "relationship_id",
-            "type",
-            "source_id",
-            "target_id",
-            "confidence",
-            "origin",
-            "confirmed",
-            "evidence",
-        }
-    )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -173,10 +147,10 @@ class Relationship:
                 origin=str(data.get("origin", "ai")),
                 confirmed=bool(data.get("confirmed", False)),
                 evidence=str(data.get("evidence", "")),
-                extra=_extra(data, set(cls._KNOWN)),
+                extra=_extra(data, _known_fields(cls)),
             )
-        except KeyError as exc:
-            raise DocumentError(f"relationship is missing field: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DocumentError(f"relationship has invalid field: {exc}") from exc
 
 
 @dataclass
@@ -191,20 +165,6 @@ class ConstraintRecord:
     status: str = "proposed"
     created_at: str = field(default_factory=_now)
     extra: dict[str, Any] = field(default_factory=dict)
-
-    _KNOWN = frozenset(
-        {
-            "constraint_id",
-            "type",
-            "object_ids",
-            "strength",
-            "parameters",
-            "weight",
-            "origin",
-            "status",
-            "created_at",
-        }
-    )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -233,10 +193,10 @@ class ConstraintRecord:
                 origin=str(data.get("origin", "user")),
                 status=str(data.get("status", "proposed")),
                 created_at=str(data.get("created_at", _now())),
-                extra=_extra(data, set(cls._KNOWN)),
+                extra=_extra(data, _known_fields(cls)),
             )
-        except KeyError as exc:
-            raise DocumentError(f"constraint is missing field: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DocumentError(f"constraint has invalid field: {exc}") from exc
 
 
 @dataclass
@@ -250,9 +210,11 @@ class AnnotationRecord:
     source_stage: str = ""
     note: str = ""
     training_eligible: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            **self.extra,
             "annotation_id": self.annotation_id,
             "object_id": self.object_id,
             "action": self.action,
@@ -277,9 +239,10 @@ class AnnotationRecord:
                 source_stage=str(data.get("source_stage", "")),
                 note=str(data.get("note", "")),
                 training_eligible=bool(data.get("training_eligible", False)),
+                extra=_extra(data, _known_fields(cls)),
             )
-        except KeyError as exc:
-            raise DocumentError(f"annotation is missing field: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DocumentError(f"annotation has invalid field: {exc}") from exc
 
 
 def annotations_to_jsonl(records: Iterable[AnnotationRecord]) -> str:
@@ -367,9 +330,7 @@ class ProjectDocument:
         document = cls(
             project_id=project_id,
             name=str(data.get("name", "")),
-            extra=_extra(
-                data, {"project_id", "name", "objects", "relationships", "constraints"}
-            ),
+            extra=_extra(data, _known_fields(cls)),
         )
         for raw in data.get("objects", []):
             obj = VectorObject.from_dict(raw)

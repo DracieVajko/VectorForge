@@ -87,6 +87,8 @@ fn main() {
     show("open sine wave", &wave(60));
     show(
         "straight line",
-        &(0..=20).map(|i| Point::new(i as f64, 5.0)).collect::<Vec<_>>(),
+        &(0..=20)
+            .map(|i| Point::new(i as f64, 5.0))
+            .collect::<Vec<_>>(),
     );
 }

@@ -30,6 +30,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Text recognition and font matching (`backend/app/engines/`): OCR contract with a Tesseract CLI adapter (injectable runner, TSV parsing) and fontTools-based font analysis with candidate ranking for observed text regions (19 tests).
 - Raster image import and preprocessing (`backend/app/formats/image.py`): PNG/JPEG/WEBP validation with decompression-bomb limits, alpha flattening, dominant color extraction and tracing preprocessing; local sample corpus in `testdata/samples/` verified by a parametrized test and `scripts/analyze_samples.py` (23 tests).
 - Marching-squares contour extraction (`backend/app/engines/contour.py`): binary masks to stitched closed rings with saddle resolution, Douglas-Peucker simplification and area filtering (13 tests; 207 backend tests total).
+- Native CLI bridge (`native/cli`): `vectorforge` binary reading JSON contours from stdin and returning reconstructed SVG with a method summary; Python bridge in `backend/app/engines/vectorize.py` with injectable runner (8 tests; 215 backend tests, 49 Rust tests).
+- `scripts/reconstruct_samples.py`: full pipeline report over the sample corpus (image -> mask -> contours -> Rust -> SVG).
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

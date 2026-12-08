@@ -84,4 +84,4 @@
 - [x] Dominant color extraction and tracing preprocessing (grayscale, downscale, autocontrast).
 - [x] Local sample corpus moved to `testdata/samples/` (11 AI-generated images: logos, text, complex art; provenance documented in `testdata/samples/README.md`) and verified by a parametrized test plus the `scripts/analyze_samples.py` report.
 - [x] Contour extraction from the preprocessed image: marchings squares (`backend/app/engines/contour.py`) with 4-connectivity saddle resolution, ring stitching, Douglas-Peucker simplification and area filtering (13 tests).
-- [ ] Feed the Rust geometry core with the extracted contours (IPC bridge) and compare reconstruction quality on the sample corpus.
+- [x] Feed the Rust geometry core with the extracted contours (IPC bridge): `native/cli` JSON CLI + `backend/app/engines/vectorize.py` bridge, verified on the sample corpus via `scripts/reconstruct_samples.py` (421 contours → 96 circles, 50 ellipses, 48 polygons, 227 Bézier paths).

@@ -14,7 +14,7 @@ use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 use vectorforge_geometry_core::Point;
-use vectorforge_svg_core::{reconstruct_contour, ReconstructionOptions};
+use vectorforge_svg_core::{reconstruct_contours, ReconstructionOptions};
 
 #[derive(Debug, Default, Deserialize)]
 struct Options {
@@ -75,9 +75,14 @@ fn run(input: &str) -> Result<String, String> {
 
     let mut summary = Summary::default();
     let mut results = Vec::with_capacity(request.contours.len());
-    for contour in &request.contours {
-        let points: Vec<Point> = contour.iter().map(|p| Point::new(p[0], p[1])).collect();
-        let result = reconstruct_contour(&points, options);
+
+    let all: Vec<Vec<Point>> = request
+        .contours
+        .iter()
+        .map(|contour| contour.iter().map(|p| Point::new(p[0], p[1])).collect())
+        .collect();
+    // Batch reconstruction so the design-intent pass can align nested shapes.
+    for (points, result) in all.iter().zip(reconstruct_contours(&all, options)) {
         summary.total += 1;
         match result.method {
             "circle" => summary.circle += 1,

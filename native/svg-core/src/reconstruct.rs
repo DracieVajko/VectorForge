@@ -5,8 +5,8 @@
 //! reports which method produced it, so the UI can explain the outcome.
 
 use vectorforge_geometry_core::{
-    detect_polygon, detect_primitive, douglas_peucker, fit_bezier, is_closed, CubicBezier, Ellipse,
-    Line, Point, Primitive,
+    detect_polygon, detect_primitive, douglas_peucker, fit_bezier, is_closed, Circle, CubicBezier,
+    Ellipse, Line, Point, Primitive,
 };
 
 /// Tuning for the reconstruction pipeline.
@@ -183,7 +183,15 @@ pub fn reconstruct_contour(
     let step = cleaned.len().div_ceil(512).max(1);
     let sampled: Vec<Point> = cleaned.iter().step_by(step).copied().collect();
 
-    if let Some(primitive) = detect_primitive(&sampled, options.tolerance) {
+    // Scale-aware tolerance: a hand-drawn ring that wobbles by 2 px on a 400 px
+    // shape is still a circle, but a flat 0.75 px tolerance would reject it and
+    // fall through to thousands of Bézier nodes. 1% of the diagonal is small
+    // enough that a triangle or square never fits a circle by accident.
+    let (min_x, min_y, max_x, max_y) = bounding_box(&sampled);
+    let diagonal = ((max_x - min_x).powi(2) + (max_y - min_y).powi(2)).sqrt();
+    let shape_tolerance = options.tolerance.max(diagonal * 0.01);
+
+    if let Some(primitive) = detect_primitive(&sampled, shape_tolerance) {
         let method = match primitive {
             Primitive::Circle { .. } => "circle",
             Primitive::Ellipse { .. } => "ellipse",
@@ -224,6 +232,161 @@ pub fn reconstruct_contour(
         svg: polyline_svg(&simplified, closed),
         reconstruction: Reconstruction::Polyline(simplified),
         method: "polyline",
+    }
+}
+
+fn bounding_box(points: &[Point]) -> (f64, f64, f64, f64) {
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in points {
+        min_x = min_x.min(p.x);
+        min_y = min_y.min(p.y);
+        max_x = max_x.max(p.x);
+        max_y = max_y.max(p.y);
+    }
+    (min_x, min_y, max_x, max_y)
+}
+
+fn centroid(points: &[Point]) -> Option<Point> {
+    if points.is_empty() {
+        return None;
+    }
+    let n = points.len() as f64;
+    let (sx, sy) = points
+        .iter()
+        .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+    Some(Point::new(sx / n, sy / n))
+}
+
+/// Reconstruct every contour of one drawing.
+///
+/// Beyond fitting each contour, this applies the design-intent pass: shapes
+/// nested inside a circle are snapped to its centre, because a triangle drawn
+/// "inside a ring" is meant concentric even when the pixels are a few units off.
+pub fn reconstruct_contours(
+    contours: &[Vec<Point>],
+    options: ReconstructionOptions,
+) -> Vec<ReconstructionResult> {
+    let mut results: Vec<ReconstructionResult> = contours
+        .iter()
+        .map(|contour| reconstruct_contour(contour, options))
+        .collect();
+    snap_to_containers(&mut results);
+    results
+}
+
+fn shape_center(reconstruction: &Reconstruction) -> Option<Point> {
+    match reconstruction {
+        Reconstruction::Primitive(Primitive::Circle { circle, .. }) => Some(circle.center),
+        Reconstruction::Primitive(Primitive::Ellipse { ellipse, .. }) => Some(ellipse.center),
+        Reconstruction::Polygon(points) | Reconstruction::Polyline(points) => centroid(points),
+        Reconstruction::Curves(curves) => {
+            let mut points = Vec::with_capacity(curves.len() * 4);
+            for curve in curves {
+                points.extend([curve.p0, curve.p1, curve.p2, curve.p3]);
+            }
+            centroid(&points)
+        }
+        _ => None,
+    }
+}
+
+fn shifted_point(point: Point, delta: Point) -> Point {
+    Point::new(point.x + delta.x, point.y + delta.y)
+}
+
+/// Move a shape by `delta` and re-render its SVG.
+///
+/// Line primitives are deliberately excluded: their extent depends on the
+/// original contour, which is not kept here.
+fn shift_reconstruction(result: &mut ReconstructionResult, delta: Point) -> bool {
+    match &mut result.reconstruction {
+        Reconstruction::Primitive(Primitive::Circle { circle, rms_error }) => {
+            circle.center = shifted_point(circle.center, delta);
+            let moved = Primitive::Circle {
+                circle: *circle,
+                rms_error: *rms_error,
+            };
+            result.svg = primitive_svg(moved, &[]);
+        }
+        Reconstruction::Primitive(Primitive::Ellipse { ellipse, .. }) => {
+            ellipse.center = shifted_point(ellipse.center, delta);
+            result.svg = ellipse_svg(*ellipse);
+        }
+        Reconstruction::Polygon(points) => {
+            for point in points.iter_mut() {
+                *point = shifted_point(*point, delta);
+            }
+            result.svg = polygon_svg(points);
+        }
+        Reconstruction::Polyline(points) => {
+            let closed = points
+                .first()
+                .zip(points.last())
+                .is_none_or(|(first, last)| first.distance_to(*last) < 1e-6);
+            for point in points.iter_mut() {
+                *point = shifted_point(*point, delta);
+            }
+            result.svg = polyline_svg(points, closed);
+        }
+        Reconstruction::Curves(curves) => {
+            for curve in curves.iter_mut() {
+                curve.p0 = shifted_point(curve.p0, delta);
+                curve.p1 = shifted_point(curve.p1, delta);
+                curve.p2 = shifted_point(curve.p2, delta);
+                curve.p3 = shifted_point(curve.p3, delta);
+            }
+            let start = curves.first().map(|c| c.p0).unwrap_or_else(default_point);
+            let closed = curves
+                .last()
+                .is_none_or(|last| last.p3.distance_to(start) < 1e-6);
+            result.svg = curves_svg(curves, start, closed);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn default_point() -> Point {
+    Point::new(0.0, 0.0)
+}
+
+/// Snap shapes that sit inside a circle to its centre.
+///
+/// The tolerance is 15% of the radius: anything closer is treated as a drawing
+/// imprecision, anything farther is treated as an intentional composition.
+fn snap_to_containers(results: &mut [ReconstructionResult]) {
+    let circles: Vec<Circle> = results
+        .iter()
+        .filter_map(|result| match &result.reconstruction {
+            Reconstruction::Primitive(Primitive::Circle { circle, .. }) => Some(*circle),
+            _ => None,
+        })
+        .collect();
+    if circles.is_empty() {
+        return;
+    }
+
+    for result in results.iter_mut() {
+        if matches!(
+            result.reconstruction,
+            Reconstruction::Primitive(Primitive::Circle { .. })
+        ) {
+            continue;
+        }
+        let Some(center) = shape_center(&result.reconstruction) else {
+            continue;
+        };
+        for circle in &circles {
+            let distance = center.distance_to(circle.center);
+            if distance > 1e-9 && distance < circle.radius * 0.15 {
+                let delta = Point::new(circle.center.x - center.x, circle.center.y - center.y);
+                shift_reconstruction(result, delta);
+                break;
+            }
+        }
     }
 }
 
@@ -326,6 +489,75 @@ mod tests {
         let result = reconstruct_contour(&points, options);
         assert_eq!(result.method, "polyline");
         assert!(result.svg.contains(" L "));
+    }
+
+    #[test]
+    fn wobbly_ring_is_still_a_circle() {
+        // Radius 100 with a 2 px wobble: a flat 0.75 px tolerance would reject
+        // it and fall through to thousands of Bézier nodes.
+        let mut points: Vec<Point> = (0..96)
+            .map(|i| {
+                let t = i as f64 / 96.0 * std::f64::consts::TAU;
+                let r = 100.0 + if i % 2 == 0 { 2.0 } else { -2.0 };
+                Point::new(200.0 + r * t.cos(), 200.0 + r * t.sin())
+            })
+            .collect();
+        points.push(points[0]);
+
+        let result = reconstruct_contour(&points, ReconstructionOptions::default());
+        assert_eq!(result.method, "circle", "got {:?}", result.reconstruction);
+    }
+
+    #[test]
+    fn nested_shape_is_snapped_to_the_circle_centre() {
+        // A triangle drawn inside a ring, a few units off-centre.
+        let ring = dense_circle(100.0, 100.0, 50.0, 72);
+        let triangle = dense_polygon(
+            &[
+                Point::new(104.0, 70.0),
+                Point::new(134.0, 121.0),
+                Point::new(74.0, 121.0),
+            ],
+            15,
+        );
+
+        let results = reconstruct_contours(&[ring, triangle], ReconstructionOptions::default());
+
+        assert_eq!(results[0].method, "circle");
+        match &results[1].reconstruction {
+            Reconstruction::Polygon(points) => {
+                let c = centroid(points).expect("polygon points");
+                assert!((c.x - 100.0).abs() < 1e-6, "x was {}", c.x);
+                assert!((c.y - 100.0).abs() < 1e-6, "y was {}", c.y);
+            }
+            other => panic!("expected polygon, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn off_centre_composition_is_left_alone() {
+        // Far outside the 15% radius tolerance: intentional placement.
+        let ring = dense_circle(100.0, 100.0, 50.0, 72);
+        let square = dense_polygon(
+            &[
+                Point::new(160.0, 160.0),
+                Point::new(190.0, 160.0),
+                Point::new(190.0, 190.0),
+                Point::new(160.0, 190.0),
+            ],
+            12,
+        );
+
+        let results = reconstruct_contours(&[ring, square], ReconstructionOptions::default());
+
+        match &results[1].reconstruction {
+            Reconstruction::Polygon(points) => {
+                let c = centroid(points).expect("polygon points");
+                assert!((c.x - 175.0).abs() < 1e-6);
+                assert!((c.y - 175.0).abs() < 1e-6);
+            }
+            other => panic!("expected polygon, got {other:?}"),
+        }
     }
 
     #[test]

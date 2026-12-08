@@ -7,7 +7,8 @@ use vectorforge_geometry_core::Circle;
 
 pub mod reconstruct;
 pub use reconstruct::{
-    reconstruct_contour, Reconstruction, ReconstructionOptions, ReconstructionResult,
+    reconstruct_contour, reconstruct_contours, Reconstruction, ReconstructionOptions,
+    ReconstructionResult,
 };
 
 /// Render a circle as a native SVG element (not a path approximation).

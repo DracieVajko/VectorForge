@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from app.core.cancellation import CancellationToken, CancelledError
 from app.core.engine import EngineContext, EngineResult
 from app.core.workflow import (
     NodeStatus,
@@ -196,22 +197,38 @@ class TestExecution:
     def test_cancel_stops_before_next_node(self) -> None:
         engine = FakeEngine()
         workflow = WorkflowEngine({"fake.echo": engine})
-        executed = {"count": 0}
-
-        def cancel_after_first() -> bool:
-            return executed["count"] >= 1
+        token = CancellationToken()
 
         original_execute = engine.execute
 
-        async def counting_execute(context, params):
-            executed["count"] += 1
-            return await original_execute(context, params)
+        async def cancelling_execute(context, params):
+            result = await original_execute(context, params)
+            token.cancel()  # request cancellation after the first node
+            return result
 
-        engine.execute = counting_execute  # type: ignore[method-assign]
-        result = run(workflow.execute(parse_workflow(linear_definition()), cancel_requested=cancel_after_first))
+        engine.execute = cancelling_execute  # type: ignore[method-assign]
+        result = run(workflow.execute(parse_workflow(linear_definition()), cancel=token))
 
         assert result.status == RunStatus.CANCELLED
         assert engine.calls == ["a"]
+
+    def test_pre_cancelled_token_runs_nothing(self) -> None:
+        engine = FakeEngine()
+        workflow = WorkflowEngine({"fake.echo": engine})
+        token = CancellationToken()
+        token.cancel()
+
+        result = run(workflow.execute(parse_workflow(linear_definition()), cancel=token))
+
+        assert result.status == RunStatus.CANCELLED
+        assert engine.calls == []
+
+    def test_cancellation_token_check_raises(self) -> None:
+        token = CancellationToken()
+        token.check()  # not cancelled: no-op
+        token.cancel()
+        with pytest.raises(CancelledError):
+            token.check()
 
     def test_missing_source_input_fails_node(self) -> None:
         engine = FakeEngine()

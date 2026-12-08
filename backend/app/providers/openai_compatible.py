@@ -136,7 +136,3 @@ class OpenAICompatibleProvider:
             content=str(content),
             usage=data.get("usage", {}),
         )
-
-    async def cancel(self, job_id: str) -> bool:
-        """HTTP calls are cancelled through asyncio cancellation, not here."""
-        return False

@@ -52,7 +52,3 @@ class AIProvider(Protocol):
     ) -> ProviderResponse:
         """Run one capability request against a model."""
         ...
-
-    async def cancel(self, job_id: str) -> bool:
-        """Cancel a running request if the provider supports it."""
-        ...

@@ -78,8 +78,8 @@ class VfdManifest:
                 default_revision=str(data["default_revision"]),
                 entries={str(k): str(v) for k, v in dict(data.get("entries", {})).items()},
             )
-        except KeyError as exc:
-            raise VfdFormatError(f"manifest is missing field: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise VfdFormatError(f"manifest has a missing or invalid field: {exc}") from exc
 
 
 @dataclass

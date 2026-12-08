@@ -9,7 +9,7 @@ passing unless it was executed.
 
 | Area | Command | Result |
 |---|---|---|
-| Python backend | `python -m pytest -q` (backend/.venv) | 139 passed |
+| Python backend | `python -m pytest -q` (backend/.venv) | 147 passed |
 | Python lint | `ruff check .` | clean |
 | Rust geometry | `cargo +stable-x86_64-pc-windows-gnu test` (native/) | 46 passed (37 geometry + 9 svg) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` | clean |
@@ -76,3 +76,13 @@ passing unless it was executed.
   converted to structured commands.
 - Symmetry detection is O(n² · axes) per contour, bounded by sampling to 128 points.
 - The Tauri app cannot be built on this machine without Visual Studio Build Tools (C++ workload).
+
+## Code health (desloppify)
+
+- Initial scan + holistic review of 20 dimensions completed by independent reviewer subagents.
+- Strict score after review import: **84.4/100** (plan start 24.3; target 85).
+- 11 review findings fixed in this pass (provider protocol, engine context, CORS preflight,
+  config loaders, error contracts, service locator, dataclass field sets, annotation extras,
+  unused forwarders, VFD manifest rebuild, XSS sink).
+- 89 review work items remain open in the queue; the score updates only after the queue is
+  cleared and rescanned.

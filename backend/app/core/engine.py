@@ -12,13 +12,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from app.core.cancellation import CancellationToken
+
 
 @dataclass
 class EngineContext:
     """Execution context passed to an engine.
 
     ``inputs`` carries the resolved outputs of upstream workflow nodes;
-    ``params`` stays the node's own validated configuration.
+    ``params`` stays the node's own validated configuration. ``cancellation``
+    is the single cooperative cancellation contract.
     """
 
     project_id: str
@@ -26,7 +29,7 @@ class EngineContext:
     input_asset_id: str
     node_id: str = ""
     inputs: Mapping[str, EngineResult] = field(default_factory=dict)
-    cancellation_requested: bool = False
+    cancellation: CancellationToken = field(default_factory=CancellationToken)
 
 
 @dataclass

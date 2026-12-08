@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from app.core.cancellation import CancellationToken
 from app.core.engine import Engine, EngineContext, EngineResult
 
 
@@ -179,7 +180,7 @@ class WorkflowEngine:
         source_inputs: Mapping[str, EngineResult] | None = None,
         skip: Sequence[str] = (),
         approve: Callable[[str], bool] | None = None,
-        cancel_requested: Callable[[], bool] | None = None,
+        cancel: CancellationToken | None = None,
     ) -> WorkflowRun:
         job_id = job_id or f"job-{uuid.uuid4().hex}"
         sources = dict(source_inputs or {})
@@ -187,9 +188,10 @@ class WorkflowEngine:
         nodes = definition.by_id()
         node_runs = {node_id: NodeRun(node_id=node_id) for node_id in nodes}
         outputs: dict[str, EngineResult] = {}
+        token = cancel or CancellationToken()
 
         def cancelled() -> bool:
-            return bool(cancel_requested and cancel_requested())
+            return token.is_cancelled
 
         for node_id in definition.topological_order():
             node = nodes[node_id]
@@ -248,7 +250,7 @@ class WorkflowEngine:
                 node_id=node.id,
                 input_asset_id=node.inputs[0] if node.inputs else node.id,
                 inputs=resolved,
-                cancellation_requested=cancelled(),
+                cancellation=token,
             )
 
             last_error: str | None = None

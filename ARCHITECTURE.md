@@ -19,6 +19,7 @@ This file summarizes module boundaries. The authoritative specification is in [`
 
 - The UI never talks to a model directly. `UI → Orchestrator → Provider Manager → Provider`.
 - Engines receive upstream workflow outputs through `EngineContext.inputs` (typed `EngineResult` values); `params` stays the node's own configuration.
+- Cancellation has one contract: a `CancellationToken` carried in `EngineContext`, checked at cooperative checkpoints (`app/core/cancellation.py`). Providers expose a remote `cancel(job_id)` only where real out-of-band cancellation exists.
 - AI output is structured JSON, schema-validated, and never passed unvalidated to geometry code.
 - The geometry engine is deterministic and testable without any model.
 - The Python sidecar binds to loopback only, with a per-session auth token.

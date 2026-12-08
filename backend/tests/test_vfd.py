@@ -81,6 +81,23 @@ class VfdRoundTripTest(unittest.TestCase):
         with self.assertRaises(VfdFormatError):
             read_vfd(broken)
 
+    def test_wrong_typed_manifest_field_is_rejected(self) -> None:
+        from app.formats.vfd import VfdManifest
+
+        with self.assertRaises(VfdFormatError):
+            VfdManifest.from_dict(
+                {
+                    "format": "vectorforge",
+                    "format_version": "0.1.0",
+                    "application_version": "0.1.0",
+                    "project_id": "p",
+                    "created_at": "now",
+                    "updated_at": "now",
+                    "default_revision": "0001",
+                    "entries": 42,  # not a mapping
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

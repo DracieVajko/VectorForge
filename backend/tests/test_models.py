@@ -80,6 +80,10 @@ class TestCatalog:
         with pytest.raises(CatalogError):
             manifest(sha256="abc")
 
+    def test_manifest_rejects_wrong_typed_field(self) -> None:
+        with pytest.raises(CatalogError):
+            manifest(size_bytes="not-a-number")
+
     def test_manifest_rejects_unknown_category(self) -> None:
         with pytest.raises(CatalogError):
             manifest(category="magic")

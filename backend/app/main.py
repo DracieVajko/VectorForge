@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -76,10 +77,16 @@ def _load_routing(config: SidecarConfig, warnings: list[str]) -> RoutingTable:
 
 def create_app(config: SidecarConfig | None = None) -> FastAPI:
     config = config or SidecarConfig.from_env()
+    # Interactive docs are a development aid only: disabled in the shipped
+    # sidecar, enabled explicitly with VECTORFORGE_DEV_DOCS=1 (loopback only).
+    dev_docs = os.environ.get("VECTORFORGE_DEV_DOCS") == "1"
     app = FastAPI(
         title="VectorForge Sidecar",
         version=__version__,
         description="Local orchestration API for VectorForge engines and providers.",
+        docs_url="/docs" if dev_docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if dev_docs else None,
     )
     config_warnings: list[str] = []
     catalog = _load_catalog(config, config_warnings)
@@ -92,7 +99,11 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         # CORS preflights never carry credentials; let CORS answer them.
         if request.method == "OPTIONS":
             return await call_next(request)
-        if request.url.path.startswith("/api/"):
+        path = request.url.path
+        # /health is the liveness probe. Dev docs (never shipped) are the
+        # only other exception, and only when explicitly enabled.
+        public = path == "/health" or (dev_docs and path in ("/docs", "/openapi.json"))
+        if not public:
             header = request.headers.get("authorization", "")
             scheme, _, token = header.partition(" ")
             if scheme.lower() != "bearer" or not hmac.compare_digest(

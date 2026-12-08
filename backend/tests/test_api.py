@@ -66,6 +66,21 @@ class TestAuth:
         assert response.status_code == 401
         assert response.headers.get("access-control-allow-origin") == "http://localhost:1420"
 
+    def test_docs_are_disabled_and_guarded_by_default(self) -> None:
+        client = make_client()
+        assert client.get("/docs").status_code == 401  # guarded without token
+        assert client.get("/docs", headers=AUTH).status_code == 404  # not served
+        assert client.get("/openapi.json", headers=AUTH).status_code == 404
+
+    def test_dev_docs_can_be_enabled(self, monkeypatch) -> None:
+        monkeypatch.setenv("VECTORFORGE_DEV_DOCS", "1")
+        client = make_client()
+        assert client.get("/docs").status_code == 200
+        assert client.get("/openapi.json").status_code == 200
+
+    def test_unknown_paths_require_token(self) -> None:
+        assert make_client().get("/nope").status_code == 401
+
 
 class TestEndpoints:
     def test_hardware_endpoint(self) -> None:

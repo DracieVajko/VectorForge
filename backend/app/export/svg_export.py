@@ -1,17 +1,30 @@
-"""Export a VFD document to SVG.
+"""Export a VFD document to SVG, with per-application profiles.
 
-Builds a proper SVG document from the object tree: groups become `<g>`
-elements, children are ordered by `z_index`, primitives keep their native
-geometry (real circles, not path approximations), and styles pass through an
-allowlist so no script or event attribute can leak into the export.
+Profiles exist because vector editors disagree about what they accept:
+
+- ``standard``  native primitives (circle/ellipse/polygon) keep the file
+                smallest and most editable. Best for Illustrator, Affinity
+                Designer and Inkscape.
+- ``flattened`` every shape becomes a cubic ``<path>`` and all transforms are
+                baked into the coordinates. Required for Blender's curve
+                importer and the most reliable choice for Photoshop, Photopea
+                and other importers that ignore or flatten transforms.
+- ``blender``   like ``flattened`` but filled with a solid color and with an
+                explicit ``id`` per path, so Blender creates one named curve
+                object per element.
+
+SVG is exported with explicit ``width``/``height``/``viewBox`` and no CSS
+classes, which every editor reads.
 """
 
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
+from app.export.bake import bake_geometry
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.transforms import format_transform, is_identity
 
@@ -35,6 +48,11 @@ STYLE_ATTRIBUTES = frozenset(
         "text-anchor",
     }
 )
+
+Profile = Literal["standard", "flattened", "blender"]
+PROFILES: tuple[Profile, ...] = ("standard", "flattened", "blender")
+
+BLENDER_FILL = "#000000"
 
 
 class ExportError(Exception):
@@ -81,7 +99,6 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
         element.text = str(geometry.get("content", ""))
         return element
     if obj.type == "image-reference":
-        # Raster assets are embedded by a later export stage.
         return None
 
     if kind == "circle":
@@ -119,9 +136,7 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
         points = geometry.get("points", [])
         element.set(
             "points",
-            " ".join(
-                f"{p[0]},{p[1]}" if isinstance(p, (list, tuple)) else str(p) for p in points
-            ),
+            " ".join(f"{p[0]},{p[1]}" if isinstance(p, (list, tuple)) else str(p) for p in points),
         )
         return element
     if kind == "path":
@@ -136,21 +151,78 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
     return None
 
 
+def _baked_element(obj: VectorObject, profile: Profile) -> ET.Element | None:
+    """Every shape as a single cubic path with transforms folded in."""
+    if obj.type == "group":
+        return ET.Element("g")
+    if obj.type == "image-reference":
+        return None
+
+    if obj.type == "text":
+        # Blender's SVG importer ignores <text>; convert to a note-free group.
+        if profile == "blender":
+            return None
+        element = ET.Element("text")
+        element.set("x", str(obj.geometry.get("x", 0)))
+        element.set("y", str(obj.geometry.get("y", 0)))
+        element.text = str(obj.geometry.get("content", ""))
+        return element
+
+    transform = (
+        tuple(obj.transform)
+        if len(obj.transform) == 6
+        else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    )
+    baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
+    if baked is None:
+        # Fall back to the native element so nothing is silently dropped.
+        return _geometry_element(obj)
+
+    _, data = baked
+    element = ET.Element("path")
+    element.set("d", data)
+    if profile == "blender" and "fill" not in obj.style:
+        element.set("fill", BLENDER_FILL)
+    return element
+
+
+@dataclass(frozen=True)
+class ExportOptions:
+    profile: Profile = "standard"
+    width: int | None = None
+    height: int | None = None
+    view_box: str | None = None
+    include_names: bool = True
+
+    def __post_init__(self) -> None:
+        if self.profile not in PROFILES:
+            raise ExportError(f"unknown export profile: {self.profile!r}")
+
+
 def export_svg(
     document: ProjectDocument,
     *,
+    profile: Profile = "standard",
     width: int | None = None,
     height: int | None = None,
     view_box: str | None = None,
+    include_names: bool = True,
 ) -> str:
     """Serialize a ProjectDocument as standalone SVG markup."""
+    options = ExportOptions(
+        profile=profile,
+        width=width,
+        height=height,
+        view_box=view_box,
+        include_names=include_names,
+    )
     root = ET.Element("svg", {"xmlns": SVG_NS})
-    if width is not None:
-        root.set("width", str(width))
-    if height is not None:
-        root.set("height", str(height))
-    if view_box is not None:
-        root.set("viewBox", view_box)
+    if options.width is not None:
+        root.set("width", str(options.width))
+    if options.height is not None:
+        root.set("height", str(options.height))
+    if options.view_box is not None:
+        root.set("viewBox", options.view_box)
 
     children: dict[str | None, list[VectorObject]] = {}
     for obj in document.objects.values():
@@ -158,15 +230,20 @@ def export_svg(
     for group in children.values():
         group.sort(key=lambda o: (o.z_index, o.object_id))
 
+    baked = options.profile in ("flattened", "blender")
+
     def append_object(parent: ET.Element, obj: VectorObject) -> None:
         if not obj.visible:
             return  # invisible objects hide their whole subtree
-        element = _geometry_element(obj)
+        element = _baked_element(obj, options.profile) if baked else _geometry_element(obj)
         if element is None:
             return
         _apply_style(element, obj.style)
-        if not is_identity(obj.transform):
+        if not baked and not is_identity(obj.transform):
             element.set("transform", format_transform(obj.transform))
+        if options.include_names and obj.name:
+            element.set("id", _safe_id(obj.name, obj.object_id))
+
         for child in children.get(obj.object_id, []):
             append_object(element, child)
         parent.append(element)
@@ -176,3 +253,52 @@ def export_svg(
 
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode")
+
+
+def _safe_id(name: str, fallback: str) -> str:
+    cleaned = "".join(c if c.isalnum() or c in "-_" else "-" for c in name).strip("-")
+    return cleaned or fallback
+
+
+def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, float] | None:
+    """Bounding box of every visible object, transforms included.
+
+    Uses the baked path coordinates, which are the only values that stay
+    correct once primitives become curves and transforms are folded in.
+    """
+    xs: list[float] = []
+    ys: list[float] = []
+
+    for obj in document.objects.values():
+        if not obj.visible or obj.type != "primitive" and obj.geometry.get("type") not in (
+            "circle",
+            "ellipse",
+            "rect",
+            "polygon",
+            "polyline",
+            "path",
+        ):
+            continue
+        transform = (
+            tuple(obj.transform)
+            if len(obj.transform) == 6
+            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        )
+        baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
+        if baked is None:
+            continue
+        _, path = baked
+        # Path data alternates x/y after each command letter.
+        for token in path.replace(",", " ").split():
+            try:
+                value = float(token)
+            except ValueError:
+                continue
+            if len(xs) == len(ys):
+                xs.append(value)
+            else:
+                ys.append(value)
+
+    if not xs or len(xs) != len(ys):
+        return None
+    return min(xs), min(ys), max(xs), max(ys)

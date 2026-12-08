@@ -52,3 +52,4 @@ Thumbs.db
 
 # Generated verification output
 testdata/reconstructed/
+testdata/exports/

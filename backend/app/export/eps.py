@@ -1,0 +1,94 @@
+"""EPS (Encapsulated PostScript) writer.
+
+EPS keeps compatibility with older print and vector workflows (Illustrator,
+CorelDRAW, LaTeX, older RIPs). Coordinates are flipped like in the PDF writer,
+because PostScript is y-up.
+"""
+
+from __future__ import annotations
+
+from app.export.bake import bake_geometry
+from app.export.pdf import PdfError, parse_color, path_to_pdf_ops
+from app.formats.document import ProjectDocument
+
+
+def _ps_ops(path_data: str, height: float) -> list[str]:
+    """Reuse the PDF operator builder, then map the operators to PostScript."""
+    ops = path_to_pdf_ops(path_data, height)
+    mapped: list[str] = []
+    for op in ops:
+        if op == "h":
+            mapped.append("closepath")
+        elif op.endswith(" m"):
+            mapped.append(op[:-2] + " moveto")
+        elif op.endswith(" l"):
+            mapped.append(op[:-2] + " lineto")
+        elif op.endswith(" c"):
+            mapped.append(op[:-2] + " curveto")
+        else:
+            mapped.append(op)
+    return mapped
+
+
+def export_eps(
+    document: ProjectDocument,
+    *,
+    width: float | None = None,
+    height: float | None = None,
+) -> str:
+    """Serialize a document as EPS."""
+    from app.export.svg_export import svg_bounding_box
+
+    box = svg_bounding_box(document) if width is None or height is None else None
+    page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
+    page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))
+    if page_width <= 0 or page_height <= 0:
+        raise PdfError("page size must be positive")
+
+    lines: list[str] = [
+        "%!PS-Adobe-3.0 EPSF-3.0",
+        f"%%BoundingBox: 0 0 {int(page_width + 0.999)} {int(page_height + 0.999)}",
+        "%%Creator: VectorForge",
+        "%%LanguageLevel: 2",
+        "%%Pages: 1",
+        "%%EndComments",
+        "gsave",
+    ]
+
+    for element in document.objects.values():
+        if not element.visible:
+            continue
+        transform = (
+            tuple(element.transform)
+            if len(element.transform) == 6
+            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        )
+        baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
+        if baked is None:
+            continue
+        _, path_data = baked
+        if not path_data:
+            continue
+
+        fill = parse_color(element.style.get("fill"))
+        stroke = parse_color(element.style.get("stroke"))
+        if "fill" not in element.style and "stroke" not in element.style:
+            fill = (0.0, 0.0, 0.0)
+
+        lines.append("newpath")
+        lines.extend(_ps_ops(path_data, page_height))
+        if fill is not None:
+            lines.append(" ".join(f"{c:.4f}" for c in fill) + " setrgbcolor")
+        if stroke is not None:
+            lines.append(" ".join(f"{c:.4f}" for c in stroke) + " setrgbcolor")
+            try:
+                lines.append(f"{float(element.style.get('stroke-width', 1.0)):.4f} setlinewidth")
+            except (TypeError, ValueError):
+                lines.append("1.0 setlinewidth")
+        if fill is not None:
+            lines.append("gsave fill grestore")
+        if stroke is not None or fill is None:
+            lines.append("stroke")
+
+    lines.extend(["grestore", "showpage", "%%EOF", ""])
+    return "\n".join(lines)

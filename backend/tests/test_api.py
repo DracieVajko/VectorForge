@@ -321,3 +321,68 @@ class TestProjectsApi:
         assert (
             client.get("/api/v1/projects/prj-missing/export/svg", headers=AUTH).status_code == 404
         )
+
+    def test_export_formats_listing(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        data = client.get("/api/v1/export/formats", headers=AUTH).json()
+        assert [f["format"] for f in data["formats"]] == ["svg", "pdf", "eps"]
+        assert data["profiles"] == ["standard", "flattened", "blender"]
+
+    def _project_with_circle(self, client: TestClient) -> str:
+        project_id = client.post("/api/v1/projects", headers=AUTH, json={"name": "Exp"}).json()[
+            "project_id"
+        ]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["objects"] = [
+            {
+                "object_id": "c1",
+                "type": "primitive",
+                "geometry": {"type": "circle", "cx": 50, "cy": 50, "r": 20},
+                "style": {"fill": "#3366ff"},
+            }
+        ]
+        client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document)
+        return project_id
+
+    def test_export_pdf_endpoint(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = self._project_with_circle(client)
+
+        response = client.get(f"/api/v1/projects/{project_id}/export/pdf", headers=AUTH)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.content.startswith(b"%PDF-1.4")
+        assert "attachment" in response.headers["content-disposition"]
+
+    def test_export_eps_endpoint(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = self._project_with_circle(client)
+
+        response = client.get(f"/api/v1/projects/{project_id}/export/eps", headers=AUTH)
+        assert response.status_code == 200
+        assert response.text.startswith("%!PS-Adobe-3.0 EPSF-3.0")
+
+    def test_export_svg_profiles(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = self._project_with_circle(client)
+
+        standard = client.get(f"/api/v1/projects/{project_id}/export/svg", headers=AUTH).text
+        blender = client.get(
+            f"/api/v1/projects/{project_id}/export/svg?profile=blender", headers=AUTH
+        ).text
+
+        assert "<circle" in standard
+        assert "<circle" not in blender and "<path" in blender
+
+    def test_export_rejects_unknown_format(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = self._project_with_circle(client)
+        assert client.get(f"/api/v1/projects/{project_id}/export/dwg", headers=AUTH).status_code == 422
+
+    def test_export_rejects_unknown_profile(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = self._project_with_circle(client)
+        response = client.get(
+            f"/api/v1/projects/{project_id}/export/svg?profile=bogus", headers=AUTH
+        )
+        assert response.status_code == 422

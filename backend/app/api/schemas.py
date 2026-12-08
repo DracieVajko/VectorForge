@@ -139,3 +139,14 @@ class ProjectDocumentOut(BaseModel):
     objects: list[dict[str, Any]] = Field(default_factory=list)
     relationships: list[dict[str, Any]] = Field(default_factory=list)
     constraints: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ExportFormatOut(BaseModel):
+    format: str
+    media_type: str
+    extension: str
+
+
+class ExportFormatsResponse(BaseModel):
+    formats: list[ExportFormatOut]
+    profiles: list[str]

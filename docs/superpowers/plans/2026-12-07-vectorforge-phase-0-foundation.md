@@ -66,6 +66,23 @@
 - [x] Round-trip check: reconstructed SVG re-imports into a valid VFD document and re-exports (11/11, 421 objects).
 - [ ] Feed reconstructed SVG back into the interactive editor once the canvas renders documents.
 
+### Task 11: Export formats for real applications
+
+**Files:**
+- Create: `backend/app/export/bake.py`, `backend/app/export/pdf.py`, `backend/app/export/eps.py`
+- Modify: `backend/app/export/svg_export.py`, `backend/app/main.py`
+- Create: `scripts/export_all_formats.py`, `scripts/measure_fidelity.py`
+- Docs: `docs/EXPORT_FORMATS.md`
+
+- [x] Transform baking: affine matrices folded into coordinates; every primitive converted to a cubic `<path>` (Blender/Photoshop safe).
+- [x] SVG profiles: `standard`, `flattened`, `blender` with per-element ids and fills.
+- [x] Vector PDF writer (paths, fills, Base-14 font, correct xref) - verified with pypdf.
+- [x] EPS writer with DSC header and PostScript path operators.
+- [x] HTTP API: `/api/v1/projects/{id}/export/{svg,pdf,eps}` with profile and size parameters.
+- [x] Verification over the sample corpus: 55 files, all structurally valid; mean IoU 0.970.
+- [ ] Native `.ai` / `.afdesign` files (both programs import the SVG/PDF above reliably).
+- [ ] Blender round-trip test on a machine with Blender installed.
+
 ### Task 7: Phase 0 exit gate (remaining)
 
 - [ ] Installable empty desktop shell launches on all target OS builds.

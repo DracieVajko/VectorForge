@@ -109,3 +109,20 @@ class TestFromImage:
         image.save(path)
         assert contours_from_image(path, min_area=10.0) == []
         assert len(contours_from_image(path, min_area=0.0)) == 1
+
+    def test_coordinates_are_in_original_space(self, tmp_path: Path) -> None:
+        # 2048 px wide image traced at max_side=1024 must come back in 2048 space.
+        path = tmp_path / "wide.png"
+        image = Image.new("RGB", (2048, 2048), (255, 255, 255))
+        for y in range(100, 900):
+            for x in range(100, 900):
+                image.putpixel((x, y), (0, 0, 0))
+        image.save(path)
+
+        contours = contours_from_image(path, max_side=1024, min_area=10.0)
+
+        assert len(contours) == 1
+        xs = [p[0] for p in contours[0]]
+        # Ink starts at 100 px in the original image, not at 50 in the half-size copy.
+        assert min(xs) == pytest.approx(100.0, abs=2.0)
+        assert max(xs) == pytest.approx(900.0, abs=2.0)

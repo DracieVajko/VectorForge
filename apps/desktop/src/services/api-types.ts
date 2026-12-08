@@ -166,6 +166,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/export/formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Formats */
+        get: operations["export_formats_api_v1_export_formats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/export/{fmt}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Project
+         * @description Export as svg, pdf or eps.
+         *
+         *     ``profile`` applies to SVG (standard / flattened / blender). PDF and
+         *     EPS always use folded geometry, so they open correctly everywhere.
+         */
+        get: operations["export_project_api_v1_projects__project_id__export__fmt__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/manual": {
         parameters: {
             query?: never;
@@ -206,6 +246,22 @@ export interface components {
         EnginesResponse: {
             /** Engines */
             engines: components["schemas"]["EngineInfo"][];
+        };
+        /** ExportFormatOut */
+        ExportFormatOut: {
+            /** Format */
+            format: string;
+            /** Media Type */
+            media_type: string;
+            /** Extension */
+            extension: string;
+        };
+        /** ExportFormatsResponse */
+        ExportFormatsResponse: {
+            /** Formats */
+            formats: components["schemas"]["ExportFormatOut"][];
+            /** Profiles */
+            profiles: string[];
         };
         /** GpuInfoOut */
         GpuInfoOut: {
@@ -710,7 +766,9 @@ export interface operations {
     };
     export_project_svg_api_v1_projects__project_id__export_svg_get: {
         parameters: {
-            query?: never;
+            query?: {
+                profile?: string;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -726,6 +784,62 @@ export interface operations {
                 };
                 content: {
                     "image/svg+xml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_formats_api_v1_export_formats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFormatsResponse"];
+                };
+            };
+        };
+    };
+    export_project_api_v1_projects__project_id__export__fmt__get: {
+        parameters: {
+            query?: {
+                width?: number | null;
+                height?: number | null;
+                profile?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                fmt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

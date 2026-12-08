@@ -1,0 +1,220 @@
+"""Export format tests: baking, PDF, EPS and SVG profiles."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from app.export.bake import (
+    KAPPA,
+    apply_transform,
+    bake_geometry,
+    circle_to_path,
+    ellipse_to_path,
+)
+from app.export.eps import export_eps
+from app.export.pdf import PdfError, export_pdf, parse_color, path_to_pdf_ops
+from app.export.svg_export import ExportError, export_svg, svg_bounding_box
+from app.formats.document import ProjectDocument, VectorObject
+
+SVG = "{http://www.w3.org/2000/svg}"
+
+
+def doc_with(*objects: VectorObject) -> ProjectDocument:
+    document = ProjectDocument(project_id="p")
+    for obj in objects:
+        document.add_object(obj)
+    return document
+
+
+def circle_obj(**overrides) -> VectorObject:
+    data = {
+        "object_id": "c1",
+        "type": "primitive",
+        "name": "Outer circle",
+        "geometry": {"type": "circle", "cx": 100.0, "cy": 50.0, "r": 20.0},
+        "style": {"fill": "#ff0000"},
+    }
+    data.update(overrides)
+    return VectorObject(**data)
+
+
+class TestBaking:
+    def test_apply_transform_translates(self) -> None:
+        matrix = (1.0, 0.0, 0.0, 1.0, 10.0, 20.0)
+        assert apply_transform(matrix, (1.0, 2.0)) == (11.0, 22.0)
+
+    def test_apply_transform_scales(self) -> None:
+        matrix = (2.0, 0.0, 0.0, 3.0, 0.0, 0.0)
+        assert apply_transform(matrix, (1.0, 2.0)) == (2.0, 6.0)
+
+    def test_circle_becomes_four_cubics(self) -> None:
+        path = circle_to_path(0.0, 0.0, 10.0, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+        assert path.startswith("M 10 0")
+        assert path.count("C") == 4
+        assert path.endswith("Z")
+
+    def test_circle_kappa_constant(self) -> None:
+        path = circle_to_path(0.0, 0.0, 100.0, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+        assert f"{round(100 * KAPPA, 3):g}" in path
+
+    def test_circle_transform_is_baked(self) -> None:
+        path = circle_to_path(0.0, 0.0, 10.0, (1.0, 0.0, 0.0, 1.0, 50.0, 50.0))
+        assert path.startswith("M 60 50")
+
+    def test_ellipse_rotation_is_baked(self) -> None:
+        path = ellipse_to_path(0.0, 0.0, 20.0, 10.0, 1.5707963, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+        # Rotated 90 degrees: the start point lies at y = rx.
+        assert path.startswith("M 0 20")
+
+    def test_bake_geometry_kinds(self) -> None:
+        identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        assert bake_geometry({"type": "circle", "r": 1}, identity)[0] == "path"
+        assert bake_geometry({"type": "rect", "width": 1, "height": 1}, identity)[0] == "path"
+        assert bake_geometry({"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]]}, identity)[0] == "path"
+        assert bake_geometry({"type": "path", "commands": [{"cmd": "M", "x": 0, "y": 0}]}, identity)[0] == "path"
+
+    def test_bake_geometry_unknown_returns_none(self) -> None:
+        assert bake_geometry({"type": "unknown"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) is None
+
+    def test_raw_path_data_is_baked(self) -> None:
+        geometry = {"type": "path", "d": "M 0 0 L 10 0 Z"}
+        baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 5.0, 5.0))
+        assert baked is not None
+        assert baked[1] == "M 5 5 L 15 5 Z"
+
+    def test_raw_path_data_identity_is_preserved(self) -> None:
+        geometry = {"type": "path", "d": "M 0 0 C 1 2 3 4 5 6 Z"}
+        baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+        assert baked is not None
+        assert baked[1] == "M 0 0 C 1 2 3 4 5 6 Z"
+
+
+class TestSvgProfiles:
+    def test_standard_profile_keeps_native_circle(self) -> None:
+        root = ET.fromstring(export_svg(doc_with(circle_obj())))
+        assert root.find(f"{SVG}circle") is not None
+
+    def test_flattened_profile_converts_to_path(self) -> None:
+        root = ET.fromstring(export_svg(doc_with(circle_obj()), profile="flattened"))
+        circle = root.find(f"{SVG}circle")
+        path = root.find(f"{SVG}path")
+        assert circle is None
+        assert path is not None
+        assert path.get("d").count("C") == 4
+
+    def test_flattened_bakes_transforms(self) -> None:
+        obj = circle_obj(transform=(1.0, 0.0, 0.0, 1.0, 100.0, 0.0))
+        root = ET.fromstring(export_svg(doc_with(obj), profile="flattened"))
+        path = root.find(f"{SVG}path")
+        assert path is not None
+        assert path.get("transform") is None
+        assert path.get("d").startswith("M 220 50")
+
+    def test_blender_profile_adds_fill_and_ids(self) -> None:
+        obj = circle_obj(style={})
+        root = ET.fromstring(export_svg(doc_with(obj), profile="blender"))
+        path = root.find(f"{SVG}path")
+        assert path is not None
+        assert path.get("fill") == "#000000"
+        assert path.get("id") == "Outer-circle"
+
+    def test_blender_profile_skips_text(self) -> None:
+        text = VectorObject(
+            object_id="t1", type="text", geometry={"type": "text", "x": 0, "y": 0, "content": "Hi"}
+        )
+        root = ET.fromstring(export_svg(doc_with(text), profile="blender"))
+        assert len(list(root)) == 0
+
+    def test_unknown_profile_rejected(self) -> None:
+        with pytest.raises(ExportError):
+            export_svg(doc_with(), profile="nope")  # type: ignore[arg-type]
+
+    def test_bounding_box(self) -> None:
+        box = svg_bounding_box(doc_with(circle_obj()))
+        assert box is not None
+        min_x, min_y, max_x, max_y = box
+        assert min_x == pytest.approx(80.0)
+        assert max_x == pytest.approx(120.0)
+        assert min_y == pytest.approx(30.0)
+        assert max_y == pytest.approx(70.0)
+
+
+class TestColours:
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            ("#ff0000", (1.0, 0.0, 0.0)),
+            ("#f00", (1.0, 0.0, 0.0)),
+            ("RGB(0, 128, 255)", (0.0, 128 / 255, 1.0)),
+            ("#000000", (0.0, 0.0, 0.0)),
+        ],
+    )
+    def test_parse_color(self, value, expected) -> None:
+        assert parse_color(value) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("value", ["none", "transparent", "", "#zzz", "#12345", "nonsense"])
+    def test_parse_color_none(self, value) -> None:
+        assert parse_color(value) is None
+
+
+class TestPdfOps:
+    def test_moveto_is_y_flipped(self) -> None:
+        assert path_to_pdf_ops("M 0 0", 100.0) == ["0 100 m"]
+
+    def test_lineto_and_close(self) -> None:
+        ops = path_to_pdf_ops("M 0 0 L 10 0 Z", 100.0)
+        assert ops == ["0 100 m", "10 100 l", "h"]
+
+    def test_cubic(self) -> None:
+        ops = path_to_pdf_ops("M 0 0 C 1 2 3 4 5 6", 10.0)
+        assert ops[1] == "1 8 3 6 5 4 c"
+
+    def test_quadratic_is_elevated(self) -> None:
+        ops = path_to_pdf_ops("M 0 0 Q 10 0 20 0", 0.0)
+        assert ops[1].endswith(" c")
+
+    def test_unsupported_command_raises(self) -> None:
+        with pytest.raises(PdfError):
+            path_to_pdf_ops("M 0 0 A 1 1 0 0 1 5 5", 100.0)
+
+
+class TestPdfExport:
+    def test_pdf_structure(self) -> None:
+        data = export_pdf(doc_with(circle_obj()), width=200, height=200)
+        assert data.startswith(b"%PDF-1.4")
+        assert b"%%EOF" in data
+        assert b"/Type /Page" in data
+        assert b"xref" in data
+
+    def test_pdf_contains_vector_ops(self) -> None:
+        data = export_pdf(doc_with(circle_obj()), width=200, height=200)
+        assert b" m\n" in data or b" m" in data
+        assert b" c" in data  # cubic curves from the baked circle
+
+    def test_pdf_rejects_zero_page(self) -> None:
+        with pytest.raises(PdfError):
+            export_pdf(doc_with(), width=0, height=10)
+
+    def test_pdf_uses_document_bounds_when_size_omitted(self) -> None:
+        data = export_pdf(doc_with(circle_obj()))
+        assert b"/MediaBox [0 0 40 40]" in data
+
+
+class TestEpsExport:
+    def test_eps_header_and_bounding_box(self) -> None:
+        eps = export_eps(doc_with(circle_obj()), width=200, height=150)
+        assert eps.startswith("%!PS-Adobe-3.0 EPSF-3.0")
+        assert "%%BoundingBox: 0 0 200 150" in eps
+        assert eps.rstrip().endswith("%%EOF")
+
+    def test_eps_contains_postscript_path_ops(self) -> None:
+        eps = export_eps(doc_with(circle_obj()), width=100, height=100)
+        assert "newpath" in eps
+        assert "curveto" in eps
+        assert "setrgbcolor" in eps
+
+    def test_eps_rejects_zero_page(self) -> None:
+        with pytest.raises(PdfError):
+            export_eps(doc_with(), width=0, height=0)

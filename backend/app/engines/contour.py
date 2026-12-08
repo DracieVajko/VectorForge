@@ -169,13 +169,25 @@ def contours_from_image(
     min_area: float = 0.0,
     simplify_tolerance: float = 0.0,
 ) -> list[Contour]:
-    """Full raster-to-contours step for one image file."""
+    """Full raster-to-contours step for one image file.
+
+    Contours are returned in the **original image coordinate space**, even when
+    tracing ran on a downscaled copy, so exported SVG matches the source size.
+    """
     with load_image(path) as image:
+        original_width, original_height = image.size
         processed = preprocess_for_tracing(image, max_side=max_side)
+
     mask = binary_mask(processed, threshold=threshold, invert=invert)
     contours = extract_contours(mask)
     if simplify_tolerance > 0:
         contours = [simplify_contour(c, simplify_tolerance) for c in contours]
     if min_area > 0:
         contours = [c for c in contours if _polygon_area(c) >= min_area]
+
+    # Map back to the original coordinate space.
+    scale_x = original_width / processed.width if processed.width else 1.0
+    scale_y = original_height / processed.height if processed.height else 1.0
+    if scale_x != 1.0 or scale_y != 1.0:
+        contours = [[(x * scale_x, y * scale_y) for x, y in contour] for contour in contours]
     return contours

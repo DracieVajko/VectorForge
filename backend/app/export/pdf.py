@@ -1,0 +1,238 @@
+"""Minimal vector PDF writer for reconstructed documents.
+
+Emits a real, standards-compliant PDF 1.4 with vector paths (no rasterized
+fallback), so the result opens editable in Illustrator, Affinity Designer,
+Photopea, Inkscape and every print workflow. Text uses the Base-14 Helvetica
+font, which needs no embedding.
+
+PDF coordinates are bottom-left with y up; SVG is top-left with y down, so
+every y is flipped against the page height.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.export.bake import bake_geometry, commands_to_path  # noqa: F401  (re-exported use)
+from app.formats.document import ProjectDocument, VectorObject
+
+DEFAULT_FILL = (0.0, 0.0, 0.0)
+DEFAULT_STROKE_WIDTH = 1.0
+
+
+class PdfError(Exception):
+    """The document cannot be written as PDF."""
+
+
+@dataclass
+class _Page:
+    width: float
+    height: float
+    operations: list[str] = field(default_factory=list)
+
+
+def _num(value: float) -> str:
+    rounded = round(float(value), 4)
+    if rounded == int(rounded):
+        return str(int(rounded))
+    return f"{rounded:g}"
+
+
+def parse_color(value: Any) -> tuple[float, float, float] | None:
+    """Parse ``#rgb`` / ``#rrggbb`` / ``rgb(r,g,b)`` / ``none``.
+
+    Returns None for "no paint" (fill="none" or transparent).
+    """
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in ("none", "transparent", ""):
+        return None
+    if text.startswith("#"):
+        digits = text[1:]
+        if len(digits) == 3:
+            digits = "".join(c * 2 for c in digits)
+        if len(digits) != 6:
+            return None
+        try:
+            return tuple(int(digits[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
+        except ValueError:
+            return None
+    if text.startswith("rgb(") and text.endswith(")"):
+        parts = [p.strip() for p in text[4:-1].split(",")]
+        if len(parts) != 3:
+            return None
+        try:
+            return tuple(float(p) / 255.0 for p in parts)  # type: ignore[return-value]
+        except ValueError:
+            return None
+    return None
+
+
+def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
+    """Convert SVG path data (M/L/C/Q/Z, absolute) into PDF operators."""
+    operations: list[str] = []
+    tokens = path_data.replace(",", " ").split()
+    index = 0
+    current = (0.0, 0.0)
+    start = (0.0, 0.0)
+
+    def flip(x: float, y: float) -> str:
+        return f"{_num(x)} {_num(height - y)}"
+
+    while index < len(tokens):
+        token = tokens[index]
+        command = token.upper()
+        index += 1
+        if command == "M":
+            x, y = float(tokens[index]), float(tokens[index + 1])
+            index += 2
+            operations.append(f"{flip(x, y)} m")
+            current = start = (x, y)
+        elif command == "L":
+            x, y = float(tokens[index]), float(tokens[index + 1])
+            index += 2
+            operations.append(f"{flip(x, y)} l")
+            current = (x, y)
+        elif command == "C":
+            x1, y1 = float(tokens[index]), float(tokens[index + 1])
+            x2, y2 = float(tokens[index + 2]), float(tokens[index + 3])
+            x, y = float(tokens[index + 4]), float(tokens[index + 5])
+            index += 6
+            operations.append(f"{flip(x1, y1)} {flip(x2, y2)} {flip(x, y)} c")
+            current = (x, y)
+        elif command == "Q":
+            # Elevate the quadratic to a cubic.
+            qx1, qy1 = float(tokens[index]), float(tokens[index + 1])
+            qx, qy = float(tokens[index + 2]), float(tokens[index + 3])
+            index += 4
+            x0, y0 = current
+            c1 = (x0 + 2.0 / 3.0 * (qx1 - x0), y0 + 2.0 / 3.0 * (qy1 - y0))
+            c2 = (qx + 2.0 / 3.0 * (qx1 - qx), qy + 2.0 / 3.0 * (qy1 - qy))
+            operations.append(
+                f"{flip(c1[0], c1[1])} {flip(c2[0], c2[1])} {flip(qx, qy)} c"
+            )
+            current = (qx, qy)
+        elif command == "Z":
+            operations.append("h")
+            current = start
+        else:
+            raise PdfError(f"unsupported path command in PDF export: {token!r}")
+    return operations
+
+
+def _object_path(element: VectorObject, height: float) -> tuple[list[str], bool, bool] | None:
+    """Build PDF ops for one object: (ops, filled, stroked)."""
+    transform = tuple(element.transform) if len(element.transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
+    if baked is None:
+        return None
+    _, path_data = baked
+    if not path_data:
+        return None
+
+    fill = parse_color(element.style.get("fill"))
+    stroke = parse_color(element.style.get("stroke"))
+    # SVG default fill is black when unspecified.
+    if "fill" not in element.style and "stroke" not in element.style:
+        fill = DEFAULT_FILL
+    operations = path_to_pdf_ops(path_data, height)
+    if not operations:
+        return None
+
+    ops: list[str] = []
+    if fill is not None:
+        ops.append(" ".join(_num(c) for c in fill) + " rg")
+    if stroke is not None:
+        ops.append(" ".join(_num(c) for c in stroke) + " RG")
+        width = element.style.get("stroke-width", DEFAULT_STROKE_WIDTH)
+        try:
+            ops.append(f"{_num(float(width))} w")
+        except (TypeError, ValueError):
+            ops.append(f"{_num(DEFAULT_STROKE_WIDTH)} w")
+    ops.extend(operations)
+
+    if fill is not None and stroke is not None:
+        ops.append("B")
+    elif fill is not None:
+        ops.append("f")
+    elif stroke is not None:
+        ops.append("S")
+    else:
+        # Nothing to paint: keep the outline so the shape is still visible.
+        ops.append("S")
+    return ops, fill is not None, stroke is not None
+
+
+def export_pdf(
+    document: ProjectDocument,
+    *,
+    width: float | None = None,
+    height: float | None = None,
+) -> bytes:
+    """Serialize a document as a vector PDF."""
+    from app.export.svg_export import svg_bounding_box
+
+    box = svg_bounding_box(document) if width is None or height is None else None
+    page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
+    page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))
+    if page_width <= 0 or page_height <= 0:
+        raise PdfError("page size must be positive")
+
+    page = _Page(page_width, page_height)
+    for element in document.objects.values():
+        if not element.visible:
+            continue
+        built = _object_path(element, page_height)
+        if built is None:
+            continue
+        page.operations.extend(built[0])
+
+    content = "\n".join(page.operations) + "\n"
+    return _write_pdf(page, content)
+
+
+def _write_pdf(page: _Page, content: str) -> bytes:
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    catalog_id = add(b"")  # placeholder, filled below
+    pages_id = add(b"")
+    page_id = add(b"")
+    content_bytes = content.encode("latin-1")
+    content_id = add(
+        b"<< /Length " + str(len(content_bytes)).encode() + b" >>\nstream\n" + content_bytes + b"endstream"
+    )
+    font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+
+    objects[catalog_id - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode()
+    objects[pages_id - 1] = (
+        f"<< /Type /Pages /Kids [{page_id} 0 R] /Count 1 >>"
+    ).encode()
+    objects[page_id - 1] = (
+        f"<< /Type /Page /Parent {pages_id} 0 R "
+        f"/MediaBox [0 0 {_num(page.width)} {_num(page.height)}] "
+        f"/Resources << /Font << /F1 {font_id} 0 R >> /ProcSet [/PDF /Text] >> "
+        f"/Contents {content_id} 0 R >>"
+    ).encode()
+
+    output = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(output))
+        output += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+
+    xref_offset = len(output)
+    output += f"xref\n0 {len(objects) + 1}\n".encode()
+    output += b"0000000000 65535 f \n"
+    for offset in offsets:
+        output += f"{offset:010d} 00000 n \n".encode()
+    output += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n"
+    ).encode()
+    return bytes(output)

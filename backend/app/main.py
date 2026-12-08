@@ -23,6 +23,7 @@ from app import __version__
 from app.api.schemas import (
     EngineInfo,
     EnginesResponse,
+    ExportFormatsResponse,
     HardwareResponse,
     HealthResponse,
     ManualRequest,
@@ -46,12 +47,21 @@ from app.core.projects import (
 from app.core.registry import registry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
-from app.export.svg_export import export_svg
+from app.export.eps import export_eps
+from app.export.pdf import PdfError, export_pdf
+from app.export.svg_export import PROFILES, ExportError, export_svg
 from app.formats.document import DocumentError, ProjectDocument
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.hardware import compatible_models, detect_hardware
 from app.models.manager import ModelError, ModelManager
 from app.providers.routing import RoutingError, RoutingTable
+
+# Export format -> (media type, file extension).
+EXPORT_FORMATS: dict[str, tuple[str, str]] = {
+    "svg": ("image/svg+xml", "svg"),
+    "pdf": ("application/pdf", "pdf"),
+    "eps": ("application/postscript", "eps"),
+}
 
 
 def _load_catalog(config: SidecarConfig, warnings: list[str]) -> ModelCatalog:
@@ -269,9 +279,76 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         response_class=Response,
         responses={200: {"content": {"image/svg+xml": {}}}},
     )
-    def export_project_svg(project_id: str) -> Response:
+    def export_project_svg(project_id: str, profile: str = "standard") -> Response:
         document = _load_project_or_http(project_store, project_id)
-        return Response(content=export_svg(document), media_type="image/svg+xml")
+        if profile not in PROFILES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown profile {profile!r}; use one of {list(PROFILES)}",
+            )
+        try:
+            content = export_svg(document, profile=profile)  # type: ignore[arg-type]
+        except ExportError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return Response(content=content, media_type="image/svg+xml")
+
+    @app.get("/api/v1/export/formats", response_model=ExportFormatsResponse)
+    def export_formats() -> ExportFormatsResponse:
+        return ExportFormatsResponse(
+            formats=[
+                {
+                    "format": name,
+                    "media_type": media_type,
+                    "extension": extension,
+                }
+                for name, (media_type, extension) in EXPORT_FORMATS.items()
+            ],
+            profiles=list(PROFILES),
+        )
+
+    @app.get("/api/v1/projects/{project_id}/export/{fmt}")
+    def export_project(
+        project_id: str,
+        fmt: str,
+        width: int | None = None,
+        height: int | None = None,
+        profile: str = "standard",
+    ) -> Response:
+        """Export as svg, pdf or eps.
+
+        ``profile`` applies to SVG (standard / flattened / blender). PDF and
+        EPS always use folded geometry, so they open correctly everywhere.
+        """
+        if fmt not in EXPORT_FORMATS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown format {fmt!r}; use one of {list(EXPORT_FORMATS)}",
+            )
+        if profile not in PROFILES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown profile {profile!r}; use one of {list(PROFILES)}",
+            )
+        document = _load_project_or_http(project_store, project_id)
+        media_type, _ = EXPORT_FORMATS[fmt]
+        try:
+            if fmt == "svg":
+                content: bytes | str = export_svg(
+                    document, profile=profile, width=width, height=height  # type: ignore[arg-type]
+                )
+            elif fmt == "pdf":
+                content = export_pdf(document, width=width, height=height)
+            else:
+                content = export_eps(document, width=width, height=height)
+        except (ExportError, PdfError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{project_id}.{EXPORT_FORMATS[fmt][1]}"'
+            },
+        )
 
     @app.post(
         "/api/v1/projects/{project_id}/manual",

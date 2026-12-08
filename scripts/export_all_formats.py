@@ -1,0 +1,180 @@
+"""Export every sample in every supported format and validate the output.
+
+Produces, per sample, into testdata/exports/:
+  <name>.svg            standard profile (Illustrator, Affinity, Inkscape)
+  <name>-flat.svg       flattened profile (Photoshop, Photopea)
+  <name>-blender.svg    all-paths profile (Blender curve import)
+  <name>.pdf            vector PDF (print, Illustrator, Affinity, Photopea)
+  <name>.eps            EPS (older vector workflows)
+
+Every file is then re-read: SVG through the project sanitizer, PDF through a
+structural check (header, xref, EOF, page object), EPS through its DSC header.
+
+Usage: backend/.venv/Scripts/python scripts/export_all_formats.py
+"""
+
+from __future__ import annotations
+
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app.engines.contour import contours_from_image  # noqa: E402
+from app.engines.vectorize import reconstruct_contours  # noqa: E402
+from app.export.eps import export_eps  # noqa: E402
+from app.export.pdf import export_pdf  # noqa: E402
+from app.export.svg_export import export_svg  # noqa: E402
+from app.formats.document import ProjectDocument, VectorObject  # noqa: E402
+from app.formats.svg import parse_svg  # noqa: E402
+
+SAMPLES = ROOT / "testdata" / "samples"
+OUTPUT = ROOT / "testdata" / "exports"
+SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def document_from_contours(contours, width: int, height: int) -> ProjectDocument:
+    batch = reconstruct_contours(contours)
+    document = ProjectDocument(project_id="export", name="sample")
+    for index, result in enumerate(batch.results, start=1):
+        geometry = _geometry_from_svg_snippet(result.svg)
+        if geometry is None:
+            continue
+        document.add_object(
+            VectorObject(
+                object_id=f"obj-{index}",
+                type="primitive" if geometry["type"] != "path" else "path",
+                name=f"{result.method}-{index}",
+                geometry=geometry,
+                style={
+                    "fill": "none",
+                    "stroke": "#111111",
+                    "stroke-width": 1.5,
+                },
+                z_index=index,
+            )
+        )
+    return document
+
+
+def _geometry_from_svg_snippet(markup: str) -> dict | None:
+    """Turn one reconstructed element back into document geometry."""
+    try:
+        element = ET.fromstring(markup)
+    except ET.ParseError:
+        return None
+    tag = element.tag.rsplit("}", 1)[-1]
+    attrs = element.attrib
+    number = lambda key, default=0.0: float(attrs.get(key, default))  # noqa: E731
+
+    if tag == "circle":
+        return {"type": "circle", "cx": number("cx"), "cy": number("cy"), "r": number("r")}
+    if tag == "ellipse":
+        rotation = 0.0
+        transform = attrs.get("transform", "")
+        if transform.startswith("rotate("):
+            rotation = float(transform[7:].split()[0].rstrip(")"))
+        return {
+            "type": "ellipse",
+            "cx": number("cx"),
+            "cy": number("cy"),
+            "rx": number("rx"),
+            "ry": number("ry"),
+            "rotation": rotation,
+        }
+    if tag == "polygon":
+        values = [float(v) for v in attrs.get("points", "").replace(",", " ").split()]
+        return {
+            "type": "polygon",
+            "points": [[values[i], values[i + 1]] for i in range(0, len(values) - 1, 2)],
+        }
+    if tag == "path":
+        return {"type": "path", "d": attrs.get("d", "")}
+    return None
+
+
+def validate_svg(text: str) -> str:
+    parse_svg(text)  # raises on invalid or unsafe SVG
+    root = ET.fromstring(text)
+    return f"{len(list(root))} elements"
+
+
+def validate_pdf(data: bytes) -> str:
+    if not data.startswith(b"%PDF-1.4"):
+        raise ValueError("bad PDF header")
+    if b"%%EOF" not in data:
+        raise ValueError("missing EOF marker")
+    if b"/Type /Page" not in data:
+        raise ValueError("missing page object")
+    if b"xref" not in data:
+        raise ValueError("missing xref table")
+    return f"{len(data)} bytes"
+
+
+def validate_eps(text: str) -> str:
+    if not text.startswith("%!PS-Adobe-3.0 EPSF-3.0"):
+        raise ValueError("bad EPS header")
+    if "%%BoundingBox" not in text:
+        raise ValueError("missing BoundingBox")
+    return f"{len(text)} bytes"
+
+
+def main() -> int:
+    from PIL import Image
+
+    files = sorted(p for p in SAMPLES.iterdir() if p.suffix.lower() in SUFFIXES)
+    if not files:
+        print(f"No samples in {SAMPLES}")
+        return 1
+
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    failures = 0
+    print(f"{len(files)} samples -> {OUTPUT}\n")
+
+    for path in files:
+        try:
+            with Image.open(path) as image:
+                width, height = image.size
+            contours = contours_from_image(path, simplify_tolerance=0.5, min_area=20.0)
+            document = document_from_contours(contours, width, height)
+            stem = path.stem
+
+            written: list[str] = []
+
+            for profile, suffix in (
+                ("standard", ""),
+                ("flattened", "-flat"),
+                ("blender", "-blender"),
+            ):
+                svg_text = export_svg(
+                    document,
+                    profile=profile,
+                    width=width,
+                    height=height,
+                    view_box=f"0 0 {width} {height}",
+                )
+                (OUTPUT / f"{stem}{suffix}.svg").write_text(svg_text, encoding="utf-8")
+                written.append(f"{suffix or 'std'}:{validate_svg(svg_text)}")
+
+            pdf_bytes = export_pdf(document, width=width, height=height)
+            (OUTPUT / f"{stem}.pdf").write_bytes(pdf_bytes)
+            written.append(f"pdf:{validate_pdf(pdf_bytes)}")
+
+            eps_text = export_eps(document, width=width, height=height)
+            (OUTPUT / f"{stem}.eps").write_text(eps_text, encoding="utf-8")
+            written.append(f"eps:{validate_eps(eps_text)}")
+
+            print(f"OK   {stem:<45} " + "  ".join(written))
+        except Exception as exc:  # noqa: BLE001 - report and continue
+            failures += 1
+            print(f"FAIL {path.name:<45} {exc}")
+
+    total = len(files) * 5
+    print(f"\n{len(files) - failures}/{len(files)} samples exported in 5 formats ({total} files)")
+    return 0 if failures == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

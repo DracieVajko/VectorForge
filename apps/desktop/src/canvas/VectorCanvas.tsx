@@ -143,11 +143,17 @@ export default function VectorCanvas() {
         // Rendered as an image data URL: SVG in an <img> context cannot run
         // scripts or load external resources. The markup has also passed the
         // sanitizer before reaching this point (defense in depth).
-        <img
-          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(importedSvg)}`}
-          alt="Vector preview"
-          className="max-h-full max-w-full object-contain"
-        />
+        // A white "paper" behind the artwork is essential: traced strokes are
+        // dark, and on the dark canvas they would be invisible.
+        <div className="flex h-full w-full items-center justify-center overflow-auto p-6">
+          <div className="checkerboard max-h-full max-w-full bg-white p-4 shadow-lg">
+            <img
+              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(importedSvg)}`}
+              alt="Vector preview"
+              className="block max-h-[70vh] max-w-full"
+            />
+          </div>
+        </div>
       ) : (
         <svg viewBox="0 0 400 400" className="h-full max-h-[640px] w-full max-w-[640px]">
           <defs>

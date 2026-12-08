@@ -35,6 +35,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { ...headers(), "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
+  if (response.status === 401) {
+    throw new Error(
+      "Sidecar rejected the session token (401). Restart the backend and make sure " +
+        "VITE_SIDECAR_TOKEN matches VECTORFORGE_SESSION_TOKEN.",
+    );
+  }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     throw new Error(`sidecar ${path} failed: ${response.status} ${detail}`);

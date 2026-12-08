@@ -78,7 +78,11 @@ def reconstruct_bytes(
         try:
             info = image_info(path)
         except ImageError as exc:
-            raise ReconstructionError(str(exc)) from exc
+            # Do not leak the server's temporary path into the UI.
+            message = str(exc)
+            if "cannot read image" in message:
+                message = "the uploaded file is not a readable PNG, JPEG or WEBP image"
+            raise ReconstructionError(message) from exc
 
         try:
             contours = contours_from_image(

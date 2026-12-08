@@ -435,6 +435,9 @@ class TestReconstruct:
             "/api/v1/reconstruct", headers=AUTH, json={"image": payload}
         )
         assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert "not a readable" in detail
+        assert "Temp" not in detail and "\\\\" not in detail
 
     def test_reconstruct_rejects_blank_image(self) -> None:
         import base64

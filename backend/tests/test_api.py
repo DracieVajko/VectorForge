@@ -43,8 +43,14 @@ class TestAuth:
     def test_non_loopback_host_requires_lan_mode(self) -> None:
         with pytest.raises(ValueError):
             SidecarConfig(host="0.0.0.0", session_token=TOKEN)
-        config = SidecarConfig(host="0.0.0.0", lan_mode=True, session_token=TOKEN)
+        with pytest.raises(ValueError, match="plaintext"):
+            SidecarConfig(host="0.0.0.0", lan_mode=True, session_token=TOKEN)
+        config = SidecarConfig(
+            host="0.0.0.0", lan_mode=True, allow_insecure_lan=True, session_token=TOKEN
+        )
         assert config.lan_mode is True
+        # lan_mode on loopback stays harmless.
+        assert SidecarConfig(lan_mode=True, session_token=TOKEN).host == "127.0.0.1"
 
     def test_cors_preflight_is_not_blocked_by_auth(self) -> None:
         response = make_client().options(

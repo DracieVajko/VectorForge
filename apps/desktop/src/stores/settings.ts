@@ -96,7 +96,7 @@ export const SETTINGS: SettingDef[] = [
 
   { id: "privacy.telemetry", section: "privacy", level: "basic", type: "toggle", label: "Usage telemetry", description: "Opt-in only; off by default.", defaultValue: false },
   { id: "privacy.retention_days", section: "privacy", level: "advanced", type: "slider", label: "Log retention (days)", min: 1, max: 365, step: 1, defaultValue: 30 },
-  { id: "privacy.lan_mode", section: "privacy", level: "expert", type: "toggle", label: "Expose local API on LAN", description: "Requires restart; loopback otherwise.", defaultValue: false },
+  { id: "privacy.lan_mode", section: "privacy", level: "expert", type: "toggle", label: "Expose local API on LAN", description: "Requires restart. Without a TLS terminator the session token travels in plaintext - enable only on trusted networks.", defaultValue: false },
 
   { id: "developer.api_logging", section: "developer", level: "expert", type: "toggle", label: "Log API requests", defaultValue: false },
   { id: "developer.custom_engines", section: "developer", level: "expert", type: "toggle", label: "Load custom engines", defaultValue: false },

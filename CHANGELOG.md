@@ -27,6 +27,7 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Project store and CRUD API (`backend/app/core/projects.py`, `/api/v1/projects`): VFD on disk, id validation against path traversal, list/get/save/delete (13 project tests + 6 API tests).
 - SVG import into the document model (`backend/app/formats/svg_import.py`): path parser normalizing to absolute M/L/C/Q/Z, groups, primitives, text, raw-`d` fallback for arcs (14 tests; 136 backend tests total).
 - Desktop UI: Settings system with Basic/Advanced/Expert levels and 13 sections, Model Center dialog (hardware + catalog + installed models from the sidecar), typed sidecar API client, and the annotation editor recording AI-suggestion vs. user-correction records (build verified).
+- Text recognition and font matching (`backend/app/engines/`): OCR contract with a Tesseract CLI adapter (injectable runner, TSV parsing) and fontTools-based font analysis with candidate ranking for observed text regions (19 tests).
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

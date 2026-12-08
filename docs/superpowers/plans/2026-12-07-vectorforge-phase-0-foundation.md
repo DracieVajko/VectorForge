@@ -60,3 +60,15 @@
 
 - [ ] Installable empty desktop shell launches on all target OS builds.
 - [ ] No model weights included in any artifact.
+
+### Task 8: Text recognition and font matching
+
+**Files:**
+- Create: `backend/app/engines/ocr.py`
+- Create: `backend/app/engines/typography.py`
+- Test: `backend/tests/test_ocr.py`, `backend/tests/test_typography.py`
+
+- [x] OCR contract (`OcrEngine`, `TextRegion`) and Tesseract CLI adapter with injectable runner and TSV parsing (8 tests).
+- [x] Font analysis with fontTools: metadata, text advance, region scoring and candidate ranking (11 tests; 170 backend tests total).
+- [ ] Wire OCR + font matching into the reconstruction workflow once image import exists.
+- [ ] Provide an OCR runtime through the Model Center (Tesseract is not installed on this machine; tests use a fake runner).

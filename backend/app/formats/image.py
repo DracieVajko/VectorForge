@@ -1,0 +1,98 @@
+"""Raster image import and preprocessing (Pillow).
+
+Phase 1 entry point: PNG/JPEG/WEBP come in, are validated against
+decompression-bomb limits (docs/14), and are prepared for contour tracing
+(grayscale, downscale, contrast normalization).
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+# Guard against decompression bombs: a crafted image can declare huge
+# dimensions while being tiny on disk.
+MAX_PIXELS = 64_000_000
+SUPPORTED_FORMATS = frozenset({"PNG", "JPEG", "WEBP"})
+TRACING_MAX_SIDE = 1024
+
+
+class ImageError(Exception):
+    """The image is unreadable, unsupported or exceeds safety limits."""
+
+
+@dataclass(frozen=True)
+class ImageInfo:
+    width: int
+    height: int
+    mode: str
+    format: str
+    has_alpha: bool
+
+
+def load_image(path: str | Path) -> Image.Image:
+    """Open and fully decode an image, enforcing the size limit."""
+    try:
+        image = Image.open(path)
+        image.load()
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ImageError(f"cannot read image {str(path)!r}: {exc}") from exc
+
+    if image.format not in SUPPORTED_FORMATS:
+        image.close()
+        raise ImageError(f"unsupported image format: {image.format!r}")
+    if image.width * image.height > MAX_PIXELS:
+        image.close()
+        raise ImageError(
+            f"image too large: {image.width}x{image.height} "
+            f"({image.width * image.height} px, limit {MAX_PIXELS})"
+        )
+    return image
+
+
+def image_info(path: str | Path) -> ImageInfo:
+    with load_image(path) as image:
+        has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+        return ImageInfo(
+            width=image.width,
+            height=image.height,
+            mode=image.mode,
+            format=image.format or "",
+            has_alpha=has_alpha,
+        )
+
+
+def dominant_colors(image: Image.Image, count: int = 5) -> list[tuple[str, float]]:
+    """Most frequent colors as ``(#rrggbb, share)``, sorted by share."""
+    if count < 1:
+        raise ImageError("count must be at least 1")
+    rgb = image.convert("RGB")
+    quantized = rgb.quantize(colors=count, method=Image.Quantize.MEDIANCUT)
+    palette = quantized.getpalette() or []
+    total = quantized.width * quantized.height
+    if total == 0:
+        return []
+
+    results: list[tuple[str, float]] = []
+    for index, amount in Counter(quantized.get_flattened_data()).most_common(count):
+        r, g, b = palette[index * 3 : index * 3 + 3]
+        results.append((f"#{r:02x}{g:02x}{b:02x}", amount / total))
+    return results
+
+
+def preprocess_for_tracing(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Image.Image:
+    """Grayscale, downscaled, contrast-normalized input for contour tracing."""
+    if max_side < 1:
+        raise ImageError("max_side must be at least 1")
+    processed = image.convert("L")
+    longest = max(processed.width, processed.height, 1)
+    if longest > max_side:
+        scale = max_side / longest
+        processed = processed.resize(
+            (max(1, round(processed.width * scale)), max(1, round(processed.height * scale))),
+            Image.LANCZOS,
+        )
+    return ImageOps.autocontrast(processed)

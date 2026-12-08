@@ -8,6 +8,7 @@ dependencies = [
   "uvicorn[standard]>=0.30",
   "pydantic>=2.8",
   "fonttools>=4.50",
+  "pillow>=13",
 ]
 
 [project.optional-dependencies]

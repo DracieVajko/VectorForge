@@ -72,3 +72,15 @@
 - [x] Font analysis with fontTools: metadata, text advance, region scoring and candidate ranking (11 tests; 170 backend tests total).
 - [ ] Wire OCR + font matching into the reconstruction workflow once image import exists.
 - [ ] Provide an OCR runtime through the Model Center (Tesseract is not installed on this machine; tests use a fake runner).
+
+### Task 9: Raster image import and sample corpus
+
+**Files:**
+- Create: `backend/app/formats/image.py`
+- Create: `scripts/analyze_samples.py`
+- Test: `backend/tests/test_image.py`
+
+- [x] PNG/JPEG/WEBP import with format and pixel-limit validation (Pillow).
+- [x] Dominant color extraction and tracing preprocessing (grayscale, downscale, autocontrast).
+- [x] Local sample corpus moved to `testdata/samples/` (untracked, 11 images: logos, text, complex art) and verified by a parametrized test plus the `scripts/analyze_samples.py` report.
+- [ ] Contour extraction from the preprocessed image (needs OpenCV, or a Rust edge/contour implementation).

@@ -149,11 +149,16 @@ fn generate_bezier(points: &[Point], u: &[f64], tangent1: Point, tangent2: Point
         f64::NAN
     };
 
-    if !(alpha1.is_finite() && alpha2.is_finite()) || alpha1 < 0.0 || alpha2 < 0.0 {
-        // Wu/Barsky heuristic: handles a third of the chord length.
-        let chord = p0.distance_to(p3) / 3.0;
-        alpha1 = chord;
-        alpha2 = chord;
+    let chord = p0.distance_to(p3);
+    // Overshoot guard (Schneider's published criterion): a least-squares
+    // solution with handles far longer than the chord produces curves that
+    // bulge far outside the contour. Fall back to the Wu/Barsky heuristic.
+    let max_handle = chord * 10.0;
+    let sane = |alpha: f64| alpha.is_finite() && alpha >= 0.0 && alpha <= max_handle;
+    if !(sane(alpha1) && sane(alpha2)) {
+        let heuristic = chord / 3.0;
+        alpha1 = heuristic;
+        alpha2 = heuristic;
     }
 
     CubicBezier::new(
@@ -329,6 +334,31 @@ mod tests {
     fn empty_and_single_point_return_no_curves() {
         assert!(fit_bezier(&[], 1.0).is_empty());
         assert!(fit_bezier(&[Point::new(1.0, 1.0)], 1.0).is_empty());
+    }
+
+    #[test]
+    fn handles_never_overshoot_the_chord_wildly() {
+        // A jagged contour is the classic case where the least-squares
+        // solution produces handles far outside the shape.
+        let mut points = Vec::new();
+        for i in 0..40 {
+            let x = i as f64 * 3.0;
+            let y = if i % 2 == 0 { 0.0 } else { 6.0 };
+            points.push(Point::new(x, y));
+        }
+
+        let curves = fit_bezier(&points, 0.5);
+        assert!(!curves.is_empty());
+        for curve in &curves {
+            let chord = curve.p0.distance_to(curve.p3);
+            let handle1 = curve.p0.distance_to(curve.p1);
+            let handle2 = curve.p3.distance_to(curve.p2);
+            let limit = chord * 10.0 + 1e-6;
+            assert!(
+                handle1 <= limit && handle2 <= limit,
+                "handles {handle1}/{handle2} exceed {limit} for chord {chord}"
+            );
+        }
     }
 
     #[test]

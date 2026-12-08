@@ -32,6 +32,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Marching-squares contour extraction (`backend/app/engines/contour.py`): binary masks to stitched closed rings with saddle resolution, Douglas-Peucker simplification and area filtering (13 tests; 207 backend tests total).
 - Native CLI bridge (`native/cli`): `vectorforge` binary reading JSON contours from stdin and returning reconstructed SVG with a method summary; Python bridge in `backend/app/engines/vectorize.py` with injectable runner (8 tests; 215 backend tests, 49 Rust tests).
 - `scripts/reconstruct_samples.py`: full pipeline report over the sample corpus (image -> mask -> contours -> Rust -> SVG).
+- Bézier overshoot guard: handles longer than 10x the chord fall back to the Wu/Barsky heuristic (caught by the sample-corpus quality check, where control points landed 6x outside the canvas).
+- End-to-end verification scripts: `verify_pipeline.py` (SVG re-parsed by the sanitizer), `check_svg_quality.py` (no coordinates outside the canvas), `check_svg_roundtrip.py` (SVG re-imports into a VFD document). All 11 samples pass; 421 elements/objects round-trip.
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
 - Full product brief and instructions in `app.txt`.
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

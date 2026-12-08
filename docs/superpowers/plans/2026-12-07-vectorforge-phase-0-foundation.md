@@ -56,6 +56,16 @@
 - [x] Upload artifacts and verify no model weights are included.
 - [ ] First green CI run on GitHub (requires a push of this workflow).
 
+### Task 10: End-to-end verification over the sample corpus
+
+**Files:**
+- Create: `scripts/verify_pipeline.py`, `scripts/check_svg_quality.py`, `scripts/check_svg_roundtrip.py`
+
+- [x] Full pipeline verification: samples -> SVG files, each re-parsed by the project sanitizer (11/11, 421 elements).
+- [x] Geometry bounds check: no coordinate outside the canvas (11/11; caught and fixed a real Bézier overshoot bug).
+- [x] Round-trip check: reconstructed SVG re-imports into a valid VFD document and re-exports (11/11, 421 objects).
+- [ ] Feed reconstructed SVG back into the interactive editor once the canvas renders documents.
+
 ### Task 7: Phase 0 exit gate (remaining)
 
 - [ ] Installable empty desktop shell launches on all target OS builds.

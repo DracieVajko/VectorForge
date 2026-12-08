@@ -49,3 +49,6 @@ Thumbs.db
 # Desloppify local state
 .desloppify/
 .opencode/
+
+# Generated verification output
+testdata/reconstructed/

@@ -140,6 +140,35 @@ class TestSvgProfiles:
         assert min_y == pytest.approx(30.0)
         assert max_y == pytest.approx(70.0)
 
+    def test_bounding_box_of_rotated_ellipse_is_exact(self) -> None:
+        import math
+
+        obj = VectorObject(
+            object_id="e",
+            type="primitive",
+            geometry={"type": "ellipse", "cx": 50, "cy": 50, "rx": 30, "ry": 10, "rotation": math.pi / 4},
+        )
+        box = svg_bounding_box(doc_with(obj))
+        assert box is not None
+        # half width = sqrt((rx cos)^2 + (ry sin)^2) = 22.36
+        assert box[2] - 50 == pytest.approx(22.3607, abs=1e-3)
+        assert box[3] - 50 == pytest.approx(22.3607, abs=1e-3)
+
+    def test_bounding_box_respects_group_transform(self) -> None:
+        document = ProjectDocument(project_id="p")
+        document.add_object(VectorObject(object_id="g", type="group", transform=(1, 0, 0, 1, 100, 0)))
+        document.add_object(
+            VectorObject(
+                object_id="c",
+                type="primitive",
+                parent_id="g",
+                geometry={"type": "circle", "cx": 10, "cy": 10, "r": 5},
+            )
+        )
+        box = svg_bounding_box(document)
+        assert box is not None
+        assert box[0] == pytest.approx(105.0)
+
 
 class TestColours:
     @pytest.mark.parametrize(

@@ -169,6 +169,94 @@ def _n(value: float) -> str:
     return f"{rounded:g}"
 
 
+def geometry_bounds(
+    geometry: dict[str, Any], transform: Transform
+) -> tuple[float, float, float, float] | None:
+    """Exact bounds of a shape under an affine transform.
+
+    Bézier control points lie outside the curve, so reading path numbers
+    overestimates the box (a rotated ellipse came out 12% too large). Ellipses
+    are solved analytically instead.
+    """
+    kind = str(geometry.get("type", ""))
+    a, b, c, d, _e, _f = transform
+
+    if kind in ("circle", "ellipse"):
+        if kind == "circle":
+            cx = float(geometry.get("cx", 0))
+            cy = float(geometry.get("cy", 0))
+            rx = ry = float(geometry.get("r", 0))
+            theta = 0.0
+        else:
+            cx = float(geometry.get("cx", 0))
+            cy = float(geometry.get("cy", 0))
+            rx = float(geometry.get("rx", 0))
+            ry = float(geometry.get("ry", 0))
+            theta = float(geometry.get("rotation", 0))
+
+        # Axis vectors of the ellipse, pushed through the linear part.
+        ux = a * (rx * math.cos(theta)) + c * (rx * math.sin(theta))
+        uy = b * (rx * math.cos(theta)) + d * (rx * math.sin(theta))
+        vx = a * (-ry * math.sin(theta)) + c * (ry * math.cos(theta))
+        vy = b * (-ry * math.sin(theta)) + d * (ry * math.cos(theta))
+        half_w = math.hypot(ux, vx)
+        half_h = math.hypot(uy, vy)
+        cx2, cy2 = apply_transform(transform, (cx, cy))
+        return (cx2 - half_w, cy2 - half_h, cx2 + half_w, cy2 + half_h)
+
+    if kind == "rect":
+        x = float(geometry.get("x", 0))
+        y = float(geometry.get("y", 0))
+        w = float(geometry.get("width", 0))
+        h = float(geometry.get("height", 0))
+        corners = [
+            apply_transform(transform, p)
+            for p in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
+        ]
+        xs = [p[0] for p in corners]
+        ys = [p[1] for p in corners]
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    if kind in ("polygon", "polyline"):
+        raw = geometry.get("points", [])
+        points = [
+            apply_transform(transform, (float(p[0]), float(p[1])))
+            for p in raw
+            if len(p) >= 2
+        ]
+        if not points:
+            return None
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    if kind == "path":
+        data = geometry.get("d")
+        if isinstance(data, str) and data.strip():
+            values: list[float] = []
+            for token in data.replace(",", " ").split():
+                try:
+                    values.append(float(token))
+                except ValueError:
+                    continue
+            if len(values) >= 2:
+                xs = values[0::2]
+                ys = values[1::2]
+                return (min(xs), min(ys), max(xs), max(ys))
+        commands = geometry.get("commands")
+        if commands:
+            baked = commands_to_path(list(commands), transform)
+            values = []
+            for token in baked.replace(",", " ").split():
+                try:
+                    values.append(float(token))
+                except ValueError:
+                    continue
+            if len(values) >= 2:
+                return (min(values[0::2]), min(values[1::2]), max(values[0::2]), max(values[1::2]))
+    return None
+
+
 def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, str] | None:
     """Return ``(element_name, path_data)`` with the transform folded in.
 

@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.export.bake import bake_geometry
+from app.export.bake import bake_geometry, flatten_with_transforms, geometry_bounds
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.transforms import format_transform, is_identity, multiply
 
@@ -272,36 +272,18 @@ def _safe_id(name: str, fallback: str) -> str:
 
 
 def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, float] | None:
-    """Bounding box of every visible drawable object, transforms included.
+    """Exact bounding box of every visible drawable object, transforms included."""
+    boxes: list[tuple[float, float, float, float]] = []
+    for obj, transform in flatten_with_transforms(document):
+        box = geometry_bounds(obj.geometry, transform)  # type: ignore[arg-type]
+        if box is not None:
+            boxes.append(box)
 
-    Uses the baked path coordinates, which are the only values that stay
-    correct once primitives become curves and transforms are folded in.
-    """
-    xs: list[float] = []
-    ys: list[float] = []
-
-    for obj in document.objects.values():
-        if not obj.visible:
-            continue
-        baked = bake_geometry(obj.geometry, _identity_if_needed(obj.transform))
-        if baked is None:
-            continue
-        _, path = baked
-        # Path data alternates x/y after each command letter.
-        for token in path.replace(",", " ").split():
-            try:
-                value = float(token)
-            except ValueError:
-                continue
-            if len(xs) == len(ys):
-                xs.append(value)
-            else:
-                ys.append(value)
-
-    if not xs or len(xs) != len(ys):
+    if not boxes:
         return None
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-def _identity_if_needed(transform: tuple[float, ...]) -> tuple[float, ...]:
-    return transform if len(transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    return (
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    )

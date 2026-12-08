@@ -17,7 +17,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 # dimensions while being tiny on disk.
 MAX_PIXELS = 64_000_000
 SUPPORTED_FORMATS = frozenset({"PNG", "JPEG", "WEBP"})
-TRACING_MAX_SIDE = 1024
+TRACING_MAX_SIDE = 2048
 
 
 class ImageError(Exception):

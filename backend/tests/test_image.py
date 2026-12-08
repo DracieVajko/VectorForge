@@ -90,9 +90,9 @@ class TestDominantColors:
 
 class TestPreprocess:
     def test_large_image_is_downscaled_to_grayscale(self) -> None:
-        processed = preprocess_for_tracing(Image.new("RGB", (2048, 1024), (128, 128, 128)))
+        processed = preprocess_for_tracing(Image.new("RGB", (4096, 2048), (128, 128, 128)))
         assert processed.mode == "L"
-        assert (processed.width, processed.height) == (1024, 512)
+        assert (processed.width, processed.height) == (2048, 1024)
 
     def test_small_image_keeps_size(self) -> None:
         processed = preprocess_for_tracing(Image.new("RGB", (300, 200)))

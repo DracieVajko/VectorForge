@@ -85,7 +85,7 @@ def build_row(path: Path) -> tuple[str, dict[str, int]] | None:
     colour_svg = ""
     colour_note = "not traced"
     try:
-        colour = trace_colors(path, colors=16, max_side=640, merge_distance=8)
+        colour = trace_colors(path, colors=16)
         colour_svg = colour.svg
         colour_note = f"{len(colour.layers)} colours · {colour.total_shapes} shapes"
     except ColorTraceError as exc:

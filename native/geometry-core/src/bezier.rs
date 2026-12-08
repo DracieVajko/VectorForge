@@ -150,10 +150,11 @@ fn generate_bezier(points: &[Point], u: &[f64], tangent1: Point, tangent2: Point
     };
 
     let chord = p0.distance_to(p3);
-    // Overshoot guard (Schneider's published criterion): a least-squares
-    // solution with handles far longer than the chord produces curves that
-    // bulge far outside the contour. Fall back to the Wu/Barsky heuristic.
-    let max_handle = chord * 10.0;
+    // Overshoot guard (Schneider's criterion). A handle may be a multiple of
+    // the chord, but 10x let a 2 px closing segment grow a 200 px spike on a
+    // 44 px letter. Twice the chord is enough for a smooth arc and keeps a
+    // short segment short.
+    let max_handle = chord * 2.0;
     let sane = |alpha: f64| alpha.is_finite() && alpha >= 0.0 && alpha <= max_handle;
     if !(sane(alpha1) && sane(alpha2)) {
         let heuristic = chord / 3.0;
@@ -186,29 +187,67 @@ fn max_error(points: &[Point], curve: &CubicBezier, u: &[f64]) -> (f64, usize) {
 
 const MAX_DEPTH: usize = 24;
 
-/// Fit a sequence of cubic Béziers to a polyline within `max_error`.
-pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier> {
-    // Remove consecutive duplicates: they break tangents and parameterization.
-    let mut cleaned: Vec<Point> = Vec::with_capacity(points.len());
-    for &p in points {
-        if cleaned
-            .last()
-            .is_none_or(|&last| last.distance_to(p) > 1e-9)
-        {
-            cleaned.push(p);
+/// Maximum perpendicular distance of the points from the chord.
+fn chord_deviation(points: &[Point]) -> f64 {
+    let p0 = points[0];
+    let p3 = *points.last().expect("non-empty");
+    let dx = p3.x - p0.x;
+    let dy = p3.y - p0.y;
+    let length = (dx * dx + dy * dy).sqrt();
+    if length < 1e-9 {
+        return 0.0;
+    }
+    points
+        .iter()
+        .map(|p| ((p.x - p0.x) * dy - (p.y - p0.y) * dx).abs() / length)
+        .fold(0.0, f64::max)
+}
+
+/// A cubic whose control points lie on the chord renders as a straight line.
+/// Pixel-level noise on a letter stem would otherwise become a visibly bent
+/// curve; within `max_error_tolerance` the straight reading is the better one.
+fn straight_curve(points: &[Point]) -> CubicBezier {
+    let p0 = points[0];
+    let p3 = *points.last().expect("non-empty");
+    CubicBezier::new(
+        p0,
+        Point::new(p0.x + (p3.x - p0.x) / 3.0, p0.y + (p3.y - p0.y) / 3.0),
+        Point::new(
+            p0.x + (p3.x - p0.x) * 2.0 / 3.0,
+            p0.y + (p3.y - p0.y) * 2.0 / 3.0,
+        ),
+        p3,
+    )
+}
+
+/// Indices where the contour turns sharply (more than 60 degrees).
+///
+/// Fitting a cubic across such a corner makes the control handle swing around
+/// it: a letter `D` loses its straight stem and turns into an `O`. The fitter
+/// splits at these vertices and restarts the tangent on each side.
+fn corner_indices(points: &[Point]) -> Vec<usize> {
+    let mut corners = Vec::new();
+    for index in 1..points.len().saturating_sub(1) {
+        let incoming = normalize(sub(points[index], points[index - 1]));
+        let outgoing = normalize(sub(points[index + 1], points[index]));
+        if let (Some(a), Some(b)) = (incoming, outgoing) {
+            if dot(a, b) < 0.5 {
+                corners.push(index);
+            }
         }
     }
-    if cleaned.len() < 2 {
-        return Vec::new();
-    }
+    corners
+}
 
-    let mut curves = Vec::new();
-    let start_tangent = normalize(sub(cleaned[1], cleaned[0])).unwrap_or(Point::new(1.0, 0.0));
-    let end_tangent = normalize(sub(cleaned[cleaned.len() - 2], cleaned[cleaned.len() - 1]))
-        .unwrap_or(Point::new(-1.0, 0.0));
-
+fn fit_run(
+    points: &[Point],
+    max_error_tolerance: f64,
+    start_tangent: Point,
+    end_tangent: Point,
+    curves: &mut Vec<CubicBezier>,
+) {
     let mut stack: Vec<(&[Point], Point, Point, usize)> =
-        vec![(&cleaned, start_tangent, end_tangent, 0)];
+        vec![(points, start_tangent, end_tangent, 0)];
 
     while let Some((segment, t1, t2, depth)) = stack.pop() {
         if segment.len() == 2 {
@@ -219,6 +258,11 @@ pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier
                 Point::new(segment[1].x + t2.x * chord, segment[1].y + t2.y * chord),
                 segment[1],
             ));
+            continue;
+        }
+
+        if chord_deviation(segment) <= max_error_tolerance {
+            curves.push(straight_curve(segment));
             continue;
         }
 
@@ -238,6 +282,70 @@ pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier
         // Push right first so the left half is processed first (output order).
         stack.push((&segment[split_index..], scale(center, -1.0), t2, depth + 1));
         stack.push((&segment[..=split_index], t1, center, depth + 1));
+    }
+}
+
+/// Fit a sequence of cubic Béziers to a polyline within `max_error`.
+pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier> {
+    // Remove consecutive duplicates: they break tangents and parameterization.
+    let mut cleaned: Vec<Point> = Vec::with_capacity(points.len());
+    for &p in points {
+        if cleaned
+            .last()
+            .is_none_or(|&last| last.distance_to(p) > 1e-9)
+        {
+            cleaned.push(p);
+        }
+    }
+    if cleaned.len() < 2 {
+        return Vec::new();
+    }
+
+    let mut curves = Vec::new();
+    let corners = corner_indices(&cleaned);
+    if corners.is_empty() {
+        let start_tangent = normalize(sub(cleaned[1], cleaned[0])).unwrap_or(Point::new(1.0, 0.0));
+        let end_tangent = normalize(sub(cleaned[cleaned.len() - 2], cleaned[cleaned.len() - 1]))
+            .unwrap_or(Point::new(-1.0, 0.0));
+        fit_run(
+            &cleaned,
+            max_error_tolerance,
+            start_tangent,
+            end_tangent,
+            &mut curves,
+        );
+        return curves;
+    }
+
+    let mut start = 0;
+    for corner in corners {
+        if corner > start {
+            let run = &cleaned[start..=corner];
+            let start_tangent = normalize(sub(run[1], run[0])).unwrap_or(Point::new(1.0, 0.0));
+            let end_tangent = normalize(sub(run[run.len() - 2], run[run.len() - 1]))
+                .unwrap_or(Point::new(-1.0, 0.0));
+            fit_run(
+                run,
+                max_error_tolerance,
+                start_tangent,
+                end_tangent,
+                &mut curves,
+            );
+        }
+        start = corner;
+    }
+    if start < cleaned.len() - 1 {
+        let run = &cleaned[start..];
+        let start_tangent = normalize(sub(run[1], run[0])).unwrap_or(Point::new(1.0, 0.0));
+        let end_tangent =
+            normalize(sub(run[run.len() - 2], run[run.len() - 1])).unwrap_or(Point::new(-1.0, 0.0));
+        fit_run(
+            run,
+            max_error_tolerance,
+            start_tangent,
+            end_tangent,
+            &mut curves,
+        );
     }
 
     curves
@@ -288,6 +396,98 @@ mod tests {
         let points: Vec<Point> = (0..=10).map(|i| Point::new(i as f64, 0.0)).collect();
         let curves = fit_bezier(&points, 0.5);
         assert_eq!(curves.len(), 1);
+    }
+
+    #[test]
+    fn noisy_straight_run_is_fitted_exactly_straight() {
+        // A letter stem traced from pixels wobbles by a fraction of a pixel.
+        // The fit must not turn that into a visibly bent curve.
+        let points: Vec<Point> = (0..=40)
+            .map(|i| {
+                let y = 0.4 * ((i * 37 % 5) as f64 - 2.0);
+                Point::new(i as f64 * 3.0, y)
+            })
+            .collect();
+        let curves = fit_bezier(&points, 2.0);
+        assert_eq!(curves.len(), 1);
+        let curve = curves[0];
+        let chord = Point::new(curve.p3.x - curve.p0.x, curve.p3.y - curve.p0.y);
+        let cross = |p: Point| (p.x - curve.p0.x) * chord.y - (p.y - curve.p0.y) * chord.x;
+        assert!(cross(curve.p1).abs() < 1e-9, "handle left the chord");
+        assert!(cross(curve.p2).abs() < 1e-9, "handle left the chord");
+    }
+
+    #[test]
+    fn letter_d_corner_does_not_loop() {
+        // The bottom-left 90-degree corner used to swing a control handle to
+        // x=997, outside the glyph (left edge x=1011), turning `D` into `O`.
+        let points = [
+            (1011.0, 1438.0),
+            (1034.0, 1437.0),
+            (1036.0, 1439.0),
+            (1044.0, 1441.0),
+            (1049.0, 1446.0),
+            (1053.0, 1454.0),
+            (1053.0, 1464.0),
+            (1049.0, 1472.0),
+            (1042.0, 1479.0),
+            (1038.0, 1479.0),
+            (1036.0, 1481.0),
+            (1011.0, 1480.0),
+            (1011.0, 1440.0),
+        ]
+        .map(|(x, y)| Point::new(x, y));
+
+        let curves = fit_bezier(&points, 1.0);
+        for curve in &curves {
+            for step in 0..=20 {
+                let point = curve.evaluate(step as f64 / 20.0);
+                assert!(
+                    point.x > 1010.0 && point.x < 1054.0,
+                    "curve left the glyph at {point:?}"
+                );
+                assert!(
+                    point.y > 1436.0 && point.y < 1482.0,
+                    "curve left the glyph at {point:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn short_closing_segment_does_not_spike() {
+        // A 44 px `U` whose last segment is almost vertical and only 2 px
+        // long. The old 10x handle guard allowed a control point at y=1639.
+        let points = [
+            (949.0, 1438.0),
+            (955.0, 1438.0),
+            (955.0, 1468.0),
+            (958.0, 1473.0),
+            (966.0, 1477.0),
+            (974.0, 1475.0),
+            (979.0, 1468.0),
+            (979.0, 1440.0),
+            (982.0, 1437.0),
+            (985.0, 1438.0),
+            (985.0, 1470.0),
+            (976.0, 1481.0),
+            (960.0, 1481.0),
+            (951.0, 1474.0),
+            (951.0, 1470.0),
+            (949.0, 1468.0),
+            (949.0, 1440.0),
+        ]
+        .map(|(x, y)| Point::new(x, y));
+
+        let curves = fit_bezier(&points, 1.0);
+        for curve in &curves {
+            for point in [curve.p0, curve.p1, curve.p2, curve.p3] {
+                assert!(
+                    point.y < 1520.0 && point.y > 1400.0,
+                    "handle spiked to {point:?}"
+                );
+            }
+        }
     }
 
     #[test]

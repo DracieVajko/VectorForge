@@ -1,0 +1,73 @@
+# Reconstruction rules
+
+What VectorForge infers from a raster, and the evidence behind each rule. Every
+rule below has a regression test; the test names are listed so a change can be
+checked quickly.
+
+## Geometry inference (Rust, `native/`)
+
+| Rule | Behaviour | Test |
+|---|---|---|
+| Scale-aware primitive tolerance | A primitive is accepted within `max(tolerance, 1% of the contour diagonal)`. A 400 px ring that wobbles by 2 px is still a circle; a triangle never is. | `wobbly_ring_is_still_a_circle` |
+| Primitives need dense samples | Circles and ellipses require at least 8 samples. Four corners of any rectangle lie on one circle, so a 3x35 px stem used to become a 17 px-radius circle that covered the letter. | `four_corner_strip_is_not_a_circle`, `letter_d_straight_stem_is_not_an_ellipse` |
+| Circle sanity | A circle must have a roughly square bounding box and a radius close to half of it. | `detect_returns_circle_for_round_contour` |
+| Ellipse sanity | A fitted ellipse must fill its point bounding box; a `D` with a straight stem cannot be rounded into an `O`. | `letter_d_straight_stem_is_not_an_ellipse` |
+| Scale-aware polygon tolerance | Polygon simplification uses `max(tolerance, 0.5% of the diagonal)`. A noisy hand-drawn triangle snaps to three corners instead of falling through to bulging curves. | `noisy_triangle_snaps_to_three_corners` |
+| Staircase removal | Douglas-Peucker runs at `0.75 * tolerance` before curve fitting; a quarter-pixel threshold kept every pixel jaggy. | `messy_wave_fits_within_tolerance` |
+| Straight runs stay straight | A run within `bezier_error` of its chord is emitted as a cubic whose handles lie on the chord. Letter stems stop wobbling. | `noisy_straight_run_is_fitted_exactly_straight` |
+| Corner splitting | The fitter splits at turns sharper than 60 degrees. Fitting across a corner swung a control handle outside the glyph and turned `D` into `O`. | `letter_d_corner_does_not_loop` |
+| Handle cap | Bézier handles are capped at 2x the chord. A 2 px closing segment could otherwise grow a 200 px spike on a 44 px letter. | `short_closing_segment_does_not_spike` |
+| Baked ellipses | Axis-aligned ellipses stay native `<ellipse>`; rotated ones become a path with baked coordinates. No `transform` reaches an export. | `rotated_ellipse_has_baked_coordinates_not_a_transform` |
+
+## Design intent (Rust, `reconstruct_contours`)
+
+These passes only run in mono/filled mode. Colour layers pass
+`design_passes: false`.
+
+- **Text rows.** Three or more top-level contours of similar height (ratio
+  0.55-1.8) whose bottoms agree within 15% of the height, following each other
+  horizontally (gap <= 2.5x the median height), form a text row. The row shares
+  the median bottom (baseline). Only glyphs within 12% of the row height move,
+  so descenders (`g`, `y`) stay put. Centres are never aligned: `O` and `L` have
+  different centre heights on one baseline.
+  Tests: `text_row_shares_a_baseline_not_a_centre`,
+  `descender_is_left_on_its_own_baseline`.
+- **Counters move with their letter.** Every contour nested inside another is a
+  child and moves with its parent, so a baseline-nudged `O` keeps its hole.
+  Test: `counter_moves_with_its_letter`.
+- **Containers.** A shape inside a circle is centred only when it covers at
+  least 15% of the circle's bounding box and sits within 12% of the radius. A
+  triangle inside a ring is centred; a letter inside a badge is not.
+  Test: `nested_shape_is_snapped_to_the_circle_centre`,
+  `glyph_inside_a_badge_is_not_centred`.
+- **Shared axes.** Elements already within 2% of the drawing span on one centre
+  axis are aligned. Text row members are excluded. Loose compositions are left
+  alone. Test: `shapes_on_one_row_are_aligned`,
+  `distant_shapes_keep_their_place`.
+- **No movement of line primitives.** A line's rendered extent comes from the
+  source contour; moving it would keep the old endpoints, so its group is not
+  translated.
+
+## Colour reconstruction (Python, `backend/app/engines/color_trace.py`)
+
+| Rule | Behaviour | Test |
+|---|---|---|
+| Max-coverage quantization | Keeps rare high-contrast colours. Median cut assigned white wordmarks to `#6c8284` (measured); max coverage gives `#fbfcfc`. | `test_reconstruction_produces_coloured_layers` |
+| Perceptual merging | OkLab distance <= 0.09 with a 30-degree hue guard. Merges `#089a31`/`#12b430`; keeps navy and olive apart. | `test_near_identical_greens_are_merged`, `test_dark_navy_and_olive_are_kept_apart` |
+| Rare-shade folding | Entries below 0.2% are reassigned to the nearest hue-compatible real colour. Anti-aliasing fringes stop becoming layers. | covered by trace tests |
+| Mask cleanup | A 3x3 rank filter keeps pixels with at least four foreground neighbours: 1 px seams vanish, 2 px glyph strokes survive. | `test_one_pixel_line_is_cleaned_but_a_three_pixel_stroke_survives` |
+| Counters below the floor | A small ring enclosed by a kept ring is a counter and is retained. | `test_counter_survives_an_area_floor_above_its_size` |
+| Sliver rejection | Rings longer than 30 px and thinner than 3.5% of their length are dropped; they are JPEG seams, not artwork. | `test_long_thin_sliver_is_rejected` |
+| True background | The `<rect>` uses the most common exact border colour. The palette may choose one dark entry for navy and olive artwork; the border is the authority. | `test_background_uses_the_real_border_colour` |
+| Native resolution | Both mono and colour trace up to 2048 px. `STUDIOS` at 20 px tall is unreadable at 640; at 2048 it is legible. | `test_smaller_max_side_is_faster_and_still_valid` |
+
+## Research basis
+
+The colour rules follow what VTracer does at the source level: agglomerate
+colours by area, fold thin fringes into their parent, order layers largest
+first, and keep one-pixel seams out of the mask. Potrace's colour workflow
+confirms the same stacking principle: darker/narrower bands paint over wider
+ones, so boundary drift cannot open a hole. The text rule is the standard glyph
+clustering heuristic (baseline plus x-height grouping, tolerance about 0.2x the
+x-height) rather than OCR: replacing a traced brand wordmark with a guessed
+font would be a different promise, not a better trace.

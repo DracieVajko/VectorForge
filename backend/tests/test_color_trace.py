@@ -155,3 +155,83 @@ class TestColoursAreReal:
         tight = trace_colors(path, colors=8, max_side=100, merge_distance=2)
         loose = trace_colors(path, colors=8, max_side=100, merge_distance=64)
         assert len(loose.layers) <= len(tight.layers)
+
+    def test_counter_survives_an_area_floor_above_its_size(self, tmp_path: Path) -> None:
+        """A letter `O` must keep its hole even when the hole is smaller than
+        the speckle filter. Dropping the inner ring fills the letter."""
+        path = tmp_path / "ring.png"
+        image = Image.new("RGB", (200, 200), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse([20, 20, 180, 180], fill=(10, 10, 10))
+        draw.ellipse([90, 90, 110, 110], fill=(255, 255, 255))
+        image.save(path)
+
+        result = trace_colors(
+            path,
+            colors=2,
+            max_side=200,
+            min_area_ratio=0.02,
+            merge_distance=0,
+            clean_masks=False,
+        )
+        black = min(
+            result.layers,
+            key=lambda layer: sum(
+                int(layer.color[start : start + 2], 16) for start in (1, 3, 5)
+            ),
+        )
+        assert black.path_data.count("M ") >= 2, "counter was dropped"
+
+    def test_one_pixel_line_is_cleaned_but_a_three_pixel_stroke_survives(self) -> None:
+        from app.engines.color_trace import _clean_mask
+
+        width = height = 40
+        thin = bytearray(width * height)
+        thick = bytearray(width * height)
+        for y in range(5, 35):
+            thin[y * width + 20] = 1
+            for x in (18, 19, 20):
+                thick[y * width + x] = 1
+
+        cleaned_thin = _clean_mask(thin, width, height, (20, 5, 20, 34))
+        cleaned_thick = _clean_mask(thick, width, height, (18, 5, 20, 34))
+
+        assert sum(cleaned_thin) == 0, "a one-pixel line must disappear"
+        assert sum(cleaned_thick) >= 60, "a three-pixel stroke must survive"
+
+    def test_long_thin_sliver_is_rejected(self) -> None:
+        from app.engines.color_trace import _is_sliver
+
+        assert _is_sliver([(0.0, 0.0), (2.0, 0.0), (2.0, 200.0), (0.0, 200.0), (0.0, 0.0)])
+        assert not _is_sliver([(0.0, 0.0), (12.0, 0.0), (12.0, 200.0), (0.0, 200.0), (0.0, 0.0)])
+
+    def test_dark_navy_and_olive_are_kept_apart(self) -> None:
+        """OkLab rates them close because both are dark; hue must decide.
+        Merging them turned a navy logo background olive."""
+        from app.engines.color_trace import _merge_similar_colors
+
+        palette = [(16, 17, 0), (10, 17, 30)]  # olive, navy
+        data = bytes([0] * 60 + [1] * 40)
+        quantized = Image.frombytes("P", (10, 10), data)
+        quantized.putpalette([value for rgb in palette for value in rgb] + [0] * 762)
+
+        _, counts = _merge_similar_colors(quantized, palette)
+        assert len(counts) == 2, "navy merged into olive"
+
+    def test_near_identical_greens_are_merged(self) -> None:
+        from app.engines.color_trace import _merge_similar_colors
+
+        palette = [(8, 154, 49), (18, 180, 48)]
+        data = bytes([0] * 60 + [1] * 40)
+        quantized = Image.frombytes("P", (10, 10), data)
+        quantized.putpalette([value for rgb in palette for value in rgb] + [0] * 762)
+
+        _, counts = _merge_similar_colors(quantized, palette)
+        assert len(counts) == 1, "same-green shades should collapse"
+
+    def test_background_uses_the_real_border_colour(self) -> None:
+        from app.engines.color_trace import _border_colour
+
+        image = Image.new("RGB", (10, 10), (11, 17, 31))
+        image.paste((16, 17, 0), (3, 3, 7, 7))
+        assert _border_colour(image) == (11, 17, 31)

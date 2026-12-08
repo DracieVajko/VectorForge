@@ -40,6 +40,8 @@ The application must support:
 | `15_API_AND_PLUGIN_CONTRACTS.md` | Internal API boundaries and provider contracts |
 | `16_DECISIONS_AND_OPEN_QUESTIONS.md` | Architecture decisions, assumptions and unresolved questions |
 | `17_AGENT_IMPLEMENTATION_GUIDE.md` | Instructions for coding agents and contributors |
+| `EXPORT_FORMATS.md` | SVG/PDF/EPS export profiles and colour-mode semantics |
+| `RECONSTRUCTION_RULES.md` | Implemented inference rules, tolerances and their regression tests |
 
 ## Key architectural decisions
 

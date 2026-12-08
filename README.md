@@ -8,7 +8,8 @@
 
 - **Specification:** complete documentation pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief:** [`app.txt`](app.txt).
-- **Code:** Phase 0 scaffold only. The vector engine, AI integration and UI are not implemented yet.
+- **Code:** Phase 0 implemented — Rust geometry core, Python sidecar, Tauri 2 desktop UI, SVG/PDF/EPS export, colour reconstruction, native installers built in CI. The Python sidecar and Rust CLI are not yet bundled inside the Tauri installer.
+- **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 
 ## What this is
 
@@ -91,6 +92,31 @@ They are completely random, invented by the AI without a specific prompt, and
 do not represent anything real or any specific object or brand. They exist only
 to exercise the import, preprocessing, contour, OCR and font-matching pipelines.
 See `testdata/samples/README.md`.
+
+Open `testdata/comparison/index.html` (rebuild with
+`backend/.venv/Scripts/python scripts/build_comparison.py`) for a four-column
+preview of every sample: source, outline, filled mono and colour.
+
+## Reconstruction quality
+
+Implemented rules, with the test that guards each one, are documented in
+[`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md). The short
+version:
+
+- **Geometry is inferred, not traced.** A wobbly ring becomes a real `<circle>`
+  element; a noisy triangle becomes a three-corner polygon; near-straight runs
+  become exactly straight Bézier segments; rotated ellipses are baked, never
+  wrapped in a `transform`.
+- **Text rows share a baseline.** Three or more glyphs of similar height whose
+  bottoms agree within 15% are aligned to the median baseline. Descenders stay
+  put; centres are never aligned. Counters move with their letter.
+- **Colour fidelity.** Max-coverage quantization keeps white wordmarks white;
+  perceptually identical shades merge with a hue guard; anti-aliasing fringes
+  are folded into the real colour; the background rect uses the sampled border
+  colour. Colour layers do not get translated (that would open cracks between
+  fills), but shape inference still runs per contour.
+- **Native resolution.** Mono and colour trace up to 2048 px, which is what
+  makes 20 px taglines legible.
 
 ## Principles
 

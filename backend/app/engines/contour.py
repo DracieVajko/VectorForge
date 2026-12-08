@@ -216,7 +216,7 @@ def contours_from_image(
     threshold: int = 128,
     invert: bool | None = None,
     auto_invert: bool = True,
-    max_side: int = 1024,
+    max_side: int = 2048,
     min_area: float = 0.0,
     simplify_tolerance: float = 0.0,
 ) -> list[Contour]:

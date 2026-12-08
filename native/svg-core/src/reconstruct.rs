@@ -4,6 +4,8 @@
 //! Bézier curves -> polyline fallback. Every stage is optional and the result
 //! reports which method produced it, so the UI can explain the outcome.
 
+use std::collections::HashSet;
+
 use vectorforge_geometry_core::{
     detect_polygon, detect_primitive, douglas_peucker, fit_bezier, is_closed, Circle, CubicBezier,
     Ellipse, Line, Point, Primitive,
@@ -20,6 +22,12 @@ pub struct ReconstructionOptions {
     pub fit_curves: bool,
     /// Maximum error for Bézier segments.
     pub bezier_error: f64,
+    /// Whether to run the design-intent pass (baseline and axis snapping).
+    ///
+    /// Colour tracing disables it: each colour layer is a fragment of one
+    /// artwork, so translating a fragment opens a crack between fills. The
+    /// per-contour geometry inference still runs.
+    pub design_passes: bool,
 }
 
 impl Default for ReconstructionOptions {
@@ -29,6 +37,7 @@ impl Default for ReconstructionOptions {
             polygon_max_vertices: 12,
             fit_curves: true,
             bezier_error: 1.0,
+            design_passes: true,
         }
     }
 }
@@ -76,17 +85,66 @@ fn primitive_svg(primitive: Primitive, contour: &[Point]) -> String {
 }
 
 fn ellipse_svg(ellipse: Ellipse) -> String {
-    let degrees = ellipse.rotation.to_degrees();
-    format!(
-        r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" transform="rotate({} {} {})" />"#,
-        fmt(ellipse.center.x),
-        fmt(ellipse.center.y),
-        fmt(ellipse.rx),
-        fmt(ellipse.ry),
-        fmt(degrees),
-        fmt(ellipse.center.x),
-        fmt(ellipse.center.y)
-    )
+    use std::f64::consts::PI;
+
+    // Native `<ellipse>` has no rotation; keep it when the fit is already
+    // axis-aligned, and bake the rotation into a path otherwise. A `transform`
+    // would break the "every shape is directly editable" export contract.
+    let rotation = ellipse.rotation.rem_euclid(PI);
+    if rotation < 0.02 || PI - rotation < 0.02 {
+        return format!(
+            r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" />"#,
+            fmt(ellipse.center.x),
+            fmt(ellipse.center.y),
+            fmt(ellipse.rx),
+            fmt(ellipse.ry)
+        );
+    }
+    if (rotation - PI / 2.0).abs() < 0.02 {
+        return format!(
+            r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" />"#,
+            fmt(ellipse.center.x),
+            fmt(ellipse.center.y),
+            fmt(ellipse.ry),
+            fmt(ellipse.rx)
+        );
+    }
+
+    // Four cubic quarter-arcs (kappa approximation), rotated into place.
+    const KAPPA: f64 = 0.552_284_749_830_793_6;
+    let (cos, sin) = (rotation.cos(), rotation.sin());
+    let map = |x: f64, y: f64| {
+        Point::new(
+            ellipse.center.x + x * cos - y * sin,
+            ellipse.center.y + x * sin + y * cos,
+        )
+    };
+    let (rx, ry) = (ellipse.rx, ellipse.ry);
+    let right = map(rx, 0.0);
+    let top = map(0.0, ry);
+    let left = map(-rx, 0.0);
+    let bottom = map(0.0, -ry);
+    let curves = [
+        (map(rx, ry * KAPPA), map(rx * KAPPA, ry), top),
+        (map(-rx * KAPPA, ry), map(-rx, ry * KAPPA), left),
+        (map(-rx, -ry * KAPPA), map(-rx * KAPPA, -ry), bottom),
+        (map(rx * KAPPA, -ry), map(rx, -ry * KAPPA), right),
+    ];
+
+    let mut data = format!("M {} {}", fmt(right.x), fmt(right.y));
+    for (first, second, end) in curves {
+        data.push_str(&format!(
+            " C {} {} {} {} {} {}",
+            fmt(first.x),
+            fmt(first.y),
+            fmt(second.x),
+            fmt(second.y),
+            fmt(end.x),
+            fmt(end.y)
+        ));
+    }
+    data.push_str(" Z");
+    format!(r#"<path d="{data}" />"#)
 }
 
 /// A line primitive is infinite; clip it to the contour extent.
@@ -175,7 +233,11 @@ pub fn reconstruct_contour(
     }
 
     let closed = is_closed(&cleaned, options.tolerance.max(1e-9) * 2.0);
-    let simplified = douglas_peucker(&cleaned, options.tolerance * 0.25);
+    // Remove pixel staircases before curve fitting. A quarter-pixel threshold
+    // keeps every jaggy (glyph edges end up as torn paper); three quarters of
+    // the primitive tolerance smooths sampling noise without rounding corners
+    // that the polygon stage should keep.
+    let simplified = douglas_peucker(&cleaned, options.tolerance * 0.75);
 
     // Judge primitives on the full contour, subsampled to bound cost: a
     // polygon's corners lie exactly on a circle, so fitting the simplified
@@ -205,8 +267,14 @@ pub fn reconstruct_contour(
     }
 
     if closed {
+        // Noisy edges (JPEG, anti-aliasing) leave more Douglas-Peucker
+        // vertices than the polygon budget, so a triangle falls through to
+        // Bézier curves and its straight edges bulge. Scale the polygon
+        // tolerance with the shape: 0.5% of the diagonal snaps a large
+        // triangle to its three corners, while a small glyph keeps its detail.
+        let polygon_tolerance = options.tolerance.max(diagonal * 0.005);
         if let Some(vertices) =
-            detect_polygon(&simplified, options.tolerance, options.polygon_max_vertices)
+            detect_polygon(&simplified, polygon_tolerance, options.polygon_max_vertices)
         {
             return ReconstructionResult {
                 svg: polygon_svg(&vertices),
@@ -260,22 +328,111 @@ fn centroid(points: &[Point]) -> Option<Point> {
     Some(Point::new(sx / n, sy / n))
 }
 
-/// Reconstruct every contour of one drawing.
+/// Bounding box of one contour in source coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BBox {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+}
+
+impl BBox {
+    fn from_points(points: &[Point]) -> Self {
+        let (min_x, min_y, max_x, max_y) = bounding_box(points);
+        Self {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        }
+    }
+
+    fn width(self) -> f64 {
+        self.max_x - self.min_x
+    }
+
+    fn height(self) -> f64 {
+        self.max_y - self.min_y
+    }
+
+    fn area(self) -> f64 {
+        self.width().max(0.0) * self.height().max(0.0)
+    }
+
+    fn center(self) -> Point {
+        Point::new(
+            (self.min_x + self.max_x) / 2.0,
+            (self.min_y + self.max_y) / 2.0,
+        )
+    }
+
+    fn contains(self, other: Self) -> bool {
+        self.min_x <= other.min_x + 1e-9
+            && self.min_y <= other.min_y + 1e-9
+            && self.max_x >= other.max_x - 1e-9
+            && self.max_y >= other.max_y - 1e-9
+    }
+}
+
+/// Per-contour structure used by the design-intent pass.
 ///
-/// Beyond fitting each contour, this applies the design-intent pass: shapes
-/// nested inside a circle are snapped to its centre, because a triangle drawn
-/// "inside a ring" is meant concentric even when the pixels are a few units off.
-pub fn reconstruct_contours(
-    contours: &[Vec<Point>],
-    options: ReconstructionOptions,
-) -> Vec<ReconstructionResult> {
-    let mut results: Vec<ReconstructionResult> = contours
+/// A contour nested inside another contour's bounding box is treated as part
+/// of that shape: a letter counter, or a hole. Moves always apply to the whole
+/// group, so a baseline-snapped `O` keeps its hole in place.
+struct ContourInfo {
+    bbox: BBox,
+    parent: Option<usize>,
+    children: Vec<usize>,
+    depth: usize,
+}
+
+fn contour_infos(contours: &[Vec<Point>]) -> Vec<ContourInfo> {
+    let boxes: Vec<BBox> = contours
         .iter()
-        .map(|contour| reconstruct_contour(contour, options))
+        .map(|points| BBox::from_points(points))
         .collect();
-    snap_to_containers(&mut results);
-    snap_shared_axes(&mut results);
-    results
+    let mut infos: Vec<ContourInfo> = boxes
+        .iter()
+        .map(|bbox| ContourInfo {
+            bbox: *bbox,
+            parent: None,
+            children: Vec::new(),
+            depth: 0,
+        })
+        .collect();
+
+    for index in 0..boxes.len() {
+        let mut best: Option<usize> = None;
+        for candidate in 0..boxes.len() {
+            if candidate == index || !boxes[candidate].contains(boxes[index]) {
+                continue;
+            }
+            // Equal boxes are duplicate contours, not parent and child;
+            // nesting needs strictly more area to avoid a cycle.
+            if boxes[candidate].area() <= boxes[index].area() + 1e-9 {
+                continue;
+            }
+            if best.is_none_or(|current| boxes[candidate].area() < boxes[current].area()) {
+                best = Some(candidate);
+            }
+        }
+        infos[index].parent = best;
+        if let Some(parent) = best {
+            infos[parent].children.push(index);
+        }
+    }
+
+    for index in 0..infos.len() {
+        let mut depth = 0;
+        let mut cursor = infos[index].parent;
+        while let Some(parent) = cursor {
+            depth += 1;
+            cursor = infos[parent].parent;
+        }
+        infos[index].depth = depth;
+    }
+    infos
 }
 
 fn shape_center(reconstruction: &Reconstruction) -> Option<Point> {
@@ -298,10 +455,14 @@ fn shifted_point(point: Point, delta: Point) -> Point {
     Point::new(point.x + delta.x, point.y + delta.y)
 }
 
-/// Move a shape by `delta` and re-render its SVG.
+fn default_point() -> Point {
+    Point::new(0.0, 0.0)
+}
+
+/// Move a reconstruction by `delta` and re-render its SVG.
 ///
-/// Line primitives are deliberately excluded: their extent depends on the
-/// original contour, which is not kept here.
+/// Line primitives are not handled: their extent depends on the source
+/// contour, which is not kept here.
 fn shift_reconstruction(result: &mut ReconstructionResult, delta: Point) -> bool {
     match &mut result.reconstruction {
         Reconstruction::Primitive(Primitive::Circle { circle, rms_error }) => {
@@ -350,41 +511,224 @@ fn shift_reconstruction(result: &mut ReconstructionResult, delta: Point) -> bool
     true
 }
 
-fn default_point() -> Point {
-    Point::new(0.0, 0.0)
+/// All contour indices that move together with `root`.
+fn group_members(infos: &[ContourInfo], root: usize) -> Vec<usize> {
+    let mut members = Vec::new();
+    let mut stack = vec![root];
+    while let Some(index) = stack.pop() {
+        members.push(index);
+        stack.extend(infos[index].children.iter().copied());
+    }
+    members
+}
+
+/// Translate a shape and its nested parts.
+///
+/// Line primitives are skipped: their rendered extent comes from the source
+/// contour, which is not kept, so a moved line would keep its old endpoints.
+fn move_group(
+    results: &mut [ReconstructionResult],
+    infos: &[ContourInfo],
+    root: usize,
+    delta: Point,
+) {
+    if delta.x.abs() < 1e-9 && delta.y.abs() < 1e-9 {
+        return;
+    }
+    let members = group_members(infos, root);
+    if members.iter().any(|&index| {
+        matches!(
+            results[index].reconstruction,
+            Reconstruction::Primitive(Primitive::Line { .. })
+        )
+    }) {
+        return;
+    }
+    for index in members {
+        shift_reconstruction(&mut results[index], delta);
+    }
+}
+
+/// Detect horizontal text rows among top-level contours.
+///
+/// A row needs at least three shapes of similar height whose bottoms agree
+/// within 15% of the height, following each other horizontally. Three is the
+/// minimum where a "row" is statistically meaningful: two icons side by side
+/// are a composition, three letters on one baseline are text.
+fn detect_text_rows(infos: &[ContourInfo]) -> Vec<Vec<usize>> {
+    let top_level: Vec<usize> = (0..infos.len())
+        .filter(|&index| infos[index].parent.is_none())
+        .collect();
+    let mut used = vec![false; infos.len()];
+    let mut rows = Vec::new();
+
+    for &seed in &top_level {
+        if used[seed] {
+            continue;
+        }
+        let seed_box = infos[seed].bbox;
+        let seed_height = seed_box.height();
+        if seed_height < 2.0 {
+            continue;
+        }
+
+        let mut group = vec![seed];
+        for &index in &top_level {
+            if index == seed || used[index] {
+                continue;
+            }
+            let candidate = infos[index].bbox;
+            let height = candidate.height();
+            if height <= 0.0 {
+                continue;
+            }
+            let ratio = height / seed_height;
+            if !(0.55..=1.8).contains(&ratio) {
+                continue;
+            }
+            if (candidate.max_y - seed_box.max_y).abs() > 0.15 * seed_height.max(height) {
+                continue;
+            }
+            group.push(index);
+        }
+        if group.len() < 3 {
+            continue;
+        }
+
+        group.sort_by(|&a, &b| {
+            infos[a]
+                .bbox
+                .min_x
+                .partial_cmp(&infos[b].bbox.min_x)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut heights: Vec<f64> = group
+            .iter()
+            .map(|&index| infos[index].bbox.height())
+            .collect();
+        heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median_height = heights[heights.len() / 2];
+
+        let mut start = 0;
+        while start < group.len() {
+            let mut end = start + 1;
+            while end < group.len() {
+                let gap = infos[group[end]].bbox.min_x - infos[group[end - 1]].bbox.max_x;
+                if gap > 2.5 * median_height {
+                    break;
+                }
+                end += 1;
+            }
+            if end - start >= 3 {
+                for index in &group[start..end] {
+                    used[*index] = true;
+                }
+                rows.push(group[start..end].to_vec());
+            }
+            start = end;
+        }
+    }
+    rows
+}
+
+/// Snap each text row to one shared baseline and return its glyph indices.
+///
+/// Centres are intentionally not aligned: `O` and `L` have different centre
+/// heights even when they sit on the same baseline. Only the bottom edge is
+/// typographic, and only near-miss glyphs move - descenders (`g`, `y`) sit
+/// farther down than 12% of the row height and stay untouched.
+fn snap_text_baselines(
+    results: &mut [ReconstructionResult],
+    infos: &[ContourInfo],
+    rows: &[Vec<usize>],
+) -> HashSet<usize> {
+    let mut glyphs = HashSet::new();
+    for row in rows {
+        let mut bottoms: Vec<f64> = row.iter().map(|&index| infos[index].bbox.max_y).collect();
+        bottoms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let baseline = bottoms[bottoms.len() / 2];
+
+        let mut heights: Vec<f64> = row
+            .iter()
+            .map(|&index| infos[index].bbox.height())
+            .collect();
+        heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median_height = heights[heights.len() / 2];
+
+        for &index in row {
+            glyphs.insert(index);
+            let delta = baseline - infos[index].bbox.max_y;
+            if delta.abs() > 1e-9 && delta.abs() <= 0.12 * median_height {
+                move_group(results, infos, index, Point::new(0.0, delta));
+            }
+        }
+    }
+    glyphs
 }
 
 /// Snap shapes that sit inside a circle to its centre.
 ///
-/// The tolerance is 15% of the radius: anything closer is treated as a drawing
-/// imprecision, anything farther is treated as an intentional composition.
-fn snap_to_containers(results: &mut [ReconstructionResult]) {
-    let circles: Vec<Circle> = results
+/// Restricted to substantial shapes: a triangle inside a ring is meant
+/// concentric, a letter inside a badge is not. A shape must cover at least 15%
+/// of the circle's bounding box and sit within 12% of the radius, otherwise it
+/// is treated as intentional placement.
+fn snap_to_containers(
+    results: &mut [ReconstructionResult],
+    infos: &[ContourInfo],
+    glyphs: &HashSet<usize>,
+) {
+    let circles: Vec<(usize, Circle)> = results
         .iter()
-        .filter_map(|result| match &result.reconstruction {
-            Reconstruction::Primitive(Primitive::Circle { circle, .. }) => Some(*circle),
+        .enumerate()
+        .filter_map(|(index, result)| match &result.reconstruction {
+            Reconstruction::Primitive(Primitive::Circle { circle, .. }) => Some((index, *circle)),
             _ => None,
         })
         .collect();
     if circles.is_empty() {
         return;
     }
+    let circle_indices: HashSet<usize> = circles.iter().map(|(index, _)| *index).collect();
 
-    for result in results.iter_mut() {
-        if matches!(
-            result.reconstruction,
-            Reconstruction::Primitive(Primitive::Circle { .. })
-        ) {
+    // A nested detail (a hole in a letter) belongs to its parent and must not
+    // be pulled to the circle centre on its own. A shape nested directly in a
+    // circle is independent artwork and may be centred.
+    let candidates: Vec<usize> = (0..infos.len())
+        .filter(|&index| {
+            infos[index].parent.is_none()
+                || infos[index]
+                    .parent
+                    .is_some_and(|parent| circle_indices.contains(&parent))
+        })
+        .collect();
+    for index in candidates {
+        if glyphs.contains(&index)
+            || matches!(
+                results[index].reconstruction,
+                Reconstruction::Primitive(Primitive::Circle { .. })
+            )
+        {
             continue;
         }
-        let Some(center) = shape_center(&result.reconstruction) else {
-            continue;
-        };
-        for circle in &circles {
+        let bbox = infos[index].bbox;
+        let center = shape_center(&results[index].reconstruction).unwrap_or_else(|| bbox.center());
+        for (_, circle) in &circles {
+            let circle_bbox = BBox {
+                min_x: circle.center.x - circle.radius,
+                min_y: circle.center.y - circle.radius,
+                max_x: circle.center.x + circle.radius,
+                max_y: circle.center.y + circle.radius,
+            };
+            if !circle_bbox.contains(bbox) {
+                continue;
+            }
+            if bbox.area() < 0.15 * circle_bbox.area() {
+                continue;
+            }
             let distance = center.distance_to(circle.center);
-            if distance > 1e-9 && distance < circle.radius * 0.15 {
+            if distance > 1e-9 && distance < circle.radius * 0.12 {
                 let delta = Point::new(circle.center.x - center.x, circle.center.y - center.y);
-                shift_reconstruction(result, delta);
+                move_group(results, infos, index, delta);
                 break;
             }
         }
@@ -393,14 +737,17 @@ fn snap_to_containers(results: &mut [ReconstructionResult]) {
 
 /// Snap shapes that already agree on an axis onto one shared row or column.
 ///
-/// Graphic designers place a wordmark and its icon on one baseline, siblings in
-/// one column. Only centres that already agree within 2% of the drawing span are
-/// merged, so loose compositions stay untouched.
-fn snap_shared_axes(results: &mut [ReconstructionResult]) {
-    let entries: Vec<(usize, Point)> = results
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| shape_center(&r.reconstruction).map(|c| (i, c)))
+/// Text rows are excluded (they are handled by baseline alignment), and only
+/// centres that already agree within 2% of the drawing span are merged, so a
+/// loose composition stays untouched.
+fn snap_shared_axes(
+    results: &mut [ReconstructionResult],
+    infos: &[ContourInfo],
+    glyphs: &HashSet<usize>,
+) {
+    let entries: Vec<(usize, Point)> = (0..infos.len())
+        .filter(|&index| infos[index].parent.is_none() && !glyphs.contains(&index))
+        .map(|index| (index, infos[index].bbox.center()))
         .collect();
     if entries.len() < 2 {
         return;
@@ -413,11 +760,10 @@ fn snap_shared_axes(results: &mut [ReconstructionResult]) {
     let span = (max_x - min_x).max(max_y - min_y).max(1.0);
     let tolerance = span * 0.02;
 
-    // Group by y (a row) and by x (a column), align each group to its mean.
     for axis in [0, 1] {
         let mut values: Vec<(usize, f64)> = entries
             .iter()
-            .map(|(i, c)| (*i, if axis == 0 { c.y } else { c.x }))
+            .map(|(index, center)| (*index, if axis == 0 { center.y } else { center.x }))
             .collect();
         values.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -428,22 +774,46 @@ fn snap_shared_axes(results: &mut [ReconstructionResult]) {
                 end += 1;
             }
             if end - start >= 2 {
-                let mean: f64 =
-                    values[start..end].iter().map(|v| v.1).sum::<f64>() / (end - start) as f64;
+                let mean: f64 = values[start..end].iter().map(|value| value.1).sum::<f64>()
+                    / (end - start) as f64;
                 for (index, value) in &values[start..end] {
                     let delta = if axis == 0 {
                         Point::new(0.0, mean - value)
                     } else {
                         Point::new(mean - value, 0.0)
                     };
-                    if delta.x.abs() > 1e-9 || delta.y.abs() > 1e-9 {
-                        shift_reconstruction(&mut results[*index], delta);
-                    }
+                    move_group(results, infos, *index, delta);
                 }
             }
             start = end;
         }
     }
+}
+
+/// Reconstruct every contour of one drawing.
+///
+/// Beyond fitting each contour, this applies the design-intent pass: text rows
+/// share a baseline, shapes nested in a circle are centred, and elements that
+/// already agree on an axis are aligned. Set `design_passes` to false for
+/// colour layers, where every shape must stay registered with its mask.
+pub fn reconstruct_contours(
+    contours: &[Vec<Point>],
+    options: ReconstructionOptions,
+) -> Vec<ReconstructionResult> {
+    let mut results: Vec<ReconstructionResult> = contours
+        .iter()
+        .map(|contour| reconstruct_contour(contour, options))
+        .collect();
+    if !options.design_passes || results.len() < 2 {
+        return results;
+    }
+
+    let infos = contour_infos(contours);
+    let rows = detect_text_rows(&infos);
+    let glyphs = snap_text_baselines(&mut results, &infos, &rows);
+    snap_to_containers(&mut results, &infos, &glyphs);
+    snap_shared_axes(&mut results, &infos, &glyphs);
+    results
 }
 
 #[cfg(test)]
@@ -545,6 +915,36 @@ mod tests {
         let result = reconstruct_contour(&points, options);
         assert_eq!(result.method, "polyline");
         assert!(result.svg.contains(" L "));
+    }
+
+    #[test]
+    fn noisy_triangle_snaps_to_three_corners() {
+        // A hand-drawn triangle whose edges wobble by 0.6 px: the flat
+        // tolerance leaves too many vertices, the curve stage bulges the
+        // edges. Scale-aware polygon tolerance must recover the three corners.
+        let base = dense_polygon(
+            &[
+                Point::new(0.0, 200.0),
+                Point::new(100.0, 0.0),
+                Point::new(200.0, 200.0),
+            ],
+            60,
+        );
+        let points: Vec<Point> = base
+            .iter()
+            .enumerate()
+            .map(|(index, point)| {
+                let wobble = if index % 2 == 0 { 0.6 } else { -0.6 };
+                Point::new(point.x + wobble * 0.3, point.y + wobble)
+            })
+            .collect();
+
+        let result = reconstruct_contour(&points, ReconstructionOptions::default());
+        assert_eq!(result.method, "polygon", "got {:?}", result.reconstruction);
+        match result.reconstruction {
+            Reconstruction::Polygon(vertices) => assert_eq!(vertices.len(), 3),
+            other => panic!("expected polygon, got {other:?}"),
+        }
     }
 
     #[test]
@@ -675,6 +1075,133 @@ mod tests {
         assert!((centre.y - 110.0).abs() < 1e-6, "y was {}", centre.y);
     }
 
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64, per_edge: usize) -> Vec<Point> {
+        dense_polygon(
+            &[
+                Point::new(x0, y0),
+                Point::new(x1, y0),
+                Point::new(x1, y1),
+                Point::new(x0, y1),
+            ],
+            per_edge,
+        )
+    }
+
+    #[test]
+    fn text_row_shares_a_baseline_not_a_centre() {
+        // Three letters of different heights whose bottoms are 1-2 px off.
+        let letters = [
+            rect(0.0, 60.0, 30.0, 100.0, 10),   // tall
+            rect(60.0, 72.0, 90.0, 102.0, 10),  // short
+            rect(120.0, 59.0, 150.0, 99.0, 10), // tall
+        ];
+        let results = reconstruct_contours(&letters, ReconstructionOptions::default());
+
+        let centres: Vec<Point> = results
+            .iter()
+            .map(|r| shape_center(&r.reconstruction).expect("centre"))
+            .collect();
+        let bottoms: Vec<f64> = results
+            .iter()
+            .map(|r| match &r.reconstruction {
+                Reconstruction::Polygon(points) => {
+                    points.iter().map(|p| p.y).fold(f64::MIN, f64::max)
+                }
+                other => panic!("expected polygon, got {other:?}"),
+            })
+            .collect();
+
+        assert!(
+            bottoms.iter().all(|y| (y - 100.0).abs() < 1e-6),
+            "bottoms were {bottoms:?}"
+        );
+        assert!(
+            (centres[0].y - centres[1].y).abs() > 1.0,
+            "different-height letters must not share a centre"
+        );
+    }
+
+    #[test]
+    fn descender_is_left_on_its_own_baseline() {
+        let letters = [
+            rect(0.0, 60.0, 30.0, 100.0, 10),
+            rect(60.0, 60.0, 90.0, 100.0, 10),
+            rect(120.0, 60.0, 150.0, 100.0, 10),
+            rect(180.0, 88.0, 210.0, 118.0, 10), // descender, 18 px below
+        ];
+        let results = reconstruct_contours(&letters, ReconstructionOptions::default());
+        let bottoms: Vec<f64> = results
+            .iter()
+            .map(|r| match &r.reconstruction {
+                Reconstruction::Polygon(points) => {
+                    points.iter().map(|p| p.y).fold(f64::MIN, f64::max)
+                }
+                other => panic!("expected polygon, got {other:?}"),
+            })
+            .collect();
+
+        assert!(
+            (bottoms[3] - 118.0).abs() < 1e-6,
+            "descender moved: {bottoms:?}"
+        );
+    }
+
+    #[test]
+    fn glyph_inside_a_badge_is_not_centred() {
+        // A small mark near the centre of a big ring is decoration, not a
+        // shape that should be pulled onto the circle centre.
+        let ring = dense_circle(100.0, 100.0, 60.0, 72);
+        let mark = rect(96.0, 100.0, 104.0, 108.0, 4);
+
+        let results = reconstruct_contours(&[ring, mark], ReconstructionOptions::default());
+        let centre = shape_center(&results[1].reconstruction).expect("centre");
+        assert!((centre.y - 104.0).abs() < 0.2, "mark moved to {centre:?}");
+    }
+
+    #[test]
+    fn counter_moves_with_its_letter() {
+        // Each O is an outer square plus an inner hole. Aligning the baseline
+        // must move the hole with its letter.
+        let mut contours = Vec::new();
+        for (x, y) in [(0.0, 60.0), (60.0, 61.0), (120.0, 60.0)] {
+            contours.push(rect(x, y, x + 40.0, y + 40.0, 10));
+            contours.push(rect(x + 14.0, y + 14.0, x + 26.0, y + 26.0, 4));
+        }
+
+        let results = reconstruct_contours(&contours, ReconstructionOptions::default());
+        let inner_bottoms: Vec<f64> = (1..6)
+            .step_by(2)
+            .map(|index| match &results[index].reconstruction {
+                Reconstruction::Polygon(points) => {
+                    points.iter().map(|p| p.y).fold(f64::MIN, f64::max)
+                }
+                other => panic!("expected polygon, got {other:?}"),
+            })
+            .collect();
+
+        assert!(
+            inner_bottoms.iter().all(|y| (y - 86.0).abs() < 1e-6),
+            "holes did not follow their letters: {inner_bottoms:?}"
+        );
+    }
+
+    #[test]
+    fn design_passes_can_be_disabled_for_colour_layers() {
+        let left = rect(0.0, 100.0, 40.0, 140.0, 10);
+        let right = rect(200.0, 103.0, 240.0, 143.0, 10);
+        let options = ReconstructionOptions {
+            design_passes: false,
+            ..Default::default()
+        };
+
+        let results = reconstruct_contours(&[left, right], options);
+        let centres: Vec<Point> = results
+            .iter()
+            .map(|r| shape_center(&r.reconstruction).expect("centre"))
+            .collect();
+        assert!((centres[0].y - centres[1].y).abs() > 1.0);
+    }
+
     #[test]
     fn empty_input_is_empty() {
         let result = reconstruct_contour(&[], Default::default());
@@ -694,5 +1221,32 @@ mod tests {
         let result = reconstruct_contour(&points, Default::default());
         assert_eq!(result.method, "ellipse");
         assert!(result.svg.starts_with("<ellipse"));
+    }
+
+    #[test]
+    fn rotated_ellipse_has_baked_coordinates_not_a_transform() {
+        let angle = 0.5_f64;
+        let (cos, sin) = (angle.cos(), angle.sin());
+        let mut points: Vec<Point> = (0..72)
+            .map(|i| {
+                let t = i as f64 / 72.0 * std::f64::consts::TAU;
+                let local_x = 50.0 * t.cos();
+                let local_y = 20.0 * t.sin();
+                Point::new(
+                    100.0 + local_x * cos - local_y * sin,
+                    100.0 + local_x * sin + local_y * cos,
+                )
+            })
+            .collect();
+        points.push(points[0]);
+
+        let result = reconstruct_contour(&points, Default::default());
+        assert_eq!(result.method, "ellipse");
+        assert!(
+            !result.svg.contains("transform"),
+            "export must not need a transform: {}",
+            result.svg
+        );
+        assert!(result.svg.starts_with("<path"));
     }
 }

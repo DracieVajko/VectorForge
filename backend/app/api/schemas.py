@@ -160,22 +160,22 @@ class ReconstructRequest(BaseModel):
         default="mono",
         description="mono = one binary mask; color = quantize into colour layers",
     )
-    colors: int = Field(default=12, ge=2, le=64, description="colour layers in color mode")
+    colors: int = Field(default=16, ge=2, le=64, description="colour layers in color mode")
     threshold: int = Field(default=128, ge=0, le=255)
     invert: bool | None = Field(
         default=None,
         description="None detects the background automatically; set explicitly to override",
     )
-    max_side: int = Field(default=1024, ge=64, le=4096)
+    max_side: int = Field(default=2048, ge=64, le=4096)
     min_area: float = Field(default=20.0, ge=0.0)
-    min_area_ratio: float = Field(default=0.00015, ge=0.0, le=0.5)
-    simplify_tolerance: float = Field(default=0.5, ge=0.0)
+    min_area_ratio: float = Field(default=0.00005, ge=0.0, le=0.5)
+    simplify_tolerance: float = Field(default=0.0, ge=0.0)
     tolerance: float = Field(default=0.75, ge=0.0)
     polygon_max_vertices: int = Field(default=12, ge=3, le=64)
     fit_curves: bool = True
     bezier_error: float = Field(default=1.0, ge=0.01)
     merge_distance: int = Field(
-        default=28, ge=0, le=255, description="colours closer than this merge in color mode"
+        default=12, ge=0, le=255, description="colours closer than this merge in color mode"
     )
     denoise: int = Field(default=3, ge=0, le=9, description="median filter size, 0 disables")
     fill: bool = Field(

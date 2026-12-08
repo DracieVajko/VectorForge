@@ -90,12 +90,24 @@ what makes text legible and ring logos look like the original.
 
 `mode: "color"` (the UI's **Color** button) keeps the artwork's colours:
 
-1. reduce the image to a palette (16 by default, median cut),
-2. merge palette entries closer than `merge_distance` so one background does
-   not become four near-identical dark layers,
-3. trace one mask per remaining colour,
-4. paint the dominant border colour as a plain `<rect>`,
-5. emit one compound, even-odd filled `<path>` per colour.
+1. reduce the image to a palette (16 by default) with Pillow's **max-coverage**
+   quantizer, which keeps rare high-contrast colours (white wordmarks, brand
+   accents) that median cut averaged into the background,
+2. merge palette entries that are perceptually the same colour (OkLab distance
+   <= 0.09 with a hue guard, so dark navy never folds into dark olive),
+3. fold anti-aliasing shades (less than 0.2% of the image) into the nearest real
+   colour in OkLab,
+4. clean each colour mask with a 3x3 rank filter that removes one-pixel JPEG
+   seams but keeps two-pixel glyph strokes,
+5. trace one mask per remaining colour at native resolution (up to 2048 px),
+6. paint the **sampled border colour** as a plain `<rect>` - not the palette
+   entry, which may be a different dark shade,
+7. emit one compound, even-odd filled `<path>` per colour.
+
+Colour layers deliberately skip the design-intent translation pass: each layer
+is a fragment of one drawing, so moving a fragment opens a crack between fills.
+Shape inference (circles, ellipses, polygons, straight Bézier runs) still runs
+per contour, and counters (`O`, `A`, `e`) are kept even below the speckle floor.
 
 Each colour becomes its own editable layer with a real `fill`, absolute path
 commands and no transforms - Illustrator, Affinity, Inkscape and Blender all

@@ -22,6 +22,7 @@ struct Options {
     polygon_max_vertices: Option<usize>,
     fit_curves: Option<bool>,
     bezier_error: Option<f64>,
+    design_passes: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,6 +72,10 @@ fn run(input: &str) -> Result<String, String> {
             .options
             .bezier_error
             .unwrap_or(defaults.bezier_error),
+        design_passes: request
+            .options
+            .design_passes
+            .unwrap_or(defaults.design_passes),
     };
 
     let mut summary = Summary::default();

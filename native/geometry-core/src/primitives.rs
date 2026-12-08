@@ -39,6 +39,20 @@ fn centroid(points: &[Point]) -> Point {
     Point::new(sum_x / n, sum_y / n)
 }
 
+fn bounding_box(points: &[Point]) -> (f64, f64, f64, f64) {
+    points.iter().fold(
+        (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
+        |(min_x, min_y, max_x, max_y), p| {
+            (
+                min_x.min(p.x),
+                min_y.min(p.y),
+                max_x.max(p.x),
+                max_y.max(p.y),
+            )
+        },
+    )
+}
+
 fn solve_3x3(m: [[f64; 3]; 3], rhs: [f64; 3]) -> Option<[f64; 3]> {
     let det = |a: [[f64; 3]; 3]| {
         a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
@@ -165,16 +179,51 @@ pub fn detect_primitive(points: &[Point], tolerance: f64) -> Option<Primitive> {
         }
     }
     if points.len() >= 3 {
-        if let Some(circle) = fit_circle(points) {
-            let rms_error = circle_rms_error(circle, points);
-            if rms_error <= tolerance {
-                return Some(Primitive::Circle { circle, rms_error });
+        // Primitive fitting needs a densely sampled contour. A contour that
+        // was reduced to its four corners (a thin stroke, a rectangle) has all
+        // corners on one circle, so it would fit a circle with zero error and
+        // a radius far larger than the stroke. Requiring eight samples keeps
+        // rectangles and stems in the polygon stage.
+        let (min_x, min_y, max_x, max_y) = bounding_box(points);
+        let width = max_x - min_x;
+        let height = max_y - min_y;
+        let extent = width.max(height).max(1e-9);
+        let aspect = width.min(height) / extent;
+
+        if points.len() >= 8 {
+            if let Some(circle) = fit_circle(points) {
+                let rms_error = circle_rms_error(circle, points);
+                // A full circle has a square bounding box and its radius is
+                // half of it. This rejects a deceptively good fit to a short
+                // arc or to a degenerate contour.
+                if aspect >= 0.75
+                    && (circle.radius - extent / 2.0).abs() <= tolerance + 0.02 * extent
+                    && rms_error <= tolerance
+                {
+                    return Some(Primitive::Circle { circle, rms_error });
+                }
             }
-        }
-        if let Some(ellipse) = fit_ellipse(points) {
-            let rms_error = ellipse_rms_error(ellipse, points);
-            if rms_error <= tolerance {
-                return Some(Primitive::Ellipse { ellipse, rms_error });
+            if let Some(ellipse) = fit_ellipse(points) {
+                let rms_error = ellipse_rms_error(ellipse, points);
+                // A true ellipse fills its own bounding box: the axis-aligned
+                // extent of the rotated ellipse equals the point bbox. A `D`
+                // with a straight stem reduces to two corner points and can
+                // otherwise be fitted by an oversized ellipse, rounding the
+                // stem away.
+                let cos = ellipse.rotation.cos().abs();
+                let sin = ellipse.rotation.sin().abs();
+                let half_width = ((ellipse.rx * cos).powi(2) + (ellipse.ry * sin).powi(2)).sqrt();
+                let half_height = ((ellipse.rx * sin).powi(2) + (ellipse.ry * cos).powi(2)).sqrt();
+                let allowance = tolerance + 0.05 * extent;
+                let fills_bbox = (half_width - width / 2.0).abs() <= allowance
+                    && (half_height - height / 2.0).abs() <= allowance;
+                let center_inside = ellipse.center.x >= min_x - tolerance
+                    && ellipse.center.x <= max_x + tolerance
+                    && ellipse.center.y >= min_y - tolerance
+                    && ellipse.center.y <= max_y + tolerance;
+                if rms_error <= tolerance && fills_bbox && center_inside {
+                    return Some(Primitive::Ellipse { ellipse, rms_error });
+                }
             }
         }
     }
@@ -235,6 +284,23 @@ mod tests {
     }
 
     #[test]
+    fn four_corner_strip_is_not_a_circle() {
+        // A thin stem reduced to its four corners: all corners lie exactly on
+        // one circle, so the fit has zero error. It must stay a polygon; a
+        // circle here covered the letter it belonged to.
+        let strip = [
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+            Point::new(4.0, 34.0),
+            Point::new(0.0, 34.0),
+        ];
+        assert!(
+            detect_primitive(&strip, 0.75).is_none(),
+            "a four-corner strip must not become a primitive"
+        );
+    }
+
+    #[test]
     fn detect_returns_ellipse_for_oval_contour() {
         let points: Vec<Point> = (0..64)
             .map(|i| {
@@ -254,6 +320,34 @@ mod tests {
             }
             other => panic!("expected ellipse, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn letter_d_straight_stem_is_not_an_ellipse() {
+        // A `D` traced at low resolution: the straight left stem survives as
+        // just its two corners, the rest is a curved bowl. A free ellipse fit
+        // touched those corners and the bowl, then rounded the stem away.
+        let points = [
+            (1011.0, 1438.0),
+            (1034.0, 1437.0),
+            (1036.0, 1439.0),
+            (1044.0, 1441.0),
+            (1049.0, 1446.0),
+            (1053.0, 1454.0),
+            (1053.0, 1464.0),
+            (1049.0, 1472.0),
+            (1042.0, 1479.0),
+            (1038.0, 1479.0),
+            (1036.0, 1481.0),
+            (1011.0, 1480.0),
+            (1011.0, 1440.0),
+        ]
+        .map(|(x, y)| Point::new(x, y));
+
+        assert!(
+            detect_primitive(&points, 0.75).is_none(),
+            "a letter D must not become an ellipse"
+        );
     }
 
     #[test]

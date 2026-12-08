@@ -31,7 +31,7 @@ class ReconstructionOptions:
     threshold: int = 128
     invert: bool | None = None  # None = detect the background automatically
     auto_invert: bool = True
-    max_side: int = 1024
+    max_side: int = 2048
     min_area: float = 20.0
     simplify_tolerance: float = 0.5
     tolerance: float = 0.75
@@ -157,10 +157,10 @@ def reconstruct_color_bytes(
     data: bytes,
     *,
     colors: int = 16,
-    max_side: int = 768,
-    min_area_ratio: float = 0.00015,
-    simplify_tolerance: float = 0.4,
-    merge_distance: int = 28,
+    max_side: int = 2048,
+    min_area_ratio: float = 0.00005,
+    simplify_tolerance: float = 0.0,
+    merge_distance: int = 12,
     denoise: int = 3,
     tolerance: float = 0.75,
 ) -> ColorTraceResult:
@@ -189,7 +189,13 @@ def reconstruct_color_bytes(
                 simplify_tolerance=simplify_tolerance,
                 merge_distance=merge_distance,
                 denoise=denoise,
-                native_options={"tolerance": tolerance},
+                native_options={
+                    "tolerance": tolerance,
+                    # Colour layers are fragments of one artwork: translating a
+                    # fragment opens a crack between fills. Geometry inference
+                    # (full circles, clean curves) still runs per contour.
+                    "design_passes": False,
+                },
             )
         except (ColorTraceError, ValueError) as exc:
             raise ReconstructionError(str(exc)) from exc

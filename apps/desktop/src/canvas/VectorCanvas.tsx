@@ -127,6 +127,7 @@ export default function VectorCanvas() {
   const [colorCount, setColorCount] = useState(16);
   const [transparent, setTransparent] = useState(false);
   const [gradients, setGradients] = useState(true);
+  const [smoothing, setSmoothing] = useState(50);
   const [artworkSvg, setArtworkSvg] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -266,6 +267,7 @@ export default function VectorCanvas() {
         max_side: 2048,
         transparent_background: transparent,
         gradients,
+        smoothing: smoothing / 100,
       });
       setArtworkSvg(result.svg);
 
@@ -437,6 +439,23 @@ export default function VectorCanvas() {
             </label>
           </>
         )}
+
+        <label
+          className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]"
+          title="0 keeps every detail; 100 merges colours and smooths curves into fewer shapes"
+        >
+          smoothing
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={smoothing}
+            onChange={(e) => setSmoothing(Number(e.target.value))}
+            className="w-20 accent-[var(--vf-accent)]"
+          />
+          <span className="w-6 text-center">{smoothing}</span>
+        </label>
 
         <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
           <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-[var(--vf-accent)]" />

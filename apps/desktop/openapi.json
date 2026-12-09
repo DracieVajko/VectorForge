@@ -583,6 +583,16 @@
             "type": "string",
             "title": "Path Data",
             "default": ""
+          },
+          "fill": {
+            "type": "string",
+            "title": "Fill",
+            "default": ""
+          },
+          "defs": {
+            "type": "string",
+            "title": "Defs",
+            "default": ""
           }
         },
         "type": "object",
@@ -1165,7 +1175,7 @@
             "minimum": 2.0,
             "title": "Colors",
             "description": "colour layers in color mode",
-            "default": 12
+            "default": 16
           },
           "threshold": {
             "type": "integer",
@@ -1191,7 +1201,7 @@
             "maximum": 4096.0,
             "minimum": 64.0,
             "title": "Max Side",
-            "default": 1024
+            "default": 2048
           },
           "min_area": {
             "type": "number",
@@ -1204,13 +1214,13 @@
             "maximum": 0.5,
             "minimum": 0.0,
             "title": "Min Area Ratio",
-            "default": 0.00015
+            "default": 1e-05
           },
           "simplify_tolerance": {
             "type": "number",
             "minimum": 0.0,
             "title": "Simplify Tolerance",
-            "default": 0.5
+            "default": 0.0
           },
           "tolerance": {
             "type": "number",
@@ -1234,7 +1244,7 @@
             "type": "number",
             "minimum": 0.01,
             "title": "Bezier Error",
-            "default": 1.0
+            "default": 1.25
           },
           "merge_distance": {
             "type": "integer",
@@ -1242,7 +1252,19 @@
             "minimum": 0.0,
             "title": "Merge Distance",
             "description": "colours closer than this merge in color mode",
-            "default": 28
+            "default": 12
+          },
+          "transparent_background": {
+            "type": "boolean",
+            "title": "Transparent Background",
+            "description": "cut the detected background out instead of painting it",
+            "default": false
+          },
+          "gradients": {
+            "type": "boolean",
+            "title": "Gradients",
+            "description": "paint a fitted gradient background instead of one flat colour",
+            "default": true
           },
           "denoise": {
             "type": "integer",
@@ -1251,6 +1273,20 @@
             "title": "Denoise",
             "description": "median filter size, 0 disables",
             "default": 3
+          },
+          "smoothing": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smoothing",
+            "description": "0 keeps every detail, 0.5 is the tuned default, 1 merges colours and smooths curves aggressively"
           },
           "fill": {
             "type": "boolean",

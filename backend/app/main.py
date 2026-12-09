@@ -246,6 +246,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                     tolerance=payload.tolerance,
                     transparent=payload.transparent_background,
                     gradients=payload.gradients,
+                    smoothing=payload.smoothing,
                 )
                 return ReconstructResponse(
                     svg=colour_result.svg,
@@ -286,6 +287,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
                     bezier_error=payload.bezier_error,
                     fill=payload.fill,
                     fill_color=payload.fill_color,
+                    smoothing=payload.smoothing,
                 ),
             )
         except ReconstructionError as exc:

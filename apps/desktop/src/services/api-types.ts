@@ -582,6 +582,11 @@ export interface components {
              */
             denoise: number;
             /**
+             * Smoothing
+             * @description 0 keeps every detail, 0.5 is the tuned default, 1 merges colours and smooths curves aggressively
+             */
+            smoothing?: number | null;
+            /**
              * Fill
              * @description Merge shapes into one compound path with even-odd holes and fill it
              * @default false

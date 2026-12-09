@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +26,23 @@ class ReconstructionError(Exception):
     """The image cannot be reconstructed."""
 
 
+def smoothing_options(smoothing: float) -> dict[str, float]:
+    """Map one 0..1 smoothing knob onto the low-level tracing options.
+
+    ``0`` keeps every detail, ``0.5`` reproduces the tuned defaults and ``1``
+    merges neighbouring colours, drops more specks, simplifies points harder
+    and fits looser Bézier curves. Values outside 0..1 are clamped.
+    """
+    t = min(1.0, max(0.0, float(smoothing)))
+    return {
+        "merge_distance": round(2 + 20 * t),
+        "min_area_ratio": 0.00001 * (0.2 + 1.6 * t),
+        "simplify_tolerance": max(0.0, (t - 0.5) * 4.0),
+        "bezier_error": 0.45 + 1.6 * t,
+        "tolerance": 0.4 + 0.7 * t,
+    }
+
+
 @dataclass(frozen=True)
 class ReconstructionOptions:
     threshold: int = 128
@@ -40,6 +57,9 @@ class ReconstructionOptions:
     bezier_error: float = 1.25
     fill: bool = False
     fill_color: str = "#111111"
+    # 0..1 convenience knob; when set it overrides simplify_tolerance,
+    # tolerance and bezier_error (see smoothing_options).
+    smoothing: float | None = None
 
     def native_options(self) -> dict[str, Any]:
         return {
@@ -76,6 +96,14 @@ def reconstruct_bytes(
 ) -> ReconstructionResult:
     """Run the full image -> SVG pipeline on raw image bytes."""
     options = options or ReconstructionOptions()
+    if options.smoothing is not None:
+        tuned = smoothing_options(options.smoothing)
+        options = replace(
+            options,
+            simplify_tolerance=tuned["simplify_tolerance"],
+            tolerance=tuned["tolerance"],
+            bezier_error=tuned["bezier_error"],
+        )
     if not data:
         raise ReconstructionError("empty image payload")
 
@@ -165,10 +193,18 @@ def reconstruct_color_bytes(
     tolerance: float = 0.75,
     transparent: bool = False,
     gradients: bool = True,
+    smoothing: float | None = None,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
         raise ReconstructionError("empty image payload")
+
+    if smoothing is not None:
+        tuned = smoothing_options(smoothing)
+        merge_distance = tuned["merge_distance"]
+        min_area_ratio = tuned["min_area_ratio"]
+        simplify_tolerance = tuned["simplify_tolerance"]
+        tolerance = tuned["tolerance"]
 
     from app.engines.color_trace import ColorTraceError, trace_colors
 

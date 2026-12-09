@@ -186,6 +186,15 @@ class ReconstructRequest(BaseModel):
         description="paint a fitted gradient background instead of one flat colour",
     )
     denoise: int = Field(default=3, ge=0, le=9, description="median filter size, 0 disables")
+    smoothing: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "0 keeps every detail, 0.5 is the tuned default, 1 merges colours and "
+            "smooths curves aggressively"
+        ),
+    )
     fill: bool = Field(
         default=False,
         description="Merge shapes into one compound path with even-odd holes and fill it",

@@ -84,11 +84,11 @@ defaults exactly, `1` merges and smooths aggressively. The API accepts it as
 `smoothing` on `POST /api/v1/reconstruct` and the canvas shows it as a 0-100
 slider.
 
-| Value | Palette merge | Speckle floor | Point simplify | Bezier error | Native tolerance |
-|---|---|---|---|---|---|
-| 0.0 | 2 | 2e-6 | 0 | 0.45 | 0.40 |
-| 0.5 | 12 | 1e-5 | 0 | 1.25 | 0.75 |
-| 1.0 | 22 | 1.8e-5 | 2.0 | 2.05 | 1.10 |
+| Value | Palette merge | Speckle floor | Rare colour | Point simplify | Bezier error | Native tolerance |
+|---|---|---|---|---|---|---|
+| 0.0 | 2 | 2e-6 | 0.001 | 0 | 0.45 | 0.40 |
+| 0.5 | 12 | 1e-5 | 0.002 | 0 | 1.25 | 0.75 |
+| 1.0 | 22 | 1.8e-5 | 0.003 | 2.0 | 2.05 | 1.10 |
 
 Measured on the sample corpus: ECO LAB drops from 39.6 KB of SVG at 0 to
 22.1 KB at 1 with the same five colour layers; NOVA goes from 40 shapes to 32.

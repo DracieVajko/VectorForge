@@ -37,6 +37,7 @@ def smoothing_options(smoothing: float) -> dict[str, float]:
     return {
         "merge_distance": round(2 + 20 * t),
         "min_area_ratio": 0.00001 * (0.2 + 1.6 * t),
+        "min_color_share": 0.002 * (0.5 + t),
         "simplify_tolerance": max(0.0, (t - 0.5) * 4.0),
         "bezier_error": 0.45 + 1.6 * t,
         "tolerance": 0.4 + 0.7 * t,
@@ -245,6 +246,7 @@ def reconstruct_color_bytes(
     gradients: bool = True,
     smoothing: float | None = None,
     ocr_text: bool = False,
+    min_color_share: float = 0.002,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
@@ -256,6 +258,7 @@ def reconstruct_color_bytes(
         min_area_ratio = tuned["min_area_ratio"]
         simplify_tolerance = tuned["simplify_tolerance"]
         tolerance = tuned["tolerance"]
+        min_color_share = tuned["min_color_share"]
 
     from app.engines.color_trace import ColorTraceError, trace_colors
 
@@ -278,6 +281,7 @@ def reconstruct_color_bytes(
                 min_area_ratio=min_area_ratio,
                 simplify_tolerance=simplify_tolerance,
                 merge_distance=merge_distance,
+                min_color_share=min_color_share,
                 denoise=denoise,
                 transparent=transparent,
                 gradients=gradients,

@@ -593,6 +593,12 @@ export interface components {
              */
             ocr_text: boolean;
             /**
+             * Min Color Share
+             * @description rare colour entries below this share are folded into a nearby colour
+             * @default 0.002
+             */
+            min_color_share: number;
+            /**
              * Fill
              * @description Merge shapes into one compound path with even-odd holes and fill it
              * @default false

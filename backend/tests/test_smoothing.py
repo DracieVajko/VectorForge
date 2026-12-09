@@ -29,6 +29,7 @@ class TestSmoothingMapping:
         tuned = smoothing_options(0.5)
         assert tuned["merge_distance"] == 12
         assert tuned["min_area_ratio"] == pytest.approx(0.00001)
+        assert tuned["min_color_share"] == pytest.approx(0.002)
         assert tuned["simplify_tolerance"] == 0.0
         assert tuned["bezier_error"] == pytest.approx(1.25)
         assert tuned["tolerance"] == pytest.approx(0.75)
@@ -40,7 +41,7 @@ class TestSmoothingMapping:
     def test_more_smoothing_never_increases_detail(self) -> None:
         low = smoothing_options(0.0)
         high = smoothing_options(1.0)
-        for key in ("merge_distance", "min_area_ratio", "bezier_error", "tolerance"):
+        for key in ("merge_distance", "min_area_ratio", "min_color_share", "bezier_error", "tolerance"):
             assert high[key] >= low[key]
         assert low["simplify_tolerance"] == 0.0
         assert high["simplify_tolerance"] > 0.0

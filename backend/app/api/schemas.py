@@ -199,6 +199,12 @@ class ReconstructRequest(BaseModel):
         default=False,
         description="replace small ordinary text with the closest installed font instead of tracing it",
     )
+    min_color_share: float = Field(
+        default=0.002,
+        ge=0.0,
+        le=0.5,
+        description="rare colour entries below this share are folded into a nearby colour",
+    )
     fill: bool = Field(
         default=False,
         description="Merge shapes into one compound path with even-odd holes and fill it",

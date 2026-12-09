@@ -43,6 +43,26 @@ class TestExport:
         names = [child.tag.rsplit("}", 1)[-1] for child in root]
         assert names == ["rect", "circle"]
 
+    def test_missing_parent_raises_instead_of_dropping_the_object(self) -> None:
+        doc = doc_with(
+            VectorObject(
+                object_id="c1",
+                type="primitive",
+                parent_id="ghost",
+                geometry={"type": "circle", "cx": 1, "cy": 1, "r": 1},
+            ),
+        )
+        with pytest.raises(ExportError, match="ghost"):
+            export_svg(doc)
+
+    def test_parent_cycle_raises(self) -> None:
+        doc = doc_with(
+            VectorObject(object_id="a", type="group", parent_id="b"),
+            VectorObject(object_id="b", type="group", parent_id="a"),
+        )
+        with pytest.raises(ExportError, match="cyclic"):
+            export_svg(doc)
+
     def test_path_commands_render(self) -> None:
         doc = doc_with(
             VectorObject(

@@ -90,3 +90,17 @@ class TestSvgImportExport:
         oversized = b"<svg>" + b"<!--" + b"x" * MAX_SVG_BYTES + b"--></svg>"
         with pytest.raises(SvgError):
             parse_svg(oversized)
+
+
+class TestSerializationIsReadOnly:
+    def test_serializing_does_not_mutate_the_document(self) -> None:
+        document = parse_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<rect x="1" y="1" width="2" height="2" /></svg>'
+        )
+        before = document.root.tag
+        first = document.to_svg()
+        assert document.root.tag == before
+        assert document.to_svg() == first
+        assert 'xmlns="http://www.w3.org/2000/svg"' in first
+

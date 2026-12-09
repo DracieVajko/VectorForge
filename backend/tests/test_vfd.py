@@ -68,6 +68,21 @@ class VfdRoundTripTest(unittest.TestCase):
         with self.assertRaises(VfdFormatError):
             read_vfd(evil)
 
+    def test_reserved_asset_names_are_rejected(self) -> None:
+        with self.assertRaises(VfdFormatError):
+            write_vfd(self.path, PROJECT, assets={"project.json": b"shadow"})
+        with self.assertRaises(VfdFormatError):
+            write_vfd(self.path, PROJECT, assets={"./manifest.json": b"shadow"})
+        self.assertFalse(self.path.exists())
+
+    def test_duplicate_asset_names_after_normalization_are_rejected(self) -> None:
+        with self.assertRaises(VfdFormatError):
+            write_vfd(
+                self.path,
+                PROJECT,
+                assets={"assets\\a.bin": b"one", "assets/a.bin": b"two"},
+            )
+
     def test_size_limit_is_enforced(self) -> None:
         write_vfd(self.path, PROJECT, assets={"assets/big.bin": b"x" * 4096})
         with self.assertRaises(VfdFormatError):

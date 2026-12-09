@@ -11,6 +11,7 @@ editing is handled by the desktop canvas and the native core later.
 
 from __future__ import annotations
 
+import copy
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from io import BytesIO
@@ -67,8 +68,12 @@ class SvgDocument:
     root: ET.Element
 
     def to_svg(self) -> str:
-        """Serialize this document back to SVG text (primary API)."""
-        root = _strip_namespaces(self.root)
+        """Serialize this document back to SVG text (primary API).
+
+        Serialization is read-only: it works on a copy of the tree, so the
+        document stays namespaced and can be serialized again unchanged.
+        """
+        root = _strip_namespaces(copy.deepcopy(self.root))
         root.set("xmlns", SVG_NS)
         ET.indent(root, space="  ")
         return ET.tostring(root, encoding="unicode", short_empty_elements=True)

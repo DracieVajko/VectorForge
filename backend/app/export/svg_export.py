@@ -199,6 +199,29 @@ class ExportOptions:
             raise ExportError(f"unknown export profile: {self.profile!r}")
 
 
+def _validate_object_tree(document: ProjectDocument) -> None:
+    """Reject a broken hierarchy instead of silently dropping objects.
+
+    ``export_svg`` only walks objects reachable from the root. An object whose
+    ``parent_id`` does not exist, or a parent cycle, would therefore vanish
+    from the export without any error. Both are reported here by id.
+    """
+    for obj in document.objects.values():
+        seen = {obj.object_id}
+        parent = obj.parent_id
+        while parent is not None:
+            if parent not in document.objects:
+                raise ExportError(
+                    f"object {obj.object_id!r} has missing parent {parent!r}"
+                )
+            if parent in seen:
+                raise ExportError(
+                    f"cyclic parent chain through object {parent!r} (from {obj.object_id!r})"
+                )
+            seen.add(parent)
+            parent = document.objects[parent].parent_id
+
+
 def export_svg(
     document: ProjectDocument,
     *,
@@ -209,6 +232,7 @@ def export_svg(
     include_names: bool = True,
 ) -> str:
     """Serialize a ProjectDocument as standalone SVG markup."""
+    _validate_object_tree(document)
     options = ExportOptions(
         profile=profile,
         width=width,

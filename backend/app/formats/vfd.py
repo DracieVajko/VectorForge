@@ -137,7 +137,17 @@ def write_vfd(
     )
 
     project_bytes = _json_bytes(dict(project))
-    payload: dict[str, bytes] = {PROJECT_NAME: project_bytes, **assets}
+    normalized: dict[str, bytes] = {}
+    for name, data in assets.items():
+        safe = _safe_name(name)
+        if safe in (MANIFEST_NAME, PROJECT_NAME):
+            raise VfdFormatError(
+                f"asset name clashes with a reserved archive member: {name!r}"
+            )
+        if safe in normalized:
+            raise VfdFormatError(f"duplicate archive member: {safe!r}")
+        normalized[safe] = data
+    payload: dict[str, bytes] = {PROJECT_NAME: project_bytes, **normalized}
     entries = {name: _sha256(data) for name, data in payload.items()}
     manifest = replace(manifest, entries=entries)
 

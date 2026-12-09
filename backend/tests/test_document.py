@@ -193,3 +193,18 @@ class TestAnnotations:
         }
         record = AnnotationRecord.from_dict(raw)
         assert record.to_dict()["future_metric"] == {"score": 0.5}
+
+
+class TestFromDictRejectsUntrustedShapes:
+    def test_non_list_objects_raise_document_error(self) -> None:
+        with pytest.raises(DocumentError):
+            ProjectDocument.from_dict({"project_id": "p", "objects": {"a": 1}})
+
+    def test_non_object_entry_raises_document_error(self) -> None:
+        with pytest.raises(DocumentError):
+            ProjectDocument.from_dict({"project_id": "p", "objects": ["nope"]})
+
+    def test_relationships_must_be_a_list(self) -> None:
+        with pytest.raises(DocumentError):
+            ProjectDocument.from_dict({"project_id": "p", "relationships": "x"})
+

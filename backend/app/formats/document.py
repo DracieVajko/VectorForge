@@ -24,6 +24,20 @@ def _extra(data: Mapping[str, Any], known: set[str]) -> dict[str, Any]:
     """Unknown fields are preserved, never silently discarded (docs/08)."""
     return {k: v for k, v in data.items() if k not in known}
 
+
+def _collection(data: Mapping[str, Any], key: str) -> list[Any]:
+    """A project member that must be a list (a .vfd archive is untrusted)."""
+    value = data.get(key, [])
+    if not isinstance(value, list):
+        raise DocumentError(f"project {key!r} must be a list, got {type(value).__name__}")
+    return value
+
+
+def _entry(raw: Any, kind: str) -> Mapping[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise DocumentError(f"{kind} entry must be an object, got {type(raw).__name__}")
+    return raw
+
 OBJECT_TYPES = frozenset({"primitive", "path", "text", "image-reference", "group"})
 RELATIONSHIP_TYPES = frozenset(
     {
@@ -332,16 +346,15 @@ class ProjectDocument:
             name=str(data.get("name", "")),
             extra=_extra(data, _known_fields(cls)),
         )
-        for raw in data.get("objects", []):
-            obj = VectorObject.from_dict(raw)
-            document.add_object(obj)
-        for raw in data.get("relationships", []):
-            rel = Relationship.from_dict(raw)
+        for raw in _collection(data, "objects"):
+            document.add_object(VectorObject.from_dict(_entry(raw, "object")))
+        for raw in _collection(data, "relationships"):
+            rel = Relationship.from_dict(_entry(raw, "relationship"))
             if rel.relationship_id in document.relationships:
                 raise DocumentError(f"duplicate relationship id: {rel.relationship_id!r}")
             document.relationships[rel.relationship_id] = rel
-        for raw in data.get("constraints", []):
-            con = ConstraintRecord.from_dict(raw)
+        for raw in _collection(data, "constraints"):
+            con = ConstraintRecord.from_dict(_entry(raw, "constraint"))
             if con.constraint_id in document.constraints:
                 raise DocumentError(f"duplicate constraint id: {con.constraint_id!r}")
             document.constraints[con.constraint_id] = con

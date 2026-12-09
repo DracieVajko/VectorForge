@@ -19,6 +19,26 @@ from io import BytesIO
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 
+# Presentation attributes both the importer and the exporter understand.
+STYLE_ATTRIBUTES = frozenset(
+    {
+        "fill",
+        "fill-rule",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-dasharray",
+        "opacity",
+        "fill-opacity",
+        "stroke-opacity",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "text-anchor",
+    }
+)
+
 MAX_SVG_BYTES = 20 * 1024 * 1024
 MAX_ELEMENTS = 200_000
 

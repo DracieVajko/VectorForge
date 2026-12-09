@@ -14,9 +14,8 @@ from __future__ import annotations
 import re
 import uuid
 
-from app.export.svg_export import STYLE_ATTRIBUTES
 from app.formats.document import ProjectDocument, VectorObject
-from app.formats.svg import SvgDocument, SvgError, parse_svg
+from app.formats.svg import STYLE_ATTRIBUTES, SvgDocument, SvgError, parse_svg
 from app.formats.transforms import IDENTITY, TransformError, parse_transform
 
 _TOKEN_RE = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
@@ -129,10 +128,15 @@ def parse_path_commands(d: str) -> list[dict] | None:
             if command.upper() == "Z":
                 if not emit(command, []):
                     return None
+                # Z takes no arguments: a following number is invalid, not
+                # another implicit Z (which would loop forever: size 0).
+                command = None
                 continue
         elif command is None:
             raise SvgError(f"invalid path data (numbers without a command): {d!r}")
         size = _COMMAND_SIZES[command.upper()]
+        if size == 0:
+            raise SvgError(f"invalid path data (arguments after {command!r}): {d!r}")
         values = [float(t) for t in tokens[index : index + size]]
         if len(values) != size:
             raise SvgError(f"invalid path data (incomplete command {command!r}): {d!r}")

@@ -27,28 +27,8 @@ from typing import Any, Literal
 from app.export.bake import bake_geometry, flatten_with_transforms, geometry_bounds
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.sanitize import sanitize_single_line, sanitize_xml_text
+from app.formats.svg import STYLE_ATTRIBUTES, SVG_NS
 from app.formats.transforms import format_transform, is_identity, multiply
-
-SVG_NS = "http://www.w3.org/2000/svg"
-
-STYLE_ATTRIBUTES = frozenset(
-    {
-        "fill",
-        "fill-rule",
-        "stroke",
-        "stroke-width",
-        "stroke-linecap",
-        "stroke-linejoin",
-        "stroke-dasharray",
-        "opacity",
-        "fill-opacity",
-        "stroke-opacity",
-        "font-family",
-        "font-size",
-        "font-weight",
-        "text-anchor",
-    }
-)
 
 Profile = Literal["standard", "flattened", "blender"]
 PROFILES: tuple[Profile, ...] = ("standard", "flattened", "blender")

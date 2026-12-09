@@ -60,6 +60,14 @@ class TestPathParsing:
         with pytest.raises(SvgError):
             parse_path_commands("M 10")
 
+    def test_numbers_after_close_are_rejected_instead_of_looping(self) -> None:
+        from app.formats.svg import SvgError
+
+        # Z takes no arguments; a numeric token after it used to re-emit Z
+        # forever (size 0, index unchanged).
+        with pytest.raises(SvgError):
+            parse_path_commands("M 10 10 Z 20 20")
+
 
 class TestDocumentImport:
     def test_circle_becomes_primitive(self) -> None:

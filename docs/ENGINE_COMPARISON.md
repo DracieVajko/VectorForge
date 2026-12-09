@@ -51,3 +51,33 @@ count understates the number of rings; the ring counts are in the script output.
    thin strokes, keep more small rings (lower merge, no layer consolidation).
 2. Judge illustration-quality cases with this metric before/after each change;
    the mono IoU suite alone cannot see colour loss.
+
+## Survey of existing engines (December 2026)
+
+| Engine | Approach | What is worth borrowing |
+|---|---|---|
+| Potrace (GPL, C) | 1-bit bitmap -> optimal polygon -> Bézier with corner detection | `alphamax` corner control: a single 0..1.334 knob decides how eagerly corners become curves. We have corner splitting at 60 degrees but no user control. |
+| AutoTrace (GPL, C) | Outline **and centerline** tracing | Centerline tracing for line art and handwriting: follow the middle of a stroke instead of outlining it. This is the right model for thin ink, where our outline trace produces fat blobs. |
+| VTracer (MIT, Rust) | Colour clustering + stacked or cut-out layers | Stacked vs cut-out as an explicit choice; `watershed` edge-aware clustering; adaptive black/white thresholding for uneven scans. |
+| Vecto (Rust) | Shared boundaries, geometry-first | Abutting regions with shared edges, so neighbouring fills cannot leave cracks. |
+| ImageTracer.js (JS) | Per-colour layers, polygon + curve fitting | Simple, well-tested layer ordering. |
+| OpenVector | Modern colour vectorizer with a public benchmark | The benchmark methodology (below). |
+| StarVector, LIVE | Learned / optimization-based vectorization | Research references only; not local-first and not deterministic. |
+| Adobe Image Trace, Vector Magic (commercial) | Presets, gradients, live shapes, auto grouping | Presets that map one "detail" slider onto many internals - the same idea as our `smoothing`. |
+
+### Metrics worth adopting
+
+The public `vectorbench` harness scores engines with CIEDE2000 colour
+difference, SSIM on luma, Edge F1 (are edges where the source has them),
+Leak (opaque source pixels left transparent) and anchor count. Our current
+metric is mean absolute RGB error plus shape counts; adding Edge F1 and
+Leak would catch the two failure modes we keep hitting - lost thin
+detail and seams between layers - much better than MAE alone.
+
+### Reverse-engineering status
+
+- VTracer: installed locally (Python wheel) and compared on the corpus; see the table above.
+- Potrace / AutoTrace: source and papers are public; not yet run locally. The concrete
+  ports to try are alphamax-style corner control and centerline tracing.
+- Commercial engines are black boxes and are only used as behavioural references, never
+  decompiled.

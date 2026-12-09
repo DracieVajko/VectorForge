@@ -971,6 +971,12 @@ def trace_colors(
 
     background_index = _border_index(quantized, width, height)
     background_indices = _background_indices(quantized, palette, width, height)
+    if len(background_indices) >= len(counts):
+        # A very low-contrast image: the perceptual walk connects the whole
+        # palette to the border and nothing would be left to trace. Keep only
+        # the actual border colour as background so the rest can still be
+        # vectorized (a truly flat image still has nothing left and errors).
+        background_indices = {background_index} if background_index is not None else set()
     background_hex = background
     if background_hex is None:
         border = _border_colour(processed)

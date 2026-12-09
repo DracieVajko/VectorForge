@@ -362,3 +362,14 @@ class TestRareShadeFolding:
             min_share=0.002,
         )
         assert all(pixel == 0 for pixel in merged.getdata())
+
+
+class TestLowContrastFallback:
+    def test_low_contrast_image_falls_back_to_the_border_colour(self):
+        from pathlib import Path
+
+        # IMG_9038 is pale blue on white: the background walk used to consume
+        # the whole palette and the trace raised "no shapes found".
+        sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "IMG_9038.jpg"
+        result = trace_colors(sample, colors=16)
+        assert result.layers

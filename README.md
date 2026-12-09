@@ -11,6 +11,13 @@
 - **Code:** Phase 0 implemented — Rust geometry core, Python sidecar, Tauri 2 desktop UI, SVG/PDF/EPS export, colour reconstruction, native installers built in CI. The installers bundle the Python sidecar (a PyInstaller executable) and the native geometry CLI; the desktop shell starts the sidecar and hands the UI its loopback port and per-session token at runtime.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 
+## Install
+
+Prebuilt installers for Windows, macOS and Linux bundle the desktop shell, the
+Python sidecar and the native geometry CLI, so nothing else has to be
+installed. See [`docs/INSTALL.md`](docs/INSTALL.md) for the artifact names,
+first-launch behaviour, platform notes and troubleshooting.
+
 ## What this is
 
 VectorForge is not a basic image tracer. It analyses raster or AI-generated artwork, infers objects and geometric intent, reconstructs editable vector geometry, lets the user correct the AI through a clickable annotation interface, and can generate a brand/design manual from the approved document.

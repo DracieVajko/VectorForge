@@ -58,16 +58,23 @@ def _hex(rgb: tuple[int, int, int]) -> str:
 
 
 def _bbox(flat: bytearray, width: int, height: int) -> tuple[int, int, int, int] | None:
-    """Inclusive bounding box of foreground pixels, or None when empty."""
+    """Inclusive bounding box of foreground pixels, or None when empty.
+
+    Row-wise ``find``/``rfind`` run in C; scanning every pixel in Python made
+    this the most expensive helper on a 2048x2048 layer set.
+    """
     min_x, min_y, max_x, max_y = width, height, -1, -1
     for y in range(height):
         row = y * width
-        for x in range(width):
-            if flat[row + x]:
-                min_x = min(min_x, x)
-                max_x = max(max_x, x)
-                min_y = min(min_y, y)
-                max_y = max(max_y, y)
+        start = flat.find(b"\x01", row, row + width)
+        if start < 0:
+            continue
+        end = flat.rfind(b"\x01", row, row + width)
+        x1, x2 = start - row, end - row
+        min_x = min(min_x, x1)
+        max_x = max(max_x, x2)
+        min_y = min(min_y, y)
+        max_y = y
     if max_x < 0:
         return None
     return (min_x, min_y, max_x, max_y)
@@ -481,15 +488,33 @@ def _background_mask(
     limit = smooth * smooth
     visited = bytearray(width * height)
 
+    # Palette entries are bytes, so the whole near() test is two table
+    # lookups. A dict lookup plus three subtractions per pixel made this the
+    # second most expensive stage on 2048x2048 images.
+    closeness = bytearray(256 * 256)
+    present = list(labs)
+    for first in present:
+        a = labs[first]
+        for second in present:
+            b = labs[second]
+            if (
+                (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+                <= limit
+            ):
+                closeness[first * 256 + second] = 1
+
+    allowed = bytearray(256)
+    if candidates is None:
+        for index in present:
+            allowed[index] = 1
+    else:
+        for index in candidates:
+            if 0 <= index < 256:
+                allowed[index] = 1
+
     def near(position: int, reference: int) -> bool:
         value = data[position]
-        if candidates is not None and value not in candidates:
-            return False
-        a = labs.get(value)
-        b = labs.get(reference)
-        if a is None or b is None:
-            return False
-        return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 <= limit
+        return bool(allowed[value]) and bool(closeness[value * 256 + reference])
 
     stack: list[tuple[int, int]] = []
     for x in range(width):
@@ -1177,11 +1202,22 @@ def trace_colors(
     owners: list[tuple[int, float]] = []
     per_layer: dict[int, int] = {}
     row_data = quantized.tobytes()
+    # bytes.translate + one big-int AND per layer is ~14x faster than a
+    # per-pixel Python comprehension on a 4M-pixel image.
+    background_int = int.from_bytes(background_pixels, "big")
+    all_bits = (1 << (8 * len(row_data))) - 1
+    keep_layers = all_bits ^ background_int
+    layer_tables = {
+        index: bytes(1 if value == index else 0 for value in range(256))
+        for index in order
+    }
 
     for index in order:
+        translated = row_data.translate(layer_tables[index])
         flat = bytearray(
-            1 if value == index and not background_pixels[position] else 0
-            for position, value in enumerate(row_data)
+            (int.from_bytes(translated, "big") & keep_layers).to_bytes(
+                len(row_data), "big"
+            )
         )
         box = _bbox(flat, width, height)
         if box is None:

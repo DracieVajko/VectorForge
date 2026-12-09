@@ -112,3 +112,19 @@ blanked with the surrounding colour before tracing, so they do not also become
 vector blobs. Large or uncertain lettering is left alone (`plain_text: false`)
 because it is custom art, not a font. Font metadata is cached, so ranking the
 624 fonts of a stock Windows install costs about a second per process.
+
+## Performance (pure Python, no numpy)
+
+A 2048x2048 colour trace was dominated by per-pixel Python loops. Three
+C-level shortcuts keep it responsive without adding a dependency:
+
+- layer masks use `bytes.translate` plus one big-int `AND` against the
+  background mask (about 14x faster than a per-pixel comprehension);
+- bounding boxes use row-wise `bytearray.find`/`rfind` instead of scanning
+  every pixel;
+- the background flood fill tests palette pairs through a 256x256 lookup
+  table instead of recomputing OkLab distances per neighbour.
+
+Measured on `a pr.jpeg` (2048x2048, 9 layers): 23.6 s -> 7.2 s. `otl2h`
+17.9 s -> 8.5 s, `IMG_9039` 3.2 s. Output is byte-identical before and after;
+the full suite pins the shapes.

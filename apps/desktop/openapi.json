@@ -177,6 +177,45 @@
         }
       }
     },
+    "/api/v1/ocr": {
+      "post": {
+        "summary": "Recognize Text",
+        "description": "Detect text regions with the local OCR runtime.\n\nThe runtime is an external dependency (Tesseract), never bundled with\nthe app: when it is missing the endpoint answers 503 instead of\npretending there is no text.",
+        "operationId": "recognize_text_api_v1_ocr_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OcrRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "summary": "List Projects",
@@ -973,6 +1012,109 @@
           "installed"
         ],
         "title": "ModelsResponse"
+      },
+      "OcrFontOut": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "score"
+        ],
+        "title": "OcrFontOut"
+      },
+      "OcrRegionOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "x": {
+            "type": "integer",
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "title": "Y"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "fonts": {
+            "items": {
+              "$ref": "#/components/schemas/OcrFontOut"
+            },
+            "type": "array",
+            "title": "Fonts",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "x",
+          "y",
+          "width",
+          "height",
+          "confidence"
+        ],
+        "title": "OcrRegionOut"
+      },
+      "OcrRequest": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "data:image/png;base64,... or raw base64"
+          },
+          "fonts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fonts",
+            "description": "candidate font file paths to rank per region"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image"
+        ],
+        "title": "OcrRequest",
+        "description": "Image payload plus optional candidate fonts for matching."
+      },
+      "OcrResponse": {
+        "properties": {
+          "regions": {
+            "items": {
+              "$ref": "#/components/schemas/OcrRegionOut"
+            },
+            "type": "array",
+            "title": "Regions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "regions"
+        ],
+        "title": "OcrResponse"
       },
       "ProjectCreateRequest": {
         "properties": {

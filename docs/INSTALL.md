@@ -91,6 +91,16 @@ CI does this; locally (requires the platform's Tauri prerequisites):
 npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
 
+## OCR (optional)
+
+Text detection uses Tesseract, which is **not bundled**. Install it only if
+you want OCR; without it `POST /api/v1/ocr` answers 503 and everything else
+keeps working.
+
+- Windows: `winget install UB-Mannheim.TesseractOCR`
+- macOS: `brew install tesseract`
+- Linux: `sudo apt install tesseract-ocr`
+
 ## Security notes
 
 - The sidecar binds `127.0.0.1` only, every `/api` request needs the session

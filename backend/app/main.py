@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.ocr_routes import register_ocr_routes
 from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
 from app.api.system_routes import register_system_routes
@@ -115,6 +116,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         config_warnings=config_warnings,
     )
     register_reconstruct_routes(app)
+    register_ocr_routes(app)
     register_project_routes(app, project_store)
     return app
 

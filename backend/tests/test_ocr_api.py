@@ -1,0 +1,90 @@
+﻿"""OCR endpoint tests: fake runtime for the contract, real Tesseract when present."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import SidecarConfig
+from app.engines.ocr import TesseractOcr, TextRegion
+from app.main import create_app
+
+TOKEN = "ocr-test-token-0123456789"
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+# 64x64 white PNG with a black circle, enough for a runtime call.
+IMAGE = (
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAABCklEQVR4nOWZ2wrDIBBEx0P//5e3r4XSEneNOvG8FuaSMSVgiwg5g8xB"
+    "5iBzkDnIHGQOMgeZg8xB5iBzXneIttZ+/TT806sNVPyT+5tRvm2IUFf0T6LsXi2Qjv5JFDKwPL1qOixPX1Rjh/QVTTZJn1Zmn/Q5"
+    "fbZKn3Cx/5Rgt8ff63XMAm3i4+9yPGYB7wJt+vm57nvGAjuDzEHmIHOQOcgcdEKBWHQRGBd8z1jgCQVi+imKa47HLKC5I8Rlr5MW"
+    "0KwRosele4G7O0SnfuYI3dch+pWT78AdHSKlmX+Jx3aIrFrpX2hUhyjoHH9H9pBbyofcEy8BmYPMQeYgc5A5yBxkDjIHmcPqAFXe"
+    "OVVjYyOQq5YAAAAASUVORK5CYII="
+)
+
+
+def client(tmp_path: Path) -> TestClient:
+    app = create_app(
+        SidecarConfig(
+            session_token=TOKEN,
+            projects_dir=str(tmp_path / "projects"),
+            models_dir=str(tmp_path / "models"),
+        )
+    )
+    return TestClient(app)
+
+
+class FakeOcr:
+    available = True
+
+    def is_available(self) -> bool:
+        return self.available
+
+    def recognize(self, image_path: str | Path) -> list[TextRegion]:
+        return [
+            TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=91.5),
+            TextRegion(text="WORLD", x=4, y=24, width=44, height=12, confidence=88.0),
+        ]
+
+
+def test_regions_are_returned(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE}, headers=HEADERS)
+    assert response.status_code == 200
+    regions = response.json()["regions"]
+    assert [region["text"] for region in regions] == ["HELLO", "WORLD"]
+    assert regions[0]["confidence"] == 91.5
+
+
+def test_request_requires_the_session_token(tmp_path) -> None:
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE})
+    assert response.status_code == 401
+
+
+def test_missing_runtime_is_reported(monkeypatch, tmp_path) -> None:
+    class Missing(FakeOcr):
+        available = False
+
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", Missing)
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE}, headers=HEADERS)
+    assert response.status_code == 503
+    assert "Tesseract" in response.json()["detail"]
+
+
+def test_invalid_image_payload_is_422(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": "!!!not base64!!!"}, headers=HEADERS)
+    assert response.status_code == 422
+
+
+@pytest.mark.skipif(not TesseractOcr().is_available(), reason="Tesseract not installed")
+def test_real_tesseract_reads_the_sample_tagline(tmp_path) -> None:
+    sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "Gemini_Generated_Image_lhj5xelhj5xelhj5.jpeg"
+    payload = base64.b64encode(sample.read_bytes()).decode()
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": payload}, headers=HEADERS)
+    assert response.status_code == 200
+    text = " ".join(region["text"] for region in response.json()["regions"]).upper()
+    assert "SUSTAINABLE" in text or "INNOVATION" in text, text
+

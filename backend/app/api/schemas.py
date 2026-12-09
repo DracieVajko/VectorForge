@@ -227,3 +227,31 @@ class ReconstructResponse(BaseModel):
     shapes: list[ReconstructedShape] = []
     mode: str = "mono"
     layers: list[ColorLayerOut] = []
+
+
+class OcrRequest(BaseModel):
+    """Image payload plus optional candidate fonts for matching."""
+
+    image: str = Field(description="data:image/png;base64,... or raw base64")
+    fonts: list[str] = Field(
+        default_factory=list, description="candidate font file paths to rank per region"
+    )
+
+
+class OcrFontOut(BaseModel):
+    path: str
+    score: float
+
+
+class OcrRegionOut(BaseModel):
+    text: str
+    x: int
+    y: int
+    width: int
+    height: int
+    confidence: float
+    fonts: list[OcrFontOut] = []
+
+
+class OcrResponse(BaseModel):
+    regions: list[OcrRegionOut]

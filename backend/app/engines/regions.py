@@ -14,7 +14,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
-from app.export.bake import circle_to_path, ellipse_to_path, polygon_to_path
+from app.formats.paths import circle_to_path, ellipse_to_path, polygon_to_path
 
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 

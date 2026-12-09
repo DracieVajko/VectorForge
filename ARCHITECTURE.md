@@ -22,6 +22,7 @@ This file summarizes module boundaries. The authoritative specification is in [`
 - Cancellation has one contract: a `CancellationToken` carried in `EngineContext`, checked at cooperative checkpoints (`app/core/cancellation.py`). Providers expose a remote `cancel(job_id)` only where real out-of-band cancellation exists.
 - AI output is structured JSON, schema-validated, and never passed unvalidated to geometry code.
 - The geometry engine is deterministic and testable without any model.
+- Shared geometry-to-path helpers live in `backend/app/formats/paths.py`; engines and exporters both import downward into `formats`, never engines ← export.
 - The Python sidecar binds to loopback only, with a per-session auth token.
 - Model weights live outside the installation directory, managed by the Model Center.
 

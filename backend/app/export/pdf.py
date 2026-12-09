@@ -197,10 +197,13 @@ def _object_path(
             ops.append(f"{_num(DEFAULT_STROKE_WIDTH)} w")
     ops.extend(operations)
 
+    # A compound path with holes is filled with the even-odd rule in the
+    # document; PDF's nonzero (`f`/`B`) would paint the holes solid.
+    even_odd = str(element.style.get("fill-rule", "")).strip().lower() == "evenodd"
     if fill is not None and stroke is not None:
-        ops.append("B")
+        ops.append("B*" if even_odd else "B")
     elif fill is not None:
-        ops.append("f")
+        ops.append("f*" if even_odd else "f")
     elif stroke is not None:
         ops.append("S")
     else:

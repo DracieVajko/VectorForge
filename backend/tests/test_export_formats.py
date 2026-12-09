@@ -40,6 +40,22 @@ def circle_obj(**overrides) -> VectorObject:
     return VectorObject(**data)
 
 
+def ring_obj(**overrides) -> VectorObject:
+    """A compound path: outer ring plus an inner ring (a hole under even-odd)."""
+    data = {
+        "object_id": "ring",
+        "type": "path",
+        "name": "Ring",
+        "geometry": {
+            "type": "path",
+            "d": "M 10 10 L 90 10 L 90 90 L 10 90 Z M 30 30 L 70 30 L 70 70 L 30 70 Z",
+        },
+        "style": {"fill": "#ff0000", "fill-rule": "evenodd"},
+    }
+    data.update(overrides)
+    return VectorObject(**data)
+
+
 class TestBaking:
     def test_apply_transform_translates(self) -> None:
         matrix = (1.0, 0.0, 0.0, 1.0, 10.0, 20.0)
@@ -251,6 +267,23 @@ class TestPdfExport:
         data = export_pdf(doc_with(circle_obj()))
         assert b"/MediaBox [0 0 40 40]" in data
 
+    def test_pdf_uses_even_odd_fill_for_compound_paths(self) -> None:
+        data = export_pdf(doc_with(ring_obj()), width=100, height=100)
+        assert b"f*" in data
+
+    def test_pdf_uses_nonzero_fill_by_default(self) -> None:
+        data = export_pdf(doc_with(ring_obj(style={"fill": "#ff0000"})), width=100, height=100)
+        assert b"\nf\n" in data
+        assert b"f*" not in data
+
+    def test_pdf_even_odd_with_stroke_uses_even_odd_paint(self) -> None:
+        data = export_pdf(
+            doc_with(ring_obj(style={"fill": "#ff0000", "stroke": "#000000", "fill-rule": "evenodd"})),
+            width=100,
+            height=100,
+        )
+        assert b"B*" in data
+
 
 class TestEpsExport:
     def test_eps_header_and_bounding_box(self) -> None:
@@ -268,3 +301,24 @@ class TestEpsExport:
     def test_eps_rejects_zero_page(self) -> None:
         with pytest.raises(PdfError):
             export_eps(doc_with(), width=0, height=0)
+
+    def test_eps_uses_eofill_for_compound_paths(self) -> None:
+        eps = export_eps(doc_with(ring_obj()), width=100, height=100)
+        assert "eofill" in eps
+
+    def test_eps_uses_plain_fill_by_default(self) -> None:
+        eps = export_eps(doc_with(ring_obj(style={"fill": "#ff0000"})), width=100, height=100)
+        assert "eofill" not in eps
+        assert "fill" in eps
+
+    def test_eps_paints_the_fill_before_the_stroke_colour(self) -> None:
+        eps = export_eps(
+            doc_with(ring_obj(style={"fill": "#ff0000", "stroke": "#00ff00"})),
+            width=100,
+            height=100,
+        )
+        lines = eps.splitlines()
+        fill_index = lines.index("fill")
+        assert lines[fill_index - 1] == "1.0000 0.0000 0.0000 setrgbcolor"
+        stroke_index = lines.index("stroke")
+        assert lines[stroke_index - 2] == "0.0000 1.0000 0.0000 setrgbcolor"

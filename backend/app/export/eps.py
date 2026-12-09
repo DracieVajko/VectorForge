@@ -92,16 +92,19 @@ def export_eps(
 
         lines.append("newpath")
         lines.extend(_ps_ops(path_data, page_height))
+        even_odd = str(element.style.get("fill-rule", "")).strip().lower() == "evenodd"
+        # gsave/grestore keeps the path alive for the stroke after the fill.
         if fill is not None:
+            lines.append("gsave")
             lines.append(" ".join(f"{c:.4f}" for c in fill) + " setrgbcolor")
+            lines.append("eofill" if even_odd else "fill")
+            lines.append("grestore")
         if stroke is not None:
             lines.append(" ".join(f"{c:.4f}" for c in stroke) + " setrgbcolor")
             try:
                 lines.append(f"{float(element.style.get('stroke-width', 1.0)):.4f} setlinewidth")
             except (TypeError, ValueError):
                 lines.append("1.0 setlinewidth")
-        if fill is not None:
-            lines.append("gsave fill grestore")
         if stroke is not None or fill is None:
             lines.append("stroke")
 

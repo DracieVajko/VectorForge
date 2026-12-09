@@ -17,6 +17,7 @@ transforms, so Illustrator, Affinity, Inkscape and Blender all edit it freely.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -845,6 +846,49 @@ def _border_index(quantized: Image.Image, width: int, height: int) -> int | None
     return max(counts, key=lambda index: counts[index])
 
 
+def _erase_regions(
+    image: Image.Image,
+    boxes: Sequence[tuple[int, int, int, int]],
+    original_size: tuple[int, int],
+) -> Image.Image:
+    """Blank boxes (source coordinates) with the colour around them.
+
+    Used for text emitted as a real font element: those pixels must not also
+    become traced shapes. The fill is the median of a thin ring just outside
+    the box, which follows a gradient background well enough.
+    """
+    scale_x = image.width / original_size[0]
+    scale_y = image.height / original_size[1]
+    pixels = image.load()
+    for x, y, width, height in boxes:
+        left = max(0, round(x * scale_x) - 2)
+        top = max(0, round(y * scale_y) - 2)
+        right = min(image.width, round((x + width) * scale_x) + 2)
+        bottom = min(image.height, round((y + height) * scale_y) + 2)
+        if right <= left or bottom <= top:
+            continue
+        ring: list[tuple[int, ...]] = []
+        for xx in range(left, right):
+            for yy in (top - 2, bottom + 1):
+                if 0 <= yy < image.height:
+                    ring.append(pixels[xx, yy])
+        for yy in range(top, bottom):
+            for xx in (left - 2, right + 1):
+                if 0 <= xx < image.width:
+                    ring.append(pixels[xx, yy])
+        fallback = pixels[0, 0]
+        if ring:
+            channels = len(fallback)
+            fill = tuple(
+                sorted(sample[channel] for sample in ring)[len(ring) // 2]
+                for channel in range(channels)
+            )
+        else:
+            fill = fallback
+        image.paste(fill, (left, top, right, bottom))
+    return image
+
+
 def trace_colors(
     path: str | Path,
     *,
@@ -862,12 +906,14 @@ def trace_colors(
     quantize_method: str = "maxcoverage",
     clean_masks: bool = True,
     native_options: dict | None = None,
+    erase_regions: Sequence[tuple[int, int, int, int]] = (),
+    text_markup: str = "",
 ) -> ColorTraceResult:
     """Reconstruct a raster image as colour-filled vector layers.
 
-    The dominant border colour is emitted as a plain ``<rect>`` instead of a
-    traced path: tracing the background wastes most of the geometry budget on
-    a shape that is just the canvas.
+    ``erase_regions`` (x, y, width, height in source pixels) blanks regions -
+    such as text that is replaced by a real font element in ``text_markup`` -
+    before quantization, so they are not traced as blobs.
     """
     if colors < 2 or colors > 64:
         raise ColorTraceError("colors must be between 2 and 64")
@@ -883,6 +929,11 @@ def trace_colors(
     with load_image(path) as image:
         original_width, original_height = image.size
         processed = preprocess_color(image, max_side=max_side)
+
+    if erase_regions:
+        processed = _erase_regions(
+            processed, erase_regions, (original_width, original_height)
+        )
 
     if denoise >= 3:
         # JPEG and AI-generated images are full of single-pixel noise; without
@@ -1105,6 +1156,7 @@ def trace_colors(
         f'height="{original_height}" viewBox="0 0 {original_width} {original_height}">'
         + background_markup
         + "".join(parts)
+        + text_markup
         + "</svg>"
     )
     return ColorTraceResult(

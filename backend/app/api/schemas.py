@@ -195,6 +195,10 @@ class ReconstructRequest(BaseModel):
             "smooths curves aggressively"
         ),
     )
+    ocr_text: bool = Field(
+        default=False,
+        description="replace small ordinary text with the closest installed font instead of tracing it",
+    )
     fill: bool = Field(
         default=False,
         description="Merge shapes into one compound path with even-odd holes and fill it",

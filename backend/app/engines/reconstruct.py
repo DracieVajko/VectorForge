@@ -181,6 +181,56 @@ def reconstruct_base64(
     return reconstruct_bytes(decode_base64_image(payload), options)
 
 
+def _text_replacements(path: Path) -> tuple[list[tuple[int, int, int, int]], str]:
+    """Find small ordinary text and turn it into real font elements.
+
+    Returns the boxes to blank before tracing and the SVG ``<text>`` markup
+    that replaces them. Custom or large lettering is left to the tracer.
+    """
+    from xml.sax.saxutils import escape
+
+    from app.engines.ocr import TesseractOcr, is_plain_text
+    from app.engines.typography import FontError, rank_fonts, read_font_info, system_font_paths
+    from app.engines.typography import TextRegion as FontRegion
+
+    engine = TesseractOcr()
+    if not engine.is_available():
+        return [], ""
+    regions = engine.recognize(path)
+    if not regions:
+        return [], ""
+    fonts = system_font_paths()
+    if not fonts:
+        return [], ""
+    image_height = image_info(path).height
+
+    boxes: list[tuple[int, int, int, int]] = []
+    markup: list[str] = []
+    for region in regions:
+        if not is_plain_text(region, image_height):
+            continue
+        observed = FontRegion(
+            text=region.text, width=float(region.width), height=float(region.height)
+        )
+        ranked = rank_fonts(observed, fonts)
+        if not ranked:
+            continue
+        font_path, _score = ranked[0]
+        try:
+            family = read_font_info(font_path).family
+        except FontError:
+            family = font_path.stem
+        size = max(6.0, region.height * 1.15)
+        baseline = region.y + region.height * 0.9
+        boxes.append((region.x, region.y, region.width, region.height))
+        markup.append(
+            f'<text x="{region.x}" y="{baseline:.1f}" '
+            f'font-family="{escape(family, {chr(34): "&quot;"})}" '
+            f'font-size="{size:.1f}" fill="#111111">{escape(region.text)}</text>'
+        )
+    return boxes, "".join(markup)
+
+
 def reconstruct_color_bytes(
     data: bytes,
     *,
@@ -194,6 +244,7 @@ def reconstruct_color_bytes(
     transparent: bool = False,
     gradients: bool = True,
     smoothing: float | None = None,
+    ocr_text: bool = False,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
@@ -218,6 +269,7 @@ def reconstruct_color_bytes(
             if "cannot read image" in message:
                 message = "the uploaded file is not a readable PNG, JPEG or WEBP image"
             raise ReconstructionError(message) from exc
+        erase_regions, text_markup = _text_replacements(path) if ocr_text else ([], "")
         try:
             return trace_colors(
                 path,
@@ -236,6 +288,8 @@ def reconstruct_color_bytes(
                     # (full circles, clean curves) still runs per contour.
                     "design_passes": False,
                 },
+                erase_regions=erase_regions,
+                text_markup=text_markup,
             )
         except (ColorTraceError, ValueError) as exc:
             raise ReconstructionError(str(exc)) from exc

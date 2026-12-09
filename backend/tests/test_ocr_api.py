@@ -45,8 +45,8 @@ class FakeOcr:
 
     def recognize(self, image_path: str | Path) -> list[TextRegion]:
         return [
-            TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=91.5),
-            TextRegion(text="WORLD", x=4, y=24, width=44, height=12, confidence=88.0),
+            TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=0.915),
+            TextRegion(text="WORLD", x=4, y=24, width=44, height=12, confidence=0.88),
         ]
 
 
@@ -60,7 +60,7 @@ def test_regions_are_returned(monkeypatch, tmp_path) -> None:
     assert response.status_code == 200
     regions = response.json()["regions"]
     assert [region["text"] for region in regions] == ["HELLO", "WORLD"]
-    assert regions[0]["confidence"] == 91.5
+    assert regions[0]["confidence"] == 0.915
     assert regions[0]["plain_text"] is True
     if fonts:
         assert regions[0]["fonts"][0]["path"] == str(fonts[0])
@@ -112,4 +112,5 @@ def test_real_tesseract_reads_the_sample_tagline(tmp_path) -> None:
     assert response.status_code == 200
     text = " ".join(region["text"] for region in response.json()["regions"]).upper()
     assert "SUSTAINABLE" in text or "INNOVATION" in text, text
+
 

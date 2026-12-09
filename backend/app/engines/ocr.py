@@ -1,4 +1,4 @@
-"""OCR engine contract and Tesseract CLI adapter.
+﻿"""OCR engine contract and Tesseract CLI adapter.
 
 Text recognition is a pipeline stage (docs/04): OCR proposes text regions,
 the document model stores them as text objects and the typography engine can
@@ -99,3 +99,18 @@ class TesseractOcr:
         if result.returncode != 0:
             raise OcrError(f"tesseract failed: {(result.stderr or '').strip()}")
         return parse_tesseract_tsv(result.stdout or "")
+
+PLAIN_TEXT_MAX_HEIGHT_RATIO = 0.08
+PLAIN_TEXT_MIN_CONFIDENCE = 0.5  # Tesseract confidence is 0..1
+
+def is_plain_text(region: TextRegion, image_height: int) -> bool:
+    """Small, confident, alphanumeric text that a font can replace.
+
+    Large or uncertain lettering is custom art and must keep being traced.
+    """
+    return (
+        region.confidence >= PLAIN_TEXT_MIN_CONFIDENCE
+        and region.height <= max(12, round(image_height * PLAIN_TEXT_MAX_HEIGHT_RATIO))
+        and any(character.isalnum() for character in region.text)
+    )
+

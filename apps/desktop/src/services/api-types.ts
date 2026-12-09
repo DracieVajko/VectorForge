@@ -587,6 +587,12 @@ export interface components {
              */
             smoothing?: number | null;
             /**
+             * Ocr Text
+             * @description replace small ordinary text with the closest installed font instead of tracing it
+             * @default false
+             */
+            ocr_text: boolean;
+            /**
              * Fill
              * @description Merge shapes into one compound path with even-odd holes and fill it
              * @default false

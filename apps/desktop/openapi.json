@@ -1435,6 +1435,12 @@
             "title": "Smoothing",
             "description": "0 keeps every detail, 0.5 is the tuned default, 1 merges colours and smooths curves aggressively"
           },
+          "ocr_text": {
+            "type": "boolean",
+            "title": "Ocr Text",
+            "description": "replace small ordinary text with the closest installed font instead of tracing it",
+            "default": false
+          },
           "fill": {
             "type": "boolean",
             "title": "Fill",

@@ -127,6 +127,7 @@ export default function VectorCanvas() {
   const [colorCount, setColorCount] = useState(16);
   const [transparent, setTransparent] = useState(false);
   const [gradients, setGradients] = useState(true);
+  const [ocrText, setOcrText] = useState(false);
   const [smoothing, setSmoothing] = useState(50);
   const [artworkSvg, setArtworkSvg] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -268,6 +269,7 @@ export default function VectorCanvas() {
         transparent_background: transparent,
         gradients,
         smoothing: smoothing / 100,
+        ocr_text: ocrText,
       });
       setArtworkSvg(result.svg);
 
@@ -436,6 +438,10 @@ export default function VectorCanvas() {
             <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Fit a real linear/radial gradient for the background">
               <input type="checkbox" checked={gradients} onChange={(e) => setGradients(e.target.checked)} className="accent-[var(--vf-accent)]" />
               gradients
+            </label>
+            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Replace small ordinary text with the closest installed font instead of tracing it">
+              <input type="checkbox" checked={ocrText} onChange={(e) => setOcrText(e.target.checked)} className="accent-[var(--vf-accent)]" />
+              text → font
             </label>
           </>
         )}

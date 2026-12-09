@@ -94,3 +94,13 @@ Measured on the sample corpus: ECO LAB drops from 39.6 KB of SVG at 0 to
 22.1 KB at 1 with the same five colour layers; NOVA goes from 40 shapes to 32.
 `test_midpoint_matches_the_default_pipeline` pins the midpoint to the previous
 output, and `test_smoothing_reaches_the_native_options` checks the wiring.
+
+## Text instead of tracing (OCR, optional)
+
+When `ocr_text` is enabled and Tesseract is installed, small confident
+alphanumeric regions are OCR'd, matched against the fonts installed on the
+machine and replaced by a real `<text>` element. The pixels under them are
+blanked with the surrounding colour before tracing, so they do not also become
+vector blobs. Large or uncertain lettering is left alone (`plain_text: false`)
+because it is custom art, not a font. Font metadata is cached, so ranking the
+624 fonts of a stock Windows install costs about a second per process.

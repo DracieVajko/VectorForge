@@ -328,3 +328,37 @@ class TestColoursAreReal:
         assert "<rect" not in result.svg
         assert len(result.layers) == 1
         assert int(result.layers[0].color[1:3], 16) < 60
+
+
+class TestRareShadeFolding:
+    def _image(self, rare_rgb):
+        from PIL import Image
+
+        image = Image.new("P", (100, 100), 0)
+        palette = [0] * 768
+        palette[0:3] = [10, 20, 60]  # navy, the dominant colour
+        palette[3:6] = list(rare_rgb)
+        image.putpalette(palette)
+        for x in range(10):  # 10 px = 0.1 % of the image, below min_share
+            image.putpixel((x, 0), 1)
+        return image
+
+    def test_far_rare_colour_keeps_its_layer(self):
+        from app.engines.color_trace import _merge_rare_colors
+
+        merged, _counts = _merge_rare_colors(
+            self._image((255, 255, 255)),
+            [(10, 20, 60), (255, 255, 255)],
+            min_share=0.002,
+        )
+        assert sum(1 for pixel in merged.getdata() if pixel == 1) == 10
+
+    def test_near_rare_colour_folds_into_its_parent(self):
+        from app.engines.color_trace import _merge_rare_colors
+
+        merged, _counts = _merge_rare_colors(
+            self._image((12, 22, 62)),
+            [(10, 20, 60), (12, 22, 62)],
+            min_share=0.002,
+        )
+        assert all(pixel == 0 for pixel in merged.getdata())

@@ -234,6 +234,7 @@ def _merge_rare_colors(
     palette: list[tuple[int, int, int]],
     *,
     min_share: float = 0.002,
+    max_merge_distance: float = 0.15,
 ) -> tuple[Image.Image, dict[int, int]]:
     """Fold anti-aliasing shades into the real colour they belong to.
 
@@ -242,7 +243,9 @@ def _merge_rare_colors(
     outlines with no interior: traced as layers they cut glyphs into strips
     and paint halos over text. A colour needs at least ``min_share`` of the
     image to survive on its own; rarer entries are reassigned to the nearest
-    surviving colour in OkLab.
+    surviving colour in OkLab, but only when that colour is perceptually
+    close (``max_merge_distance``). A rare white line on a dark plate is a
+    detail, not a fringe, and keeps its own layer.
     """
     data = quantized.tobytes()
     counts: dict[int, int] = {}
@@ -274,12 +277,18 @@ def _merge_rare_colors(
             if _hue_distance(hue, hues[candidate]) <= 30.0
         ]
         candidates = compatible or large
-        mapping[index] = min(
+        nearest = min(
             candidates,
             key=lambda candidate: sum(
                 (lab[channel] - labels[candidate][channel]) ** 2 for channel in range(3)
             ),
         )
+        distance = sum(
+            (lab[channel] - labels[nearest][channel]) ** 2 for channel in range(3)
+        ) ** 0.5
+        # A fringe sits almost on top of its parent colour. Anything farther
+        # is a real detail (white line on a dark plate) and keeps its layer.
+        mapping[index] = nearest if distance <= max_merge_distance else index
 
     remapped = bytes(mapping[value] for value in data)
     merged = Image.frombytes("P", quantized.size, remapped)

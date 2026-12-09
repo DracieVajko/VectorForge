@@ -8,7 +8,7 @@
 
 - **Specification:** complete documentation pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief:** [`app.txt`](app.txt).
-- **Code:** Phase 0 implemented — Rust geometry core, Python sidecar, Tauri 2 desktop UI, SVG/PDF/EPS export, colour reconstruction, native installers built in CI. The Python sidecar and Rust CLI are not yet bundled inside the Tauri installer.
+- **Code:** Phase 0 implemented — Rust geometry core, Python sidecar, Tauri 2 desktop UI, SVG/PDF/EPS export, colour reconstruction, native installers built in CI. The installers bundle the Python sidecar (a PyInstaller executable) and the native geometry CLI; the desktop shell starts the sidecar and hands the UI its loopback port and per-session token at runtime.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 
 ## What this is
@@ -57,7 +57,7 @@ pip install -e ".[dev]"
 uvicorn app.main:app --port 8765
 ```
 
-The sidecar binds to `127.0.0.1` and protects `/api/*` with a per-session bearer token. For development, set the same token on both sides:
+The sidecar binds to `127.0.0.1` and protects `/api/*` with a per-session bearer token. In the installed desktop app the Tauri shell starts the sidecar and passes both values to the UI automatically. For development (running the backend and Vite separately), set the same token on both sides:
 
 ```bash
 # backend

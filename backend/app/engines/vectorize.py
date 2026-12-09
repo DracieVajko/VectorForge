@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,12 +43,17 @@ def _default_runner(args: Sequence[str], stdin: str) -> subprocess.CompletedProc
 
 
 def find_cli_executable() -> Path | None:
-    """Locate the CLI: ``VECTORFORGE_CLI`` override, else the cargo debug build."""
+    """Locate the CLI: ``VECTORFORGE_CLI`` override, a bundled sibling, else the
+    cargo debug build."""
     override = os.environ.get("VECTORFORGE_CLI")
     if override:
         path = Path(override)
         return path if path.exists() else None
     exe_name = "vectorforge.exe" if os.name == "nt" else "vectorforge"
+    # A frozen sidecar (PyInstaller) ships the CLI next to its own executable.
+    if getattr(sys, "frozen", False):
+        sibling = Path(sys.executable).resolve().parent / exe_name
+        return sibling if sibling.exists() else None
     root = Path(__file__).resolve().parents[3]
     candidate = root / "native" / "target" / "debug" / exe_name
     return candidate if candidate.exists() else None

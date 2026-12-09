@@ -92,6 +92,9 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux system dependencies (WebKitGTK)
         if: matrix.os == 'ubuntu-latest'
@@ -100,8 +103,39 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Install frontend dependencies
         run: npm ci
+      - name: Build native geometry CLI
+        working-directory: native
+        run: cargo build --release -p vectorforge-cli
+      - name: Install sidecar dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[packaging]"
+      - name: Build sidecar executable
+        working-directory: backend
+        run: python -m PyInstaller --noconfirm vectorforge-sidecar.spec
+      - name: Stage sidecar and CLI for Tauri
+        shell: bash
+        working-directory: .
+        run: |
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          ext=""
+          case "$triple" in *windows*) ext=".exe" ;; esac
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp "backend/dist/vectorforge-sidecar$ext" "apps/desktop/src-tauri/binaries/vectorforge-sidecar-$triple$ext"
+          cp "native/target/release/vectorforge$ext" "apps/desktop/src-tauri/binaries/vectorforge-$triple$ext"
+      - name: Smoke-test the packaged sidecar
+        shell: bash
+        working-directory: .
+        run: |
+          ext=""
+          case "$RUNNER_OS" in Windows) ext=".exe" ;; esac
+          mkdir -p "$RUNNER_TEMP/sidecar-smoke"
+          cp "backend/dist/vectorforge-sidecar$ext" "$RUNNER_TEMP/sidecar-smoke/"
+          cp "native/target/release/vectorforge$ext" "$RUNNER_TEMP/sidecar-smoke/"
+          python scripts/smoke_sidecar.py "$RUNNER_TEMP/sidecar-smoke/vectorforge-sidecar$ext"
       - name: Build desktop installers
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
@@ -110,6 +144,7 @@ jobs:
           if-no-files-found: error
       - name: Verify no model weights are bundled
         shell: bash
+        working-directory: .
         run: |
           if find apps/desktop/src-tauri/target/release/bundle -type f \( -name '*.gguf' -o -name '*.onnx' -o -name '*.safetensors' -o -name '*.pt' -o -name '*.pth' \) | grep -q .; then
             echo "Model weights found in installer artifacts" >&2

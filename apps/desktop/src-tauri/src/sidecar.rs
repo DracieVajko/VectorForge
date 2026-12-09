@@ -1,20 +1,34 @@
 //! Python sidecar supervision.
 //!
-//! Dev mode spawns `python -m uvicorn` on a free loopback port with a
-//! per-session token, waits until the port accepts connections, and kills the
-//! process when the desktop app exits.
-//!
-//! Production will bundle the sidecar executable and resolve it from the
-//! Tauri resource directory instead of using a system Python.
+//! Packaged builds start the bundled `vectorforge-sidecar` executable that sits
+//! next to the desktop binary, together with the native `vectorforge` geometry
+//! CLI. Development builds spawn `python -m uvicorn` from the checkout instead.
+//! Either way the sidecar gets a free loopback port and a per-session token,
+//! and is killed when the desktop app exits.
 //!
 //! NOTE: this file cannot be compiled on machines without MSVC build tools
 //! (see docs/superpowers/plans); CI verifies it on GitHub runners.
 
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// Hide the console window of the console-mode sidecar on Windows.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// How long the sidecar may take to open its port. A PyInstaller onefile
+/// executable unpacks itself on start, so the packaged sidecar needs more
+/// room than the development uvicorn process.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Owns the sidecar process. Managed as Tauri state.
 pub struct SidecarHandle {
@@ -24,13 +38,68 @@ pub struct SidecarHandle {
 }
 
 impl SidecarHandle {
-    /// Kill and reap the sidecar process, if it is still running.
+    /// Terminate the whole sidecar process tree and reap it.
     pub fn shutdown(&self) {
-        let mut guard = self.child.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = self
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate_tree(&mut child);
         }
+    }
+}
+
+/// Kill the sidecar and its children.
+///
+/// A PyInstaller onefile executable is a bootloader that unpacks itself and
+/// forks the real worker. Killing only the bootloader (the `Child` we hold)
+/// would leave the worker running, so the whole tree is terminated.
+fn terminate_tree(child: &mut Child) {
+    let pid = child.id();
+
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let _ = child.wait();
+    }
+
+    #[cfg(unix)]
+    {
+        // The sidecar leads its own process group (see configure_child), and
+        // the worker inherits it, so signalling the group reaches both.
+        let group = pid as i32;
+        unsafe {
+            libc::kill(-group, libc::SIGTERM);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+        let _ = child.wait();
+    }
+}
+
+/// Platform settings for the spawned sidecar process.
+fn configure_child(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        // Own process group so shutdown can signal the whole PyInstaller tree.
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
     }
 }
 
@@ -41,9 +110,7 @@ fn free_port() -> io::Result<u16> {
 
 /// Session token for the local API.
 ///
-/// Uses `RandomState`, which is seeded from OS entropy. This is adequate for
-/// a dev-mode token; the packaged sidecar will receive a CSPRNG token from the
-/// installer runtime instead.
+/// Uses `RandomState`, which is seeded from OS entropy.
 fn session_token() -> String {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
@@ -72,16 +139,36 @@ fn wait_for_port(port: u16, timeout: Duration) -> bool {
     false
 }
 
-/// Start the dev sidecar. Returns `None` when Python or the backend is not
-/// available; the UI then runs in offline mode instead of crashing.
-pub fn start_dev_sidecar() -> Option<SidecarHandle> {
-    let port = free_port().ok()?;
-    let token = session_token();
+/// Locate the bundled sidecar and geometry CLI beside the desktop binary.
+///
+/// Tauri copies `externalBin` executables next to the main binary
+/// (`Contents/MacOS` on macOS, the install directory elsewhere), so no
+/// resource-directory lookup is needed. Returns `None` when the executables are
+/// absent, which is the normal case for `cargo run` and `tauri dev` without
+/// staged binaries.
+fn bundled_binaries(exe_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let sidecar = exe_dir.join(format!("vectorforge-sidecar{suffix}"));
+    if !sidecar.is_file() {
+        return None;
+    }
+    Some((sidecar, exe_dir.join(format!("vectorforge{suffix}"))))
+}
+
+fn sidecar_command(port_arg: &str) -> Option<Command> {
+    let executable = std::env::current_exe().ok()?;
+    let exe_dir = executable.parent()?;
+    if let Some((sidecar, cli)) = bundled_binaries(exe_dir) {
+        let mut command = Command::new(sidecar);
+        command.env("VECTORFORGE_CLI", cli);
+        return Some(command);
+    }
+
+    // Development fallback: a Python checkout of the backend.
     let backend_dir = std::env::var("VECTORFORGE_BACKEND_DIR").unwrap_or_else(|_| "backend".into());
     let python = std::env::var("VECTORFORGE_PYTHON").unwrap_or_else(|_| "python".into());
-    let port_arg = port.to_string();
-
-    let child = Command::new(python)
+    let mut command = Command::new(python);
+    command
         .args([
             "-m",
             "uvicorn",
@@ -89,21 +176,36 @@ pub fn start_dev_sidecar() -> Option<SidecarHandle> {
             "--host",
             "127.0.0.1",
             "--port",
-            &port_arg,
+            port_arg,
         ])
-        .current_dir(backend_dir)
+        .current_dir(backend_dir);
+    Some(command)
+}
+
+/// Start the sidecar. Returns `None` when neither the bundled executable nor a
+/// Python backend is available; the UI then runs in offline mode instead of
+/// crashing.
+pub fn start_sidecar() -> Option<SidecarHandle> {
+    let port = free_port().ok()?;
+    let token = session_token();
+    let port_arg = port.to_string();
+
+    let mut command = sidecar_command(&port_arg)?;
+    command
+        .env("VECTORFORGE_HOST", "127.0.0.1")
+        .env("VECTORFORGE_PORT", &port_arg)
         .env("VECTORFORGE_SESSION_TOKEN", &token)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    configure_child(&mut command);
+    let child = command.spawn().ok()?;
 
     let handle = SidecarHandle {
         child: Mutex::new(Some(child)),
         port,
         token,
     };
-    if wait_for_port(port, Duration::from_secs(15)) {
+    if wait_for_port(port, STARTUP_TIMEOUT) {
         Some(handle)
     } else {
         handle.shutdown();

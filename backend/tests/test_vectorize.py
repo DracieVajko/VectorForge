@@ -105,3 +105,38 @@ class TestAgainstRealCli:
     def test_cli_path_is_a_file(self) -> None:
         executable = find_cli_executable()
         assert executable is not None and Path(executable).is_file()
+
+
+class TestFindCliExecutable:
+    def test_frozen_sidecar_finds_the_cli_next_to_itself(self, tmp_path, monkeypatch) -> None:
+        import sys
+
+        suffix = ".exe" if sys.platform == "win32" else ""
+        cli = tmp_path / f"vectorforge{suffix}"
+        cli.write_bytes(b"")
+        monkeypatch.delenv("VECTORFORGE_CLI", raising=False)
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "executable", str(tmp_path / f"vectorforge-sidecar{suffix}"))
+
+        assert find_cli_executable() == cli
+
+    def test_frozen_sidecar_without_a_sibling_cli_returns_none(self, tmp_path, monkeypatch) -> None:
+        import sys
+
+        monkeypatch.delenv("VECTORFORGE_CLI", raising=False)
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "vectorforge-sidecar"))
+
+        assert find_cli_executable() is None
+
+    def test_env_override_wins(self, tmp_path, monkeypatch) -> None:
+        cli = tmp_path / "custom-vectorforge"
+        cli.write_bytes(b"")
+        monkeypatch.setenv("VECTORFORGE_CLI", str(cli))
+
+        assert find_cli_executable() == cli
+
+    def test_env_override_to_missing_file_returns_none(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setenv("VECTORFORGE_CLI", str(tmp_path / "missing"))
+
+        assert find_cli_executable() is None

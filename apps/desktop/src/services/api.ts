@@ -1,14 +1,18 @@
 /**
  * Client for the local Python sidecar.
  *
- * The Tauri shell passes the sidecar port and per-session token at runtime;
- * the defaults below are for development only. See docs/14 and docs/15.
+ * In the desktop app the Tauri shell starts the sidecar and hands the UI its
+ * port and per-session token through the `sidecar_info` command. In a plain
+ * browser (Vite dev) the `VITE_SIDECAR_*` variables below are used instead.
+ * See docs/14 and docs/15.
  *
  * Types are generated from the backend OpenAPI schema, never maintained by
  * hand:
  *   backend/.venv/Scripts/python scripts/export_openapi.py
  *   npx openapi-typescript openapi.json -o src/services/api-types.ts
  */
+import { invoke } from "@tauri-apps/api/core";
+
 import type { components } from "./api-types";
 
 type Schemas = components["schemas"];
@@ -23,22 +27,59 @@ export type WorkflowValidation = Schemas["WorkflowValidationResponse"];
 export type ReconstructRequest = Schemas["ReconstructRequest"];
 export type ReconstructResponse = Schemas["ReconstructResponse"];
 
-const BASE_URL = import.meta.env.VITE_SIDECAR_URL ?? "http://127.0.0.1:8765";
-const SESSION_TOKEN = import.meta.env.VITE_SIDECAR_TOKEN;
+type SidecarInfo = { port: number; token: string };
 
-function headers(): HeadersInit {
-  return SESSION_TOKEN ? { Authorization: `Bearer ${SESSION_TOKEN}` } : {};
+type Runtime = { baseUrl: string; token?: string };
+
+const DEV_SIDECAR_URL = import.meta.env.VITE_SIDECAR_URL ?? "http://127.0.0.1:8765";
+const DEV_SESSION_TOKEN = import.meta.env.VITE_SIDECAR_TOKEN;
+
+let runtime: Promise<Runtime> | null = null;
+
+function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+async function loadRuntime(): Promise<Runtime> {
+  const fallback: Runtime = { baseUrl: DEV_SIDECAR_URL, token: DEV_SESSION_TOKEN };
+  if (!inTauri()) return fallback;
+  // The shell starts the sidecar during setup, while the window may already
+  // exist, so poll for the port and token instead of racing the shell. The
+  // shell waits up to 45 s for the sidecar; allow a little more.
+  for (let attempt = 0; attempt < 240; attempt += 1) {
+    try {
+      const info = await invoke<SidecarInfo | null>("sidecar_info");
+      if (info) {
+        return { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token };
+      }
+    } catch {
+      // The command is not ready yet; keep waiting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return fallback;
+}
+
+function runtimeInfo(): Promise<Runtime> {
+  runtime ??= loadRuntime();
+  return runtime;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const { baseUrl, token } = await runtimeInfo();
+  const response = await fetch(`${baseUrl}${path}`, {
     ...init,
-    headers: { ...headers(), "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
   });
   if (response.status === 401) {
     throw new Error(
-      "Sidecar rejected the session token (401). Restart the backend and make sure " +
-        "VITE_SIDECAR_TOKEN matches VECTORFORGE_SESSION_TOKEN.",
+      "Sidecar rejected the session token (401). In development, restart the backend and " +
+        "make sure VITE_SIDECAR_TOKEN matches VECTORFORGE_SESSION_TOKEN. In the desktop app, " +
+        "restart VectorForge.",
     );
   }
   if (!response.ok) {
@@ -93,5 +134,3 @@ export function reconstructImage(
 
 export type { ReconstructResponse as Reconstruction };
 export type ColorLayer = NonNullable<ReconstructResponse["layers"]>[number];
-
-export { BASE_URL };

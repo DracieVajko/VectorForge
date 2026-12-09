@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+build/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
@@ -23,6 +24,7 @@ target/
 # Tauri
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/binaries/
 
 # Downloaded AI models and datasets (never committed).
 # Anchored to the repository root: an unanchored "models/" would also ignore

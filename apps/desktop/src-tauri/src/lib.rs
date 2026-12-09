@@ -9,21 +9,22 @@ mod sidecar;
 use tauri::Manager;
 
 /// Port and session token of the running sidecar, for the UI to connect.
+///
+/// Returns `null` while the sidecar is starting or when it could not start,
+/// so the UI can wait instead of treating it as a fatal error.
 #[tauri::command]
-fn sidecar_info(state: tauri::State<'_, sidecar::SidecarHandle>) -> serde_json::Value {
-    serde_json::json!({ "port": state.port, "token": state.token })
+fn sidecar_info(app: tauri::AppHandle) -> Option<serde_json::Value> {
+    app.try_state::<sidecar::SidecarHandle>()
+        .map(|state| serde_json::json!({ "port": state.port, "token": state.token }))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
-            match sidecar::start_dev_sidecar() {
+            match sidecar::start_sidecar() {
                 Some(handle) => {
-                    println!(
-                        "VectorForge sidecar running on 127.0.0.1:{}",
-                        handle.port
-                    );
+                    println!("VectorForge sidecar running on 127.0.0.1:{}", handle.port);
                     app.manage(handle);
                 }
                 None => {
@@ -34,14 +35,15 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(handle) = window.app_handle().try_state::<sidecar::SidecarHandle>() {
-                    handle.shutdown();
-                }
-            }
-        })
         .invoke_handler(tauri::generate_handler![sidecar_info])
-        .run(tauri::generate_context!())
-        .expect("error while running the VectorForge desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building the VectorForge desktop application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(handle) = app_handle.try_state::<sidecar::SidecarHandle>() {
+                handle.shutdown();
+            }
+        }
+    });
 }

@@ -13,6 +13,8 @@ The app is not distributed as a website or a browser-only UI.
 
 Use Tauri 2 as the desktop shell. Bundle the frontend and platform-specific Python worker sidecar. Tauri supports external sidecar binaries; a separate binary is required for each target triple. The worker must be built and tested separately for each platform/architecture.
 
+Implementation: the sidecar is built with PyInstaller (`backend/vectorforge-sidecar.spec`, entry `backend/sidecar_entry.py`, installed with `pip install -e ".[packaging]"`) and the native geometry CLI with `cargo build --release -p vectorforge-cli`. Both are declared as `externalBin` entries in `apps/desktop/src-tauri/tauri.bundle.conf.json`, so Tauri places them next to the desktop binary. The shell (`apps/desktop/src-tauri/src/sidecar.rs`) starts the sidecar on a free loopback port with a per-session token and terminates the whole PyInstaller process tree on exit, and `scripts/smoke_sidecar.py` verifies the packaged executable (health, auth, reconstruction through the sibling CLI) on every CI runner before the installers are built. The bundle config is layered over `tauri.conf.json` with `tauri build --config`, so plain `tauri dev` still uses a Python checkout.
+
 Do not bundle large AI model weights. Do bundle essential runtime dependencies needed for basic functionality.
 
 ## 3. Installer formats
@@ -84,6 +86,6 @@ Build reproducibly where practical. Pin dependencies and record build metadata.
 - Uninstall while preserving user data by default.
 - Confirm app does not open an external browser as its main UI.
 
-## 10. Current limitation
+## 10. Current implementation status
 
-This documentation pack cannot itself produce functional installers. Installers require implemented source code, platform-specific builds, signing credentials and tests. The release pipeline above defines the required deliverables and process.
+Installers for Windows (NSIS/MSI), Linux (AppImage/deb/rpm) and macOS (dmg) are built in CI. Each runner builds the PyInstaller sidecar and the native geometry CLI, smoke-tests the packaged sidecar, and then bundles both through Tauri `externalBin`. Code signing/notarization credentials and clean-machine launch tests are still pending; the artifacts are currently unsigned.

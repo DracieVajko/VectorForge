@@ -64,3 +64,6 @@ testdata/comparison/
 
 # Desloppify generated scorecard
 scorecard.png
+
+# Local build artifacts kept inside the worktree
+/artifacts/

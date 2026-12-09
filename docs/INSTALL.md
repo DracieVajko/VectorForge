@@ -101,6 +101,11 @@ keeps working.
 - macOS: `brew install tesseract`
 - Linux: `sudo apt install tesseract-ocr`
 
+For small, confident text regions the endpoint also ranks the fonts installed
+on the machine and returns the three closest matches (`plain_text: true`), so
+ordinary text can be replaced by the nearest font instead of traced. Large or
+low-confidence lettering is marked `plain_text: false` and stays custom art.
+
 ## Security notes
 
 - The sidecar binds `127.0.0.1` only, every `/api` request needs the session

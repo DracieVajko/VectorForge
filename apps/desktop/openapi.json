@@ -1057,6 +1057,11 @@
             "type": "number",
             "title": "Confidence"
           },
+          "plain_text": {
+            "type": "boolean",
+            "title": "Plain Text",
+            "default": false
+          },
           "fonts": {
             "items": {
               "$ref": "#/components/schemas/OcrFontOut"

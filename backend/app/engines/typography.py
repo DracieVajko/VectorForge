@@ -7,8 +7,11 @@ of the geometry docs. Font files stay local; nothing is uploaded.
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -38,6 +41,7 @@ class TextRegion:
     height: float
 
 
+@lru_cache(maxsize=4096)
 def read_font_info(font_path: str | Path) -> FontInfo:
     try:
         with TTFont(str(font_path), lazy=True) as font:
@@ -113,3 +117,35 @@ def rank_fonts(
             continue
     scored.sort(key=lambda item: item[1])
     return scored
+
+FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc"})
+
+
+def system_font_paths() -> list[Path]:
+    """Font files installed on this machine (best effort; may be empty)."""
+    roots: list[Path] = []
+    if os.name == "nt":
+        roots.append(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts")
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            roots.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
+    elif sys.platform == "darwin":
+        roots += [
+            Path("/System/Library/Fonts"),
+            Path("/Library/Fonts"),
+            Path.home() / "Library" / "Fonts",
+        ]
+    else:
+        roots += [
+            Path("/usr/share/fonts"),
+            Path("/usr/local/share/fonts"),
+            Path.home() / ".local" / "share" / "fonts",
+        ]
+    found = {
+        path
+        for root in roots
+        if root.is_dir()
+        for path in root.rglob("*")
+        if path.suffix.lower() in FONT_SUFFIXES
+    }
+    return sorted(found)

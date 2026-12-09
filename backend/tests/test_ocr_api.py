@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import SidecarConfig
 from app.engines.ocr import TesseractOcr, TextRegion
+from app.engines.typography import FONT_SUFFIXES, system_font_paths
 from app.main import create_app
 
 TOKEN = "ocr-test-token-0123456789"
@@ -51,11 +52,35 @@ class FakeOcr:
 
 def test_regions_are_returned(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
-    response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE}, headers=HEADERS)
+    fonts = system_font_paths()
+    body: dict = {"image": IMAGE}
+    if fonts:  # rank one real font, not the whole system, to stay fast
+        body["fonts"] = [str(fonts[0])]
+    response = client(tmp_path).post("/api/v1/ocr", json=body, headers=HEADERS)
     assert response.status_code == 200
     regions = response.json()["regions"]
     assert [region["text"] for region in regions] == ["HELLO", "WORLD"]
     assert regions[0]["confidence"] == 91.5
+    assert regions[0]["plain_text"] is True
+    if fonts:
+        assert regions[0]["fonts"][0]["path"] == str(fonts[0])
+
+
+def test_large_lettering_is_not_plain_text(monkeypatch, tmp_path) -> None:
+    class BigOcr(FakeOcr):
+        def recognize(self, image_path: str | Path) -> list[TextRegion]:
+            return [TextRegion(text="HUGE", x=0, y=0, width=60, height=60, confidence=95.0)]
+
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", BigOcr)
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE}, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json()["regions"][0]["plain_text"] is False
+
+
+def test_system_fonts_are_font_files() -> None:
+    for path in system_font_paths():
+        assert path.is_file()
+        assert path.suffix.lower() in FONT_SUFFIXES
 
 
 def test_request_requires_the_session_token(tmp_path) -> None:

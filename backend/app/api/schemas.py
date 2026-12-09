@@ -250,6 +250,7 @@ class OcrRegionOut(BaseModel):
     width: int
     height: int
     confidence: float
+    plain_text: bool = False
     fonts: list[OcrFontOut] = []
 
 

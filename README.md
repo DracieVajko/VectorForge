@@ -40,7 +40,7 @@ VectorForge/
 ├── backend/                # Python FastAPI sidecar (orchestration, engines, providers)
 ├── native/                 # Rust native core (geometry, SVG, rendering)
 ├── shared/                 # Cross-language schemas and contracts
-├── tests/                  # Integration and cross-module tests
+├── tests/                  # Reserved for cross-module tests (suites live in backend/tests and native/)
 ├── packaging/              # Installer notes (NSIS/MSI, AppImage/DEB, DMG)
 └── .github/workflows/      # CI for Windows, Linux and macOS
 ```

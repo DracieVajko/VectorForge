@@ -8,12 +8,12 @@ This file summarizes module boundaries. The authoritative specification is in [`
 |---|---|---|
 | Desktop shell | Tauri 2 (Rust) | Window, IPC, installers, OS integration |
 | UI | React + TypeScript + Vite | Workspace, canvas, inspector, annotation studio, settings, Model Center |
-| Application API | Python FastAPI (sidecar) | Orchestration, projects, jobs, WebSocket/SSE |
-| Vision layer | OpenCV, SAM-family segmentation, OCR, vision LLM adapters | Object proposals, masks, text, classification |
-| Geometry layer | Rust native core + Python (Shapely/SciPy) | Primitives, Bézier fitting, constraints, symmetry, topology |
+| Application API | Python FastAPI (sidecar) | Orchestration, projects, reconstruction and export endpoints |
+| Vision layer | Pillow preprocessing + provider-routed vision models (SAM-family segmentation, OCR, VLMs) | Object proposals, masks, text, classification |
+| Geometry layer | Rust native core + Python orchestration | Primitives, Bézier fitting, constraints, symmetry, topology |
 | AI providers | LM Studio, Ollama, llama.cpp, cloud APIs | Capability-routed model access |
 | Learning | Local datasets, preference profiles, LoRA experiments | Feedback collection and evaluation |
-| Storage | SQLite + project files | Projects (`.vfd`), assets, personal datasets |
+| Storage | Project files (`.vfd` ZIP archives) and assets; SQLite planned for local learning state | Projects, assets, personal datasets |
 
 ## Boundaries
 

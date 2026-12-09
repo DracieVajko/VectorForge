@@ -146,3 +146,34 @@ logos, icons and diagrams reconstruct very closely.
   curves, but holes read as extra outlines.
 - `filled` - one black compound shape with real holes.
 - `color` - palette layers with their original colours (recommended default).
+
+## Gradients in project documents
+
+A gradient fill is carried in the object style, next to the fill reference:
+
+```json
+"style": {
+  "fill": "url(#ramp)",
+  "gradients": {
+    "ramp": {
+      "type": "linear",
+      "units": "userSpaceOnUse",
+      "x1": 0, "y1": 0, "x2": 200, "y2": 0,
+      "stops": [
+        {"offset": 0, "color": "#ff0000"},
+        {"offset": 1, "color": "#0000ff"}
+      ]
+    }
+  }
+}
+```
+
+- **SVG** export writes the definitions into one `<defs>` block, so the
+  `url(#ramp)` reference resolves.
+- **PDF** export writes a Type 2 (axial) shading whose function is a sampled
+  Type 0 ramp: any number of stops works, and the shading is clipped to the
+  object path.
+- **EPS** export clips the path and paints 64 bands perpendicular to the
+  gradient axis, which works with level-2 PostScript and every EPS consumer.
+- `objectBoundingBox` units are not supported yet; such an object falls back
+  to its outline instead of a wrong gradient.

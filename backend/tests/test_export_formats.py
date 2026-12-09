@@ -322,3 +322,80 @@ class TestEpsExport:
         assert lines[fill_index - 1] == "1.0000 0.0000 0.0000 setrgbcolor"
         stroke_index = lines.index("stroke")
         assert lines[stroke_index - 2] == "0.0000 1.0000 0.0000 setrgbcolor"
+
+
+def gradient_obj(units: str = "userSpaceOnUse", **overrides) -> VectorObject:
+    data = {
+        "object_id": "g1",
+        "type": "path",
+        "name": "Gradient",
+        "geometry": {"type": "path", "d": "M 0 0 L 100 0 L 100 100 L 0 100 Z"},
+        "style": {
+            "fill": "url(#ramp)",
+            "gradients": {
+                "ramp": {
+                    "type": "linear",
+                    "units": units,
+                    "x1": 0,
+                    "y1": 0,
+                    "x2": 100,
+                    "y2": 0,
+                    "stops": [
+                        {"offset": 0, "color": "#ff0000"},
+                        {"offset": 0.5, "color": "#00ff00"},
+                        {"offset": 1, "color": "#0000ff"},
+                    ],
+                }
+            },
+        },
+    }
+    data.update(overrides)
+    return VectorObject(**data)
+
+
+class TestPdfGradients:
+    def test_linear_gradient_becomes_a_shading(self) -> None:
+        data = export_pdf(doc_with(gradient_obj()), width=100, height=100)
+        assert b"/ShadingType 2" in data
+        assert b"/FunctionType 0" in data
+        assert b"/Sh0 sh" in data
+        assert b"W n" in data
+        assert b"/Shading << /Sh0" in data
+
+    def test_gradient_coordinates_are_y_flipped(self) -> None:
+        obj = gradient_obj()
+        obj.style["gradients"]["ramp"]["y2"] = 100
+        data = export_pdf(doc_with(obj), width=100, height=100)
+        assert b"/Coords [0 100 100 0]" in data
+
+    def test_object_bounding_box_gradient_falls_back(self) -> None:
+        data = export_pdf(doc_with(gradient_obj(units="objectBoundingBox")), width=100, height=100)
+        assert b"/ShadingType" not in data
+
+    def test_two_gradients_get_two_shadings(self) -> None:
+        second = gradient_obj(object_id="g2")
+        second.geometry["d"] = "M 0 0 L 10 0 L 10 10 Z"
+        data = export_pdf(doc_with(gradient_obj(), second), width=100, height=100)
+        assert b"/Sh0 " in data and b"/Sh1 " in data
+
+
+    def test_eps_paints_a_gradient_as_clipped_bands(self) -> None:
+        eps = export_eps(doc_with(gradient_obj()), width=100, height=100)
+        assert "clip" in eps
+        assert eps.count("closepath fill") == 64
+        colours = [
+            tuple(float(value) for value in line.split()[:3])
+            for line in eps.splitlines()
+            if line.endswith(" setrgbcolor") and line[0].isdigit()
+        ]
+        assert len(colours) == 64
+        assert colours[0][0] > 0.9 and colours[0][2] < 0.1
+        assert colours[-1][2] > 0.9 and colours[-1][0] < 0.1
+    def test_svg_emits_gradient_defs(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(export_svg(doc_with(gradient_obj())))
+        gradient = root.find(".//{http://www.w3.org/2000/svg}linearGradient")
+        assert gradient is not None
+        assert gradient.get("id") == "ramp"
+        assert len(gradient) == 3

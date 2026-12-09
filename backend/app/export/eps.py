@@ -7,8 +7,16 @@ because PostScript is y-up.
 
 from __future__ import annotations
 
+import math
+
 from app.export.bake import bake_geometry, flatten_with_transforms
-from app.export.pdf import PdfError, parse_color, path_to_pdf_ops
+from app.export.pdf import (
+    PdfError,
+    parse_color,
+    parse_gradient,
+    path_to_pdf_ops,
+    sample_stops,
+)
 from app.formats.document import ProjectDocument
 from app.formats.sanitize import sanitize_xml_text
 
@@ -29,6 +37,54 @@ def _ps_ops(path_data: str, height: float) -> list[str]:
         else:
             mapped.append(op)
     return mapped
+
+
+def _gradient_bands(
+    path_data: str,
+    gradient: tuple[
+        tuple[float, float, float, float],
+        list[tuple[float, tuple[float, float, float]]],
+    ],
+    page_height: float,
+    page_width: float,
+) -> list[str]:
+    """Paint a linear gradient as clipped colour bands.
+
+    PostScript level 2 has no shading operator, so the path is clipped and
+    filled with narrow quads perpendicular to the gradient axis. 64 bands are
+    smooth at any normal viewing size and work in every EPS consumer.
+    """
+    (x1, y1, x2, y2), stops = gradient
+    y1, y2 = page_height - y1, page_height - y2  # PostScript y grows upward
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    if length < 1e-9:
+        return []
+    ux, uy = dx / length, dy / length
+    nx, ny = -uy, ux
+    reach = math.hypot(page_width, page_height) * 2.0
+    bands = 64
+    lines = ["gsave", "newpath", *_ps_ops(path_data, page_height), "clip", "newpath"]
+    for band in range(bands):
+        start = length * band / bands
+        end = length * (band + 1) / bands
+        colour = sample_stops(stops, (band + 0.5) / bands)
+        ax, ay = x1 + ux * start, y1 + uy * start
+        bx, by = x1 + ux * end, y1 + uy * end
+        quad = (
+            (ax + nx * reach, ay + ny * reach),
+            (bx + nx * reach, by + ny * reach),
+            (bx - nx * reach, by - ny * reach),
+            (ax - nx * reach, ay - ny * reach),
+        )
+        lines.append(" ".join(f"{c:.4f}" for c in colour) + " setrgbcolor")
+        lines.append("newpath")
+        lines.append(f"{quad[0][0]:.4f} {quad[0][1]:.4f} moveto")
+        for px, py in quad[1:]:
+            lines.append(f"{px:.4f} {py:.4f} lineto")
+        lines.append("closepath fill")
+    lines.append("grestore")
+    return lines
 
 
 def export_eps(
@@ -89,6 +145,22 @@ def export_eps(
         stroke = parse_color(element.style.get("stroke"))
         if "fill" not in element.style and "stroke" not in element.style:
             fill = (0.0, 0.0, 0.0)
+
+        gradient = parse_gradient(element)
+        if gradient is not None:
+            lines.extend(_gradient_bands(path_data, gradient, page_height, page_width))
+            if stroke is not None:
+                lines.append("newpath")
+                lines.extend(_ps_ops(path_data, page_height))
+                lines.append(" ".join(f"{c:.4f}" for c in stroke) + " setrgbcolor")
+                try:
+                    lines.append(
+                        f"{float(element.style.get('stroke-width', 1.0)):.4f} setlinewidth"
+                    )
+                except (TypeError, ValueError):
+                    lines.append("1.0 setlinewidth")
+                lines.append("stroke")
+            continue
 
         lines.append("newpath")
         lines.extend(_ps_ops(path_data, page_height))

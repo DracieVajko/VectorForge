@@ -202,6 +202,39 @@ def _validate_object_tree(document: ProjectDocument) -> None:
             parent = document.objects[parent].parent_id
 
 
+def _gradient_defs(document: ProjectDocument) -> ET.Element | None:
+    """Emit one <defs> with every gradient referenced by an object style."""
+    defs = ET.Element("defs")
+    seen: set[str] = set()
+    for obj in document.objects.values():
+        gradients = obj.style.get("gradients")
+        if not isinstance(gradients, Mapping):
+            continue
+        for gradient_id, definition in gradients.items():
+            if gradient_id in seen or not isinstance(definition, Mapping):
+                continue
+            seen.add(gradient_id)
+            tag = "radialGradient" if definition.get("type") == "radial" else "linearGradient"
+            attributes = {"id": str(gradient_id)}
+            for key in ("x1", "y1", "x2", "y2", "cx", "cy", "r"):
+                if key in definition:
+                    attributes[key] = str(definition[key])
+            if definition.get("units") == "userSpaceOnUse":
+                attributes["gradientUnits"] = "userSpaceOnUse"
+            element = ET.SubElement(defs, tag, attributes)
+            for stop in definition.get("stops") or []:
+                if isinstance(stop, Mapping):
+                    ET.SubElement(
+                        element,
+                        "stop",
+                        {
+                            "offset": str(stop.get("offset", 0)),
+                            "stop-color": str(stop.get("color", "#000000")),
+                        },
+                    )
+    return defs if len(defs) else None
+
+
 def export_svg(
     document: ProjectDocument,
     *,
@@ -221,6 +254,9 @@ def export_svg(
         include_names=include_names,
     )
     root = ET.Element("svg", {"xmlns": SVG_NS})
+    gradient_defs = _gradient_defs(document)
+    if gradient_defs is not None:
+        root.append(gradient_defs)
     if options.width is not None:
         root.set("width", str(options.width))
     if options.height is not None:

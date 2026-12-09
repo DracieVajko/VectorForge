@@ -1,4 +1,4 @@
-"""Minimal vector PDF writer for reconstructed documents.
+﻿"""Minimal vector PDF writer for reconstructed documents.
 
 Emits a real, standards-compliant PDF 1.4 with vector paths (no rasterized
 fallback), so the result opens editable in Illustrator, Affinity Designer,
@@ -12,7 +12,9 @@ every y is flipped against the page height.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any
 
 from app.export.bake import bake_geometry, flatten_with_transforms
@@ -34,6 +36,10 @@ class _Page:
     width: float
     height: float
     operations: list[str] = field(default_factory=list)
+    # Each shading: PDF user-space coordinates and colour stops (offset, rgb).
+    shadings: list[tuple[tuple[float, float, float, float], list[tuple[float, tuple[float, float, float]]]]] = field(
+        default_factory=list
+    )
 
 
 def _num(value: float) -> str:
@@ -83,6 +89,89 @@ def parse_color(value: Any) -> tuple[float, float, float] | None:
         except ValueError:
             return None
     return None
+
+
+def parse_gradient(
+    element: VectorObject,
+) -> (
+    tuple[tuple[float, float, float, float], list[tuple[float, tuple[float, float, float]]]]
+    | None
+):
+    """Linear gradient carried in the object's style, if any."""
+    value = str(element.style.get("fill", ""))
+    gradients = element.style.get("gradients")
+    if (
+        not value.startswith("url(#")
+        or not value.endswith(")")
+        or not isinstance(gradients, Mapping)
+    ):
+        return None
+    definition = gradients.get(value[5:-1])
+    if not isinstance(definition, Mapping) or definition.get("type", "linear") != "linear":
+        return None
+    # objectBoundingBox needs the path bounds; userSpace is what the tracer emits.
+    if definition.get("units") == "objectBoundingBox":
+        return None
+    try:
+        coords = (
+            float(definition.get("x1", 0)),
+            float(definition.get("y1", 0)),
+            float(definition.get("x2", 1)),
+            float(definition.get("y2", 0)),
+        )
+    except (TypeError, ValueError):
+        return None
+    stops: list[tuple[float, tuple[float, float, float]]] = []
+    for stop in definition.get("stops") or []:
+        if not isinstance(stop, Mapping):
+            continue
+        colour = parse_color(stop.get("color"))
+        if colour is None:
+            continue
+        try:
+            offset = float(stop.get("offset", 0.0))
+        except (TypeError, ValueError):
+            offset = 0.0
+        stops.append((max(0.0, min(1.0, offset)), colour))
+    if len(stops) < 2:
+        return None
+    stops.sort(key=lambda entry: entry[0])
+    return coords, stops
+
+
+def sample_stops(
+    stops: list[tuple[float, tuple[float, float, float]]], t: float
+) -> tuple[float, float, float]:
+    if t <= stops[0][0]:
+        return stops[0][1]
+    if t >= stops[-1][0]:
+        return stops[-1][1]
+    for (offset0, colour0), (offset1, colour1) in pairwise(stops):
+        if offset0 <= t <= offset1:
+            span = offset1 - offset0
+            factor = 0.0 if span <= 0 else (t - offset0) / span
+            return tuple(  # type: ignore[return-value]
+                colour0[channel] + (colour1[channel] - colour0[channel]) * factor
+                for channel in range(3)
+            )
+    return stops[-1][1]
+
+
+def _gradient_function(stops: list[tuple[float, tuple[float, float, float]]]) -> bytes:
+    """A sampled Type 0 function: 64 RGB samples across the stop ramp.
+
+    Sampling handles any number of stops (and non-linear spacing) with one
+    small stream, instead of a stitching function per segment.
+    """
+    samples = 64
+    ramp = bytearray()
+    for index in range(samples):
+        colour = sample_stops(stops, index / (samples - 1))
+        ramp.extend(round(max(0.0, min(1.0, channel)) * 255) for channel in colour)
+    return (
+        b"<< /FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [64] "
+        b"/BitsPerSample 8 >>\nstream\n" + bytes(ramp) + b"\nendstream"
+    )
 
 
 def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
@@ -167,6 +256,7 @@ def _object_path(
     element: VectorObject,
     height: float,
     transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    page: _Page | None = None,
 ) -> tuple[list[str], bool, bool] | None:
     """Build PDF ops for one object: (ops, filled, stroked)."""
     baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
@@ -181,6 +271,7 @@ def _object_path(
     # SVG default fill is black when unspecified.
     if "fill" not in element.style and "stroke" not in element.style:
         fill = DEFAULT_FILL
+    gradient = parse_gradient(element) if page is not None else None
     operations = path_to_pdf_ops(path_data, height)
     if not operations:
         return None
@@ -195,6 +286,21 @@ def _object_path(
             ops.append(f"{_num(float(width))} w")
         except (TypeError, ValueError):
             ops.append(f"{_num(DEFAULT_STROKE_WIDTH)} w")
+
+    if gradient is not None and page is not None:
+        x1, y1, x2, y2 = gradient[0]
+        name = f"Sh{len(page.shadings)}"
+        # PDF y grows upward; the gradient coordinates are SVG (y down).
+        page.shadings.append(((x1, height - y1, x2, height - y2), gradient[1]))
+        ops.append("q")
+        ops.extend(operations)
+        ops.append("W n")
+        ops.append(f"/{name} sh")
+        ops.append("Q")
+        if stroke is not None:
+            ops.append("S")
+        return ops, True, stroke is not None
+
     ops.extend(operations)
 
     # A compound path with holes is filled with the even-odd rule in the
@@ -234,7 +340,7 @@ def export_pdf(
             if text_ops:
                 page.operations.extend(text_ops)
             continue
-        built = _object_path(element, page_height, combined)
+        built = _object_path(element, page_height, combined, page)
         if built is None:
             continue
         page.operations.extend(built[0])
@@ -259,6 +365,25 @@ def _write_pdf(page: _Page, content: str) -> bytes:
     )
     font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
 
+    shading_ids: list[int] = []
+    for coords, stops in page.shadings:
+        function_id = add(_gradient_function(stops))
+        coords_text = " ".join(_num(value) for value in coords)
+        shading_ids.append(
+            add(
+                (
+                    f"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [{coords_text}] "
+                    f"/Function {function_id} 0 R /Extend [true true] >>"
+                ).encode()
+            )
+        )
+    shading_resource = ""
+    if shading_ids:
+        entries = " ".join(
+            f"/Sh{index} {number} 0 R" for index, number in enumerate(shading_ids)
+        )
+        shading_resource = f"/Shading << {entries} >> "
+
     objects[catalog_id - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode()
     objects[pages_id - 1] = (
         f"<< /Type /Pages /Kids [{page_id} 0 R] /Count 1 >>"
@@ -266,7 +391,7 @@ def _write_pdf(page: _Page, content: str) -> bytes:
     objects[page_id - 1] = (
         f"<< /Type /Page /Parent {pages_id} 0 R "
         f"/MediaBox [0 0 {_num(page.width)} {_num(page.height)}] "
-        f"/Resources << /Font << /F1 {font_id} 0 R >> /ProcSet [/PDF /Text] >> "
+        f"/Resources << {shading_resource}/Font << /F1 {font_id} 0 R >> /ProcSet [/PDF /Text] >> "
         f"/Contents {content_id} 0 R >>"
     ).encode()
 
@@ -286,3 +411,5 @@ def _write_pdf(page: _Page, content: str) -> bytes:
         f"startxref\n{xref_offset}\n%%EOF\n"
     ).encode()
     return bytes(output)
+
+

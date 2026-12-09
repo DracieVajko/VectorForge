@@ -12,26 +12,6 @@ Point = tuple[float, float]
 Contour = list[Point]
 Mask = list[list[bool]]
 
-# Corner bit order: a=TL, b=TR, c=BR, d=BL -> case = a<<3 | b<<2 | c<<1 | d
-_SEGMENT_TABLE: tuple[tuple[tuple[int, int], ...], ...] = (
-    (),
-    (((0, 3),)),
-    (((1, 2),)),
-    (((0, 1), (2, 3)) if False else ((0, 1),)),  # placeholder, replaced below
-    (((0, 1),)),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-)
-
 
 def _build_table() -> tuple[tuple[tuple[int, int], ...], ...]:
     """Edge indices: 0=top 1=right 2=bottom 3=left.

@@ -7,8 +7,8 @@
 use std::collections::HashSet;
 
 use vectorforge_geometry_core::{
-    detect_polygon, detect_primitive, douglas_peucker, fit_bezier, is_closed, Circle, CubicBezier,
-    Ellipse, Line, Point, Primitive,
+    detect_polygon, detect_primitive, douglas_peucker, fit_bezier_with_corners, is_closed, Circle,
+    CubicBezier, Ellipse, Line, Point, Primitive,
 };
 
 /// Tuning for the reconstruction pipeline.
@@ -22,6 +22,12 @@ pub struct ReconstructionOptions {
     pub fit_curves: bool,
     /// Maximum error for Bézier segments.
     pub bezier_error: f64,
+    /// Cosine threshold for corner splitting in the Bézier stage.
+    ///
+    /// `0.5` splits at turns above 60 degrees (the historical behaviour).
+    /// Lower values only split at sharper turns and produce smoother curves;
+    /// the Potrace `alphamax` smooth end is around `-0.7`.
+    pub corner_threshold: f64,
     /// Whether to run the design-intent pass (baseline and axis snapping).
     ///
     /// Colour tracing disables it: each colour layer is a fragment of one
@@ -37,6 +43,7 @@ impl Default for ReconstructionOptions {
             polygon_max_vertices: 12,
             fit_curves: true,
             bezier_error: 1.25,
+            corner_threshold: 0.5,
             design_passes: true,
         }
     }
@@ -285,7 +292,8 @@ pub fn reconstruct_contour(
     }
 
     if options.fit_curves {
-        let curves = fit_bezier(&simplified, options.bezier_error);
+        let curves =
+            fit_bezier_with_corners(&simplified, options.bezier_error, options.corner_threshold);
         if !curves.is_empty() {
             let start = simplified[0];
             return ReconstructionResult {

@@ -12,10 +12,12 @@ from app.export.bake import (
     bake_geometry,
     circle_to_path,
     ellipse_to_path,
+    geometry_bounds,
 )
-from app.export.eps import export_eps
+from app.export.eps import EpsError, export_eps
+from app.export.errors import ExportError
 from app.export.pdf import PdfError, export_pdf, parse_color, path_to_pdf_ops
-from app.export.svg_export import ExportError, export_svg, svg_bounding_box
+from app.export.svg_export import export_svg, svg_bounding_box
 from app.formats.document import ProjectDocument, VectorObject
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -143,9 +145,42 @@ class TestSvgProfiles:
         root = ET.fromstring(export_svg(doc_with(text), profile="blender"))
         assert len(list(root)) == 0
 
+    def test_flattened_profile_bakes_text_translation(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            transform=(1, 0, 0, 1, 100, 50),
+            geometry={"type": "text", "x": 0, "y": 0, "content": "Hi"},
+        )
+        root = ET.fromstring(export_svg(doc_with(text), profile="flattened"))
+        element = root.find(f"{SVG}text")
+        assert element is not None
+        assert element.get("x") == "100"
+        assert element.get("y") == "50"
+        assert element.get("transform") is None
+
+    def test_flattened_profile_keeps_text_rotation(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            transform=(0, 1, -1, 0, 0, 0),
+            geometry={"type": "text", "x": 10, "y": 20, "content": "Hi"},
+        )
+        root = ET.fromstring(export_svg(doc_with(text), profile="flattened"))
+        element = root.find(f"{SVG}text")
+        assert element is not None
+        assert element.get("transform") == "matrix(0 1 -1 0 0 0)"
+
     def test_unknown_profile_rejected(self) -> None:
         with pytest.raises(ExportError):
             export_svg(doc_with(), profile="nope")  # type: ignore[arg-type]
+
+    def test_path_without_data_is_rejected_instead_of_dropped(self) -> None:
+        obj = VectorObject(
+            object_id="bad", type="path", geometry={"type": "path"}
+        )
+        with pytest.raises(ExportError, match="bad"):
+            export_svg(doc_with(obj))
 
     def test_bounding_box(self) -> None:
         box = svg_bounding_box(doc_with(circle_obj()))
@@ -184,6 +219,18 @@ class TestSvgProfiles:
         box = svg_bounding_box(document)
         assert box is not None
         assert box[0] == pytest.approx(105.0)
+
+    def test_bounding_box_bakes_raw_path_geometry(self) -> None:
+        # A raw `d` string used to be measured without the object transform,
+        # so auto-sized PDF/EPS pages could clip the artwork.
+        obj = VectorObject(
+            object_id="p",
+            type="path",
+            transform=(1, 0, 0, 1, 100, 100),
+            geometry={"type": "path", "d": "M 0 0 L 10 10"},
+        )
+        box = svg_bounding_box(doc_with(obj))
+        assert box == pytest.approx((100.0, 100.0, 110.0, 110.0))
 
 
 class TestColours:
@@ -299,8 +346,23 @@ class TestEpsExport:
         assert "setrgbcolor" in eps
 
     def test_eps_rejects_zero_page(self) -> None:
-        with pytest.raises(PdfError):
+        with pytest.raises(EpsError):
             export_eps(doc_with(), width=0, height=0)
+
+    def test_eps_errors_share_the_export_base(self) -> None:
+        # The API maps every exporter failure through one base type.
+        with pytest.raises(ExportError):
+            export_eps(doc_with(), width=0, height=0)
+
+    def test_malformed_path_data_is_a_pdf_error(self) -> None:
+        with pytest.raises(PdfError):
+            path_to_pdf_ops("M 10", 100)
+        with pytest.raises(PdfError):
+            path_to_pdf_ops("M a b", 100)
+
+    def test_non_numeric_geometry_is_an_export_error(self) -> None:
+        with pytest.raises(ExportError):
+            geometry_bounds({"type": "rect", "width": "abc"}, (1, 0, 0, 1, 0, 0))
 
     def test_eps_uses_eofill_for_compound_paths(self) -> None:
         eps = export_eps(doc_with(ring_obj()), width=100, height=100)

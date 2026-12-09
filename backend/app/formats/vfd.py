@@ -121,6 +121,7 @@ def write_vfd(
     *,
     application_version: str = "0.1.0",
     project_id: str | None = None,
+    created_at: str | None = None,
     default_revision: str = "0001",
 ) -> VfdManifest:
     """Write a VFD archive and return its manifest."""
@@ -131,7 +132,7 @@ def write_vfd(
         format_version=FORMAT_VERSION,
         application_version=application_version,
         project_id=project_id or f"prj-{uuid.uuid4().hex}",
-        created_at=timestamp,
+        created_at=created_at or timestamp,
         updated_at=timestamp,
         default_revision=default_revision,
     )
@@ -169,7 +170,7 @@ def read_vfd(
     """Read and validate a VFD archive."""
     try:
         archive = zipfile.ZipFile(path, "r")
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, OSError) as exc:
         raise VfdFormatError(f"not a valid VFD archive: {path}") from exc
 
     with archive:
@@ -187,7 +188,12 @@ def read_vfd(
             name = _safe_name(info.filename)
             if name in contents:
                 raise VfdFormatError(f"duplicate archive member: {name!r}")
-            contents[name] = archive.read(info)
+            try:
+                contents[name] = archive.read(info)
+            except (zipfile.BadZipFile, OSError) as exc:
+                raise VfdFormatError(
+                    f"could not read archive member {name!r}: {exc}"
+                ) from exc
 
     if MANIFEST_NAME not in contents:
         raise VfdFormatError("archive has no manifest.json")

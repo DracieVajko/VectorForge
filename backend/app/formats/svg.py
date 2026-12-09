@@ -108,7 +108,7 @@ def _is_external_reference(value: str) -> bool:
     return not value.startswith("#")
 
 
-def _sanitize_attribute(name: str, value: str) -> bool:
+def _is_safe_attribute(name: str, value: str) -> bool:
     """Return True when the attribute is safe to keep."""
     local = name.rsplit("}", 1)[-1].lower()
     if local.startswith("on"):
@@ -170,7 +170,7 @@ def _sanitize_tree(root: ET.Element, counter: _ElementCounter) -> None:
         counter.tick()
 
         for name in list(element.attrib):
-            if not _sanitize_attribute(name, element.attrib[name]):
+            if not _is_safe_attribute(name, element.attrib[name]):
                 del element.attrib[name]
 
         kept_children: list[ET.Element] = []

@@ -220,18 +220,24 @@ fn straight_curve(points: &[Point]) -> CubicBezier {
     )
 }
 
-/// Indices where the contour turns sharply (more than 60 degrees).
+/// Indices where the contour turns sharply.
 ///
 /// Fitting a cubic across such a corner makes the control handle swing around
 /// it: a letter `D` loses its straight stem and turns into an `O`. The fitter
 /// splits at these vertices and restarts the tangent on each side.
-fn corner_indices(points: &[Point]) -> Vec<usize> {
+///
+/// `corner_threshold` is the cosine of the accepted turn angle: a vertex is a
+/// corner when the incoming and outgoing directions have a smaller dot
+/// product. `0.5` means turns above 60 degrees split; `-0.7` only nearly
+/// reversing turns do, which is the Potrace `alphamax` "almost no corners"
+/// end and yields smoother curves. The default keeps the previous behaviour.
+fn corner_indices(points: &[Point], corner_threshold: f64) -> Vec<usize> {
     let mut corners = Vec::new();
     for index in 1..points.len().saturating_sub(1) {
         let incoming = normalize(sub(points[index], points[index - 1]));
         let outgoing = normalize(sub(points[index + 1], points[index]));
         if let (Some(a), Some(b)) = (incoming, outgoing) {
-            if dot(a, b) < 0.5 {
+            if dot(a, b) < corner_threshold {
                 corners.push(index);
             }
         }
@@ -286,7 +292,21 @@ fn fit_run(
 }
 
 /// Fit a sequence of cubic Béziers to a polyline within `max_error`.
+///
+/// Uses the historical 60-degree corner threshold. Callers that expose a
+/// smoothing control use [`fit_bezier_with_corners`] instead.
 pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier> {
+    fit_bezier_with_corners(points, max_error_tolerance, 0.5)
+}
+
+/// Fit Bézier curves with an explicit corner threshold.
+///
+/// See [`corner_indices`] for the meaning of `corner_threshold`.
+pub fn fit_bezier_with_corners(
+    points: &[Point],
+    max_error_tolerance: f64,
+    corner_threshold: f64,
+) -> Vec<CubicBezier> {
     // Remove consecutive duplicates: they break tangents and parameterization.
     let mut cleaned: Vec<Point> = Vec::with_capacity(points.len());
     for &p in points {
@@ -302,7 +322,7 @@ pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier
     }
 
     let mut curves = Vec::new();
-    let corners = corner_indices(&cleaned);
+    let corners = corner_indices(&cleaned, corner_threshold);
     if corners.is_empty() {
         let start_tangent = normalize(sub(cleaned[1], cleaned[0])).unwrap_or(Point::new(1.0, 0.0));
         let end_tangent = normalize(sub(cleaned[cleaned.len() - 2], cleaned[cleaned.len() - 1]))
@@ -396,6 +416,18 @@ mod tests {
         let points: Vec<Point> = (0..=10).map(|i| Point::new(i as f64, 0.0)).collect();
         let curves = fit_bezier(&points, 0.5);
         assert_eq!(curves.len(), 1);
+    }
+
+    #[test]
+    fn corner_threshold_controls_corner_splitting() {
+        // An L: a 90-degree turn is a corner at the historical 0.5 threshold,
+        // but the Potrace-style smooth end only splits near reversals.
+        let points: Vec<Point> = (0..=5)
+            .map(|i| Point::new(i as f64 * 10.0, 0.0))
+            .chain((1..=5).map(|i| Point::new(50.0, i as f64 * 10.0)))
+            .collect();
+        assert_eq!(corner_indices(&points, 0.5), vec![5]);
+        assert!(corner_indices(&points, -0.7).is_empty());
     }
 
     #[test]

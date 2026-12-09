@@ -80,14 +80,19 @@ class OpenAICompatibleProvider:
         self, method: str, path: str, payload: Mapping[str, Any] | None = None
     ) -> tuple[int, bytes]:
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
-        return await asyncio.to_thread(
-            self.transport.request, method, f"{self.base_url}{path}", self._headers(), body
-        )
+        try:
+            return await asyncio.to_thread(
+                self.transport.request, method, f"{self.base_url}{path}", self._headers(), body
+            )
+        except OSError as exc:
+            raise ProviderError(
+                f"provider {self.id!r} transport failed: {exc}"
+            ) from exc
 
     async def health(self) -> dict[str, Any]:
         try:
             status, _ = await self._request("GET", "/models")
-        except OSError as exc:
+        except (OSError, ProviderError) as exc:
             return {"provider_id": self.id, "available": False, "error": str(exc)}
         return {"provider_id": self.id, "available": status == 200}
 

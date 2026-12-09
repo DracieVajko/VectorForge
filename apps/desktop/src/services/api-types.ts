@@ -419,12 +419,54 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProjectConstraintOut */
+        ProjectConstraintOut: {
+            /** Constraint Id */
+            constraint_id: string;
+            /** Type */
+            type: string;
+            /** Object Ids */
+            object_ids?: string[];
+            /**
+             * Strength
+             * @default soft
+             */
+            strength?: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Weight
+             * @default 1
+             */
+            weight?: number;
+            /**
+             * Origin
+             * @default user
+             */
+            origin?: string;
+            /**
+             * Status
+             * @default proposed
+             */
+            status?: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at?: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ProjectDocumentOut
          * @description Editable project document.
          *
          *     Unknown fields are preserved (``extra="allow"``) so newer documents keep
-         *     their data when saved by an older sidecar (docs/08 section 10).
+         *     their data when saved by an older sidecar (docs/08 section 10). Known
+         *     fields are typed so the generated client has a real shape for the app's
+         *     central resource.
          */
         ProjectDocumentOut: {
             /** Project Id */
@@ -435,17 +477,93 @@ export interface components {
              */
             name: string;
             /** Objects */
-            objects?: {
-                [key: string]: unknown;
-            }[];
+            objects?: components["schemas"]["ProjectObjectOut"][];
             /** Relationships */
-            relationships?: {
-                [key: string]: unknown;
-            }[];
+            relationships?: components["schemas"]["ProjectRelationshipOut"][];
             /** Constraints */
-            constraints?: {
+            constraints?: components["schemas"]["ProjectConstraintOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectObjectOut */
+        ProjectObjectOut: {
+            /** Object Id */
+            object_id: string;
+            /** Type */
+            type: string;
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Geometry */
+            geometry?: {
                 [key: string]: unknown;
-            }[];
+            };
+            /** Style */
+            style?: {
+                [key: string]: unknown;
+            };
+            /** Transform */
+            transform?: number[];
+            /**
+             * Z Index
+             * @default 0
+             */
+            z_index?: number;
+            /**
+             * Locked
+             * @default false
+             */
+            locked?: boolean;
+            /**
+             * Visible
+             * @default true
+             */
+            visible?: boolean;
+            /** Source Region Id */
+            source_region_id?: string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Provenance */
+            provenance?: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectRelationshipOut */
+        ProjectRelationshipOut: {
+            /** Relationship Id */
+            relationship_id: string;
+            /** Type */
+            type: string;
+            /** Source Id */
+            source_id: string;
+            /** Target Id */
+            target_id: string;
+            /**
+             * Confidence
+             * @default 0
+             */
+            confidence?: number;
+            /**
+             * Origin
+             * @default ai
+             */
+            origin?: string;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed?: boolean;
+            /**
+             * Evidence
+             * @default
+             */
+            evidence?: string;
         } & {
             [key: string]: unknown;
         };
@@ -557,6 +675,12 @@ export interface components {
              * @default 1.25
              */
             bezier_error: number;
+            /**
+             * Corner Threshold
+             * @description cosine threshold for corner splitting; lower values smooth turns, higher values keep every corner
+             * @default 0.5
+             */
+            corner_threshold: number;
             /**
              * Merge Distance
              * @description colours closer than this merge in color mode

@@ -455,6 +455,87 @@ def _background_indices(
     return background
 
 
+def _background_mask(
+    data: bytes,
+    palette: list[tuple[int, int, int]],
+    width: int,
+    height: int,
+    *,
+    smooth: float = 0.06,
+    candidates: set[int] | None = None,
+) -> bytearray:
+    """Pixels connected to the border through perceptually smooth steps.
+
+    The palette walk in :func:`_background_indices` works on colour entries, so
+    a background colour that also appears inside the artwork (a navy shadow
+    between two bird shapes) is treated as background everywhere and leaves a
+    hole. This mask grows from the border pixel by pixel and cannot cross a
+    sharp edge, so enclosed patches of the same colour stay foreground.
+
+    Scanline flood fill: each iteration marks a whole horizontal span, which
+    keeps a 2048x2048 background fast in pure Python.
+    """
+    if width <= 0 or height <= 0:
+        return bytearray()
+    labs = {index: _oklab(palette[index]) for index in set(data) if index < len(palette)}
+    limit = smooth * smooth
+    visited = bytearray(width * height)
+
+    def near(position: int, reference: int) -> bool:
+        value = data[position]
+        if candidates is not None and value not in candidates:
+            return False
+        a = labs.get(value)
+        b = labs.get(reference)
+        if a is None or b is None:
+            return False
+        return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 <= limit
+
+    stack: list[tuple[int, int]] = []
+    for x in range(width):
+        stack.append((x, 0))
+        stack.append((x, height - 1))
+    for y in range(height):
+        stack.append((0, y))
+        stack.append((width - 1, y))
+
+    while stack:
+        x, y = stack.pop()
+        row = y * width
+        if visited[row + x]:
+            continue
+        reference = data[row + x]
+        x1 = x
+        while x1 > 0 and not visited[row + x1 - 1] and near(row + x1 - 1, reference):
+            x1 -= 1
+        x2 = x
+        while x2 + 1 < width and not visited[row + x2 + 1] and near(row + x2 + 1, reference):
+            x2 += 1
+        for xx in range(x1, x2 + 1):
+            visited[row + xx] = 1
+
+        for ny in (y - 1, y + 1):
+            if ny < 0 or ny >= height:
+                continue
+            next_row = ny * width
+            xx = x1
+            while xx <= x2:
+                while xx <= x2 and (
+                    visited[next_row + xx] or not near(next_row + xx, reference)
+                ):
+                    xx += 1
+                if xx > x2:
+                    break
+                stack.append((xx, ny))
+                while (
+                    xx <= x2
+                    and not visited[next_row + xx]
+                    and near(next_row + xx, reference)
+                ):
+                    xx += 1
+    return visited
+
+
 def _gradient_score(
     samples: list[tuple[float, float, int, int, int]],
     projections: list[float],
@@ -977,6 +1058,13 @@ def trace_colors(
         # the actual border colour as background so the rest can still be
         # vectorized (a truly flat image still has nothing left and errors).
         background_indices = {background_index} if background_index is not None else set()
+    background_pixels = _background_mask(
+        quantized.tobytes(),
+        palette,
+        width,
+        height,
+        candidates=background_indices,
+    )
     background_hex = background
     if background_hex is None:
         border = _border_colour(processed)
@@ -1020,8 +1108,8 @@ def trace_colors(
         if artwork is not None:
             gradient_defs, gradient_fill, average = artwork
             union = bytearray(
-                1 if value not in background_indices else 0
-                for value in quantized.tobytes()
+                1 if not background_pixels[position] else 0
+                for position, value in enumerate(quantized.tobytes())
             )
             box = _bbox(union, width, height)
             if box is not None:
@@ -1088,12 +1176,13 @@ def trace_colors(
     requests: list[list[list[float]]] = []
     owners: list[tuple[int, float]] = []
     per_layer: dict[int, int] = {}
+    row_data = quantized.tobytes()
 
     for index in order:
-        if index in background_indices:
-            continue  # painted as a rect/gradient, or cut out entirely
-        row_data = quantized.tobytes()
-        flat = bytearray(1 if value == index else 0 for value in row_data)
+        flat = bytearray(
+            1 if value == index and not background_pixels[position] else 0
+            for position, value in enumerate(row_data)
+        )
         box = _bbox(flat, width, height)
         if box is None:
             continue
@@ -1142,8 +1231,6 @@ def trace_colors(
     layers: list[ColorLayer] = []
     total_shapes = 0
     for index in order:
-        if index in background_indices:
-            continue
         shapes = groups.get(index)
         if not shapes:
             continue

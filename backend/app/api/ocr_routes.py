@@ -6,13 +6,13 @@ import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from PIL import Image
 
 from app.api.schemas import OcrFontOut, OcrRegionOut, OcrRequest, OcrResponse
 from app.engines.ocr import OcrError, TesseractOcr, is_plain_text
 from app.engines.reconstruct import ReconstructionError, decode_base64_image
 from app.engines.typography import TextRegion as FontRegion
 from app.engines.typography import rank_fonts, system_font_paths
+from app.formats.image import ImageError, image_info
 
 
 def register_ocr_routes(app: FastAPI) -> None:
@@ -40,11 +40,15 @@ def register_ocr_routes(app: FastAPI) -> None:
             path = Path(tmpdir) / "input.bin"
             path.write_bytes(data)
             try:
+                info = image_info(path)
+            except ImageError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            try:
                 regions = engine.recognize(path)
             except OcrError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            with Image.open(path) as image:
-                _, image_height = image.size
+
+        image_height = info.height
 
         candidates = payload.fonts or [str(font) for font in system_font_paths()]
         output: list[OcrRegionOut] = []

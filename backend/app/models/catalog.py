@@ -114,6 +114,8 @@ def load_catalog(path: str | Path) -> ModelCatalog:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise CatalogError(f"catalog {path!r} is not valid JSON: {exc}") from exc
+    if not isinstance(data, Mapping):
+        raise CatalogError("catalog must be a JSON object with a 'models' list")
     raw_models = data.get("models")
     if not isinstance(raw_models, list):
         raise CatalogError("catalog must contain a 'models' list")

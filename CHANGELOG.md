@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ### Added
 
+- Packaging: the Python sidecar is built as a PyInstaller one-file executable, bundled with the native geometry CLI through Tauri `externalBin`, and started by the desktop shell; MSI/NSIS, AppImage/DEB and DMG artifacts build in CI. A locally extracted MSI was verified end to end (sidecar `/health`, clean process-tree shutdown).
+- Gradients are real vector objects in SVG (defs + `url(#id)`), PDF (Type 2 axial shading with a sampled Type 0 function) and EPS (clipped bands), instead of being flattened to one colour.
+- OCR endpoint and text replacement: `/api/v1/ocr` uses an external Tesseract runtime, ranks installed fonts against each word, and the optional `ocr_text` reconstruction mode replaces small ordinary text with a real `<text>` element in the closest font. Custom or large lettering stays traced.
+- One `smoothing` knob (0..1) scales palette merging, speckle floor, rare-shade folding (`min_color_share`), point simplification, Bézier error and native tolerance; 0.5 reproduces the previous tuned defaults byte for byte.
+- Potrace-style corner control: `corner_threshold` is the cosine of the accepted turn angle (25 degrees at smoothing 0, 60 at 0.5, 140 at 1), exposed through the native CLI and the reconstruction API.
+- Primitive safety: circle/ellipse fits must enclose at least 90% of the fitted area and leave no large angular gap, so a thin interrupted arc no longer becomes a filled disc (fixed a 28.6 -> 9.6 MAE case).
+- Spatial background: a scanline flood fill masks background pixels through smooth colour steps and stops at sharp edges; enclosed counters remain drawable and background-coloured shadows no longer punch holes.
+- Fidelity harness now reports Edge F1 and Leak beside MAE; corpus mean MAE 7.53, Edge F1 0.918 and 0% leak (vtracer 4.87 / 0.986 / 4.73%).
+- Review hardening: shared `ExportError` base (`PdfError`/`EpsError`), typed project document in OpenAPI and the TS client with unknown fields preserved, shape validation for catalog/routing/model index JSON, `ProviderError` for transport failures, `VfdFormatError` for unreadable archives, split project validation/storage errors, and image validation on `/api/v1/ocr` (422 instead of 500).
+
 - Initial project scaffold (Phase 0): monorepo layout, documentation pack v0.1.0, Python sidecar skeleton, Rust geometry core skeleton, React desktop UI skeleton, VFD format module and tests.
 - Sidecar security baseline: loopback-only binding config, per-session bearer-token middleware for `/api/*`, restricted CORS origins.
 - API tests for health, authentication and loopback enforcement (10 backend tests total).

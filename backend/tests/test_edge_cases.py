@@ -18,6 +18,7 @@ from PIL import Image
 from app.engines.contour import binary_mask, contours_from_image, extract_contours
 from app.engines.vectorize import VectorizeError, reconstruct_contours
 from app.export.eps import export_eps
+from app.export.errors import ExportError
 from app.export.pdf import export_pdf
 from app.export.svg_export import export_svg
 from app.formats.document import ProjectDocument, VectorObject
@@ -72,7 +73,8 @@ class TestEmptyAndDegenerate:
 
     def test_missing_geometry_dict(self) -> None:
         obj = circle(geometry={})
-        assert export_svg(doc_with(obj)) is not None
+        with pytest.raises(ExportError, match="cannot be exported"):
+            export_svg(doc_with(obj))
 
 
 class TestImages:
@@ -402,6 +404,7 @@ class TestExportRobustness:
         svg = export_svg(doc_with(obj))
         assert "\x01" not in svg
 
-    def test_unknown_geometry_is_skipped_silently(self) -> None:
+    def test_unknown_geometry_is_reported_instead_of_skipped(self) -> None:
         obj = circle(geometry={"type": "wat"})
-        assert export_svg(doc_with(obj)).startswith("<svg")
+        with pytest.raises(ExportError, match="cannot be exported"):
+            export_svg(doc_with(obj))

@@ -24,7 +24,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.export.bake import bake_geometry, flatten_with_transforms, geometry_bounds
+from app.export.bake import (
+    apply_transform,
+    bake_geometry,
+    flatten_with_transforms,
+    geometry_bounds,
+)
+from app.export.errors import ExportError
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.sanitize import sanitize_single_line, sanitize_xml_text
 from app.formats.svg import STYLE_ATTRIBUTES, SVG_NS
@@ -34,10 +40,6 @@ Profile = Literal["standard", "flattened", "blender"]
 PROFILES: tuple[Profile, ...] = ("standard", "flattened", "blender")
 
 BLENDER_FILL = "#000000"
-
-
-class ExportError(Exception):
-    """The document cannot be exported."""
 
 
 def path_data(commands: list[Mapping[str, Any]]) -> str:
@@ -148,8 +150,20 @@ def _baked_element(
         if profile == "blender":
             return None
         element = ET.Element("text")
-        element.set("x", str(obj.geometry.get("x", 0)))
-        element.set("y", str(obj.geometry.get("y", 0)))
+        x = float(obj.geometry.get("x", 0))
+        y = float(obj.geometry.get("y", 0))
+        a, b, c, d, _e, _f = transform
+        if (a, b, c, d) == (1.0, 0.0, 0.0, 1.0):
+            # Pure translation: fold it into the anchor so the baked profile
+            # really has no transform attribute left.
+            x, y = apply_transform(transform, (x, y))
+        elif not is_identity(transform):
+            # Rotation or scale cannot be folded into x/y without rewriting
+            # the font size and rotation; keep the matrix instead of dropping
+            # it (the previous behaviour moved the text to the origin).
+            element.set("transform", format_transform(transform))
+        element.set("x", f"{x:g}")
+        element.set("y", f"{y:g}")
         element.text = sanitize_xml_text(str(obj.geometry.get("content", "")))
         return element
 
@@ -289,7 +303,13 @@ def export_svg(
         else:
             element = _geometry_element(obj)
         if element is None:
-            return
+            if obj.type == "image-reference" or (
+                obj.type == "text" and options.profile == "blender"
+            ):
+                return  # intentional skips: raster reference, Blender text
+            raise ExportError(
+                f"object {obj.object_id!r} has geometry that cannot be exported"
+            )
         _apply_style(element, obj.style)
         if not baked and not is_identity(own):
             element.set("transform", format_transform(own))

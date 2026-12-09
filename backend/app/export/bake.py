@@ -19,6 +19,8 @@ import math
 import re
 from typing import Any
 
+from app.export.errors import ExportError
+
 # Control-point offset for a quarter circle as a cubic Bézier.
 KAPPA = 0.5522847498307936
 
@@ -174,6 +176,22 @@ def geometry_bounds(
 ) -> tuple[float, float, float, float] | None:
     """Exact bounds of a shape under an affine transform.
 
+    Raises:
+        ExportError: if the geometry carries a value that is not a number.
+    """
+    try:
+        return _geometry_bounds(geometry, transform)
+    except (TypeError, ValueError) as exc:
+        raise ExportError(
+            f"geometry {str(geometry.get('type', ''))!r} has invalid numeric values"
+        ) from exc
+
+
+def _geometry_bounds(
+    geometry: dict[str, Any], transform: Transform
+) -> tuple[float, float, float, float] | None:
+    """Exact bounds of a shape under an affine transform.
+
     Bézier control points lie outside the curve, so reading path numbers
     overestimates the box (a rotated ellipse came out 12% too large). Ellipses
     are solved analytically instead.
@@ -233,8 +251,9 @@ def geometry_bounds(
     if kind == "path":
         data = geometry.get("d")
         if isinstance(data, str) and data.strip():
+            baked = _bake_path_data(data, transform)
             values: list[float] = []
-            for token in data.replace(",", " ").split():
+            for token in baked.replace(",", " ").split():
                 try:
                     values.append(float(token))
                 except ValueError:

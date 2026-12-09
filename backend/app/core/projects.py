@@ -24,11 +24,19 @@ class ProjectError(Exception):
     """Base project storage error."""
 
 
+class ProjectValidationError(ProjectError):
+    """The caller supplied an invalid document."""
+
+
+class ProjectStorageError(ProjectError):
+    """A stored project cannot be read or is malformed."""
+
+
 class ProjectNotFoundError(ProjectError):
     """No project with that id exists."""
 
 
-class InvalidProjectIdError(ProjectError):
+class InvalidProjectIdError(ProjectValidationError):
     """The id is not a safe file name."""
 
 
@@ -71,10 +79,23 @@ class ProjectStore:
     ) -> Path:
         problems = document.validate()
         if problems:
-            raise ProjectError("document is invalid: " + "; ".join(problems))
+            raise ProjectValidationError("document is invalid: " + "; ".join(problems))
         path = self._path(document.project_id)
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
-        write_vfd(path, document.to_dict(), assets=assets)
+        created_at = None
+        if path.exists():
+            try:
+                created_at = read_vfd(path).manifest.created_at
+            except VfdError:
+                # A corrupt previous archive is replaced, not carried forward.
+                created_at = None
+        write_vfd(
+            path,
+            document.to_dict(),
+            assets=assets,
+            project_id=document.project_id,
+            created_at=created_at,
+        )
         return path
 
     def load(self, project_id: str) -> ProjectDocument:
@@ -84,11 +105,11 @@ class ProjectStore:
         try:
             archive = read_vfd(path)
         except VfdError as exc:
-            raise ProjectError(f"could not read project {project_id!r}: {exc}") from exc
+            raise ProjectStorageError(f"could not read project {project_id!r}: {exc}") from exc
         try:
             return ProjectDocument.from_dict(archive.project)
         except DocumentError as exc:
-            raise ProjectError(f"project {project_id!r} is malformed: {exc}") from exc
+            raise ProjectStorageError(f"project {project_id!r} is malformed: {exc}") from exc
 
     def list(self) -> list[ProjectInfo]:
         if not self.workspace_dir.exists():

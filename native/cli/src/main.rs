@@ -22,6 +22,7 @@ struct Options {
     polygon_max_vertices: Option<usize>,
     fit_curves: Option<bool>,
     bezier_error: Option<f64>,
+    corner_threshold: Option<f64>,
     design_passes: Option<bool>,
 }
 
@@ -72,6 +73,10 @@ fn run(input: &str) -> Result<String, String> {
             .options
             .bezier_error
             .unwrap_or(defaults.bezier_error),
+        corner_threshold: request
+            .options
+            .corner_threshold
+            .unwrap_or(defaults.corner_threshold),
         design_passes: request
             .options
             .design_passes

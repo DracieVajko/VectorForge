@@ -260,6 +260,25 @@ class TestProjectsApi:
         assert deleted.status_code == 204
         assert client.get(f"/api/v1/projects/{project_id}", headers=AUTH).status_code == 404
 
+    def test_document_contract_keeps_unknown_object_fields(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post(
+            "/api/v1/projects", headers=AUTH, json={"name": "Contract"}
+        ).json()["project_id"]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["objects"].append(
+            {
+                "object_id": "o1",
+                "type": "primitive",
+                "geometry": {"type": "circle", "cx": 1, "cy": 1, "r": 2},
+                "future_field": {"nested": True},
+            }
+        )
+        assert client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document).status_code == 200
+        stored = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        assert stored["objects"][0]["object_id"] == "o1"
+        assert stored["objects"][0]["future_field"] == {"nested": True}
+
     def test_missing_project_returns_404(self, tmp_path: Path) -> None:
         client = self.make_project_client(tmp_path)
         assert client.get("/api/v1/projects/prj-missing", headers=AUTH).status_code == 404

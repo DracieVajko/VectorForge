@@ -10,12 +10,12 @@ checked quickly.
 |---|---|---|
 | Scale-aware primitive tolerance | A primitive is accepted within `max(tolerance, 1% of the contour diagonal)`. A 400 px ring that wobbles by 2 px is still a circle; a triangle never is. | `wobbly_ring_is_still_a_circle` |
 | Primitives need dense samples | Circles and ellipses require at least 8 samples. Four corners of any rectangle lie on one circle, so a 3x35 px stem used to become a 17 px-radius circle that covered the letter. | `four_corner_strip_is_not_a_circle`, `letter_d_straight_stem_is_not_an_ellipse` |
-| Circle sanity | A circle must have a roughly square bounding box and a radius close to half of it. | `detect_returns_circle_for_round_contour` |
-| Ellipse sanity | A fitted ellipse must fill its point bounding box; a `D` with a straight stem cannot be rounded into an `O`. | `letter_d_straight_stem_is_not_an_ellipse` |
+| Circle sanity | A circle must have a roughly square bounding box, a radius close to half of it, most of the fitted circle's area (`>= 90%`) and no large angular gap. | `detect_returns_circle_for_round_contour`, `thin_arc_is_not_a_circle`, `thin_ring_contour_is_not_a_circle` |
+| Ellipse sanity | A fitted ellipse must fill its point bounding box; a `D` with a straight stem cannot be rounded into an `O`. It also needs `>= 90%` of its area and no large angular gap, because an arc fits an ellipse with tiny radial error. | `letter_d_straight_stem_is_not_an_ellipse`, `thin_arc_is_not_a_circle` |
 | Scale-aware polygon tolerance | Polygon simplification uses `max(tolerance, 0.5% of the diagonal)`. A noisy hand-drawn triangle snaps to three corners instead of falling through to bulging curves. | `noisy_triangle_snaps_to_three_corners` |
 | Staircase removal | Douglas-Peucker runs at `0.75 * tolerance` before curve fitting; a quarter-pixel threshold kept every pixel jaggy. | `messy_wave_fits_within_tolerance` |
 | Straight runs stay straight | A run within `bezier_error` of its chord is emitted as a cubic whose handles lie on the chord. Letter stems stop wobbling. | `noisy_straight_run_is_fitted_exactly_straight` |
-| Corner splitting | The fitter splits at turns sharper than 60 degrees. Fitting across a corner swung a control handle outside the glyph and turned `D` into `O`. | `letter_d_corner_does_not_loop` |
+| Corner splitting | The fitter splits at turns sharper than the corner threshold (60 degrees by default). Fitting across a corner swung a control handle outside the glyph and turned `D` into `O`. | `letter_d_corner_does_not_loop` |
 | Handle cap | Bézier handles are capped at 2x the chord. A 2 px closing segment could otherwise grow a 200 px spike on a 44 px letter. | `short_closing_segment_does_not_spike` |
 | Baked ellipses | Axis-aligned ellipses stay native `<ellipse>`; rotated ones become a path with baked coordinates. No `transform` reaches an export. | `rotated_ellipse_has_baked_coordinates_not_a_transform` |
 
@@ -60,7 +60,8 @@ These passes only run in mono/filled mode. Colour layers pass
 | Thin glyphs survive | The speckle floor is `0.00001` of the image area (about 42 px at 2048). A 2 px `I` stroke in a tagline is kept; one-pixel JPEG seams are still removed by mask cleanup. | `test_one_pixel_line_is_cleaned_but_a_three_pixel_stroke_survives` |
 | Sliver rejection | Rings longer than 30 px and thinner than 3.5% of their length are dropped; they are JPEG seams, not artwork. | `test_long_thin_sliver_is_rejected` |
 | True background | The `<rect>` uses the most common exact border colour. The palette may choose one dark entry for navy and olive artwork; the border is the authority. | `test_background_uses_the_real_border_colour` |
-| Background as a region | Palette entries touching the border and perceptually adjacent (OkLab step <= 0.06) form a graph; a BFS collects the whole gradient. Those entries never become artwork layers. | `test_transparent_flat_background_is_cut_out`, `test_gradient_background_becomes_a_real_gradient` |
+| Background as a region | Scanline flood fill from the border marks background **pixels**: a step is allowed only between neighbouring colours within OkLab 0.06, so the walk follows a smooth gradient but cannot cross a sharp artwork edge. An enclosed counter that happens to share the border colour stays a foreground layer. | `test_smooth_gradient_is_absorbed`, `test_sharp_edge_is_not_crossed`, `test_enclosed_counter_stays_foreground` |
+| Background palette graph | A palette-entry walk still groups colours for the background gradient fit and the cut-out markup; it no longer decides which pixels become layers. | `test_transparent_flat_background_is_cut_out`, `test_gradient_background_becomes_a_real_gradient` |
 | Background gradient | A linear or radial gradient is fitted to the background pixels and emitted as a real SVG gradient. A flat background stays a rect. | `test_gradient_background_becomes_a_real_gradient` |
 | Gradient artwork | If the whole foreground fits one linear 8-stop ramp (smooth steps, no brand-colour jump), it becomes one compound shape with one gradient instead of many flat bands. A two-colour logo fails the fit and keeps its layers. | `test_gradient_artwork_layer_gets_a_real_gradient`, `test_two_distinct_colours_stay_distinct` |
 | Native resolution | Both mono and colour trace up to 2048 px. `STUDIOS` at 20 px tall is unreadable at 640; at 2048 it is legible. | `test_smaller_max_side_is_faster_and_still_valid` |
@@ -84,11 +85,18 @@ defaults exactly, `1` merges and smooths aggressively. The API accepts it as
 `smoothing` on `POST /api/v1/reconstruct` and the canvas shows it as a 0-100
 slider.
 
-| Value | Palette merge | Speckle floor | Rare colour | Point simplify | Bezier error | Native tolerance |
-|---|---|---|---|---|---|---|
-| 0.0 | 2 | 2e-6 | 0.001 | 0 | 0.45 | 0.40 |
-| 0.5 | 12 | 1e-5 | 0.002 | 0 | 1.25 | 0.75 |
-| 1.0 | 22 | 1.8e-5 | 0.003 | 2.0 | 2.05 | 1.10 |
+| Value | Palette merge | Speckle floor | Rare colour | Point simplify | Bezier error | Native tolerance | Corner threshold |
+|---|---|---|---|---|---|---|---|
+| 0.0 | 2 | 2e-6 | 0.001 | 0 | 0.45 | 0.40 | 0.906 (25°) |
+| 0.5 | 12 | 1e-5 | 0.002 | 0 | 1.25 | 0.75 | 0.500 (60°) |
+| 1.0 | 22 | 1.8e-5 | 0.003 | 2.0 | 2.05 | 1.10 | -0.766 (140°) |
+
+The corner threshold is the Potrace `alphamax` idea in cosine form: a vertex
+whose incoming and outgoing directions dot to less than the threshold splits
+the Bézier fit and keeps a hard corner. Lower values only split near reversals,
+so turns become smooth curves. `0.5` (60°) is the historical default and the
+midpoint still produces byte-identical output. The API also accepts
+`corner_threshold` directly (`-1..1`) for callers that do not use `smoothing`.
 
 Measured on the sample corpus: ECO LAB drops from 39.6 KB of SVG at 0 to
 22.1 KB at 1 with the same five colour layers; NOVA goes from 40 shapes to 32.

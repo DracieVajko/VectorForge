@@ -35,6 +35,8 @@ class RoutingTable:
         data: Mapping[str, Any],
         disabled_providers: frozenset[str] = frozenset(),
     ) -> RoutingTable:
+        if not isinstance(data, Mapping):
+            raise RoutingError("routing config must be an object")
         raw_routes = data.get("routing", data)
         if not isinstance(raw_routes, Mapping):
             raise RoutingError("routing config must be an object")

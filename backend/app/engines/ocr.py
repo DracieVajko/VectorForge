@@ -44,6 +44,10 @@ class OcrEngine(Protocol):
         """Return recognized text regions for an image."""
         ...
 
+    def is_available(self) -> bool:
+        """Whether the engine can run on this machine."""
+        ...
+
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 

@@ -1121,6 +1121,62 @@
         ],
         "title": "OcrResponse"
       },
+      "ProjectConstraintOut": {
+        "properties": {
+          "constraint_id": {
+            "type": "string",
+            "title": "Constraint Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "object_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Object Ids"
+          },
+          "strength": {
+            "type": "string",
+            "title": "Strength",
+            "default": "soft"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight",
+            "default": 1.0
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin",
+            "default": "user"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "proposed"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "default": ""
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "constraint_id",
+          "type"
+        ],
+        "title": "ProjectConstraintOut"
+      },
       "ProjectCreateRequest": {
         "properties": {
           "name": {
@@ -1163,24 +1219,21 @@
           },
           "objects": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ProjectObjectOut"
             },
             "type": "array",
             "title": "Objects"
           },
           "relationships": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ProjectRelationshipOut"
             },
             "type": "array",
             "title": "Relationships"
           },
           "constraints": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ProjectConstraintOut"
             },
             "type": "array",
             "title": "Constraints"
@@ -1192,7 +1245,151 @@
           "project_id"
         ],
         "title": "ProjectDocumentOut",
-        "description": "Editable project document.\n\nUnknown fields are preserved (``extra=\"allow\"``) so newer documents keep\ntheir data when saved by an older sidecar (docs/08 section 10)."
+        "description": "Editable project document.\n\nUnknown fields are preserved (``extra=\"allow\"``) so newer documents keep\ntheir data when saved by an older sidecar (docs/08 section 10). Known\nfields are typed so the generated client has a real shape for the app's\ncentral resource."
+      },
+      "ProjectObjectOut": {
+        "properties": {
+          "object_id": {
+            "type": "string",
+            "title": "Object Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "geometry": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Geometry"
+          },
+          "style": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Style"
+          },
+          "transform": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Transform"
+          },
+          "z_index": {
+            "type": "integer",
+            "title": "Z Index",
+            "default": 0
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "default": false
+          },
+          "visible": {
+            "type": "boolean",
+            "title": "Visible",
+            "default": true
+          },
+          "source_region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Region Id"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Provenance"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "object_id",
+          "type"
+        ],
+        "title": "ProjectObjectOut",
+        "description": "One editable object with its known fields typed and unknown ones kept."
+      },
+      "ProjectRelationshipOut": {
+        "properties": {
+          "relationship_id": {
+            "type": "string",
+            "title": "Relationship Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "default": 0.0
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin",
+            "default": "ai"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed",
+            "default": false
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence",
+            "default": ""
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "relationship_id",
+          "type",
+          "source_id",
+          "target_id"
+        ],
+        "title": "ProjectRelationshipOut"
       },
       "ProjectSummaryOut": {
         "properties": {
@@ -1392,6 +1589,14 @@
             "minimum": 0.01,
             "title": "Bezier Error",
             "default": 1.25
+          },
+          "corner_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": -1.0,
+            "title": "Corner Threshold",
+            "description": "cosine threshold for corner splitting; lower values smooth turns, higher values keep every corner",
+            "default": 0.5
           },
           "merge_distance": {
             "type": "integer",

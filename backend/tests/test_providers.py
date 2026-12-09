@@ -57,6 +57,11 @@ class TestRouting:
         with pytest.raises(RoutingError):
             RoutingTable.from_config({"routing": {"x": {"fallback": "y"}}})
 
+    def test_non_object_config_raises_instead_of_attribute_error(self) -> None:
+        for data in ([], "routing", None, 5):
+            with pytest.raises(RoutingError):
+                RoutingTable.from_config(data)  # type: ignore[arg-type]
+
 
 class FakeTransport:
     def __init__(self, responses: dict[str, tuple[int, bytes]]) -> None:
@@ -154,3 +159,30 @@ class TestOpenAICompatibleProvider:
         provider = self.make_provider({})
         with pytest.raises(ProviderError):
             run(provider.generate("llm.chat", "m", {"prompt": "x"}))
+
+    def test_transport_failure_is_a_provider_error(self) -> None:
+        class BrokenTransport:
+            def request(self, *args, **kwargs):
+                raise OSError("connection refused")
+
+        provider = OpenAICompatibleProvider(
+            provider_id="local",
+            base_url="http://127.0.0.1:1/v1",
+            transport=BrokenTransport(),
+        )
+        with pytest.raises(ProviderError, match="transport failed"):
+            run(provider.list_models())
+
+    def test_health_reports_transport_failure(self) -> None:
+        class BrokenTransport:
+            def request(self, *args, **kwargs):
+                raise OSError("connection refused")
+
+        provider = OpenAICompatibleProvider(
+            provider_id="local",
+            base_url="http://127.0.0.1:1/v1",
+            transport=BrokenTransport(),
+        )
+        health = run(provider.health())
+        assert health["available"] is False
+        assert "transport failed" in health["error"]

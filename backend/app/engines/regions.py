@@ -15,7 +15,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 from app.export.bake import circle_to_path, ellipse_to_path, polygon_to_path
-from app.export.svg_export import path_data
 
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -145,6 +144,5 @@ __all__ = [
     "compound_region",
     "filled_svg",
     "outlined_svg",
-    "path_data",
     "shape_to_path",
 ]

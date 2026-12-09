@@ -206,7 +206,7 @@ class ConstraintRecord:
                 weight=float(data.get("weight", 1.0)),
                 origin=str(data.get("origin", "user")),
                 status=str(data.get("status", "proposed")),
-                created_at=str(data.get("created_at", _now())),
+                created_at=str(data.get("created_at") or _now()),
                 extra=_extra(data, _known_fields(cls)),
             )
         except (KeyError, TypeError, ValueError) as exc:

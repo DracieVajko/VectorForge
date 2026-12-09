@@ -54,7 +54,7 @@ pub mod ellipse;
 pub mod primitives;
 pub mod simplify;
 pub mod symmetry;
-pub use bezier::{fit_bezier, CubicBezier};
+pub use bezier::{fit_bezier, fit_bezier_with_corners, CubicBezier};
 pub use constraints::{solve, Constraint, SolveReport};
 pub use ellipse::{ellipse_rms_error, fit_ellipse, Ellipse};
 pub use primitives::{detect_primitive, fit_circle, fit_line, Line, Primitive};

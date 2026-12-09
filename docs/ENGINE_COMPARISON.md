@@ -10,29 +10,36 @@ backend/.venv/Scripts/python scripts/compare_engines.py   # side-by-side page
 ```
 
 The metric rasterizes each SVG with a colour-aware even-odd filler at 700 px and
-reports the mean absolute RGB error (MAE) against the source image, plus the
-share of pixels within 12 levels of the source.
+reports:
 
-## Results on the 11-sample corpus
+- **MAE** - mean absolute RGB error against the source (lower is better);
+- **Edge F1** - overlap of edge maps within a 2 px tolerance; catches invented
+  and lost detail that a colour average hides;
+- **Leak** - share of opaque source pixels the output leaves transparent;
+  catches seams and holes.
 
-| sample | VectorForge MAE | vtracer MAE | VectorForge compound paths | vtracer paths |
-|---|---:|---:|---:|---:|
-| 2a5794a4 | 2.86 | 1.53 | 1 | 8 |
-| a pr | 2.96 | 2.03 | 9 | 277 |
-| bababba5 | 12.96 | 7.61 | 15 | 3364 |
-| e72d857c | 3.67 | 4.72 | 1 | 539 |
-| 8awvc8awv | 3.62 | 2.98 | 7 | 495 |
-| akviyu | 7.02 | 2.28 | 1 | 476 |
-| lhj5xelh | 4.20 | 2.65 | 5 | 506 |
-| lv7qfblv | 2.26 | 1.47 | 7 | 176 |
-| otl2hpot | 28.57 | 3.77 | 2 | 88 |
-| rnlk3nrn | 4.90 | 3.13 | 3 | 416 |
-| slpn51sl | 1.73 | 1.69 | 4 | 214 |
-| **mean** | **6.80** | **3.08** | | |
+## Results on the 13-sample corpus
 
-(vtracer run with its defaults; VectorForge with 16 palette colours and gradient
-detection. Each VectorForge row is one `<path>` per colour layer, so the path
-count understates the number of rings; the ring counts are in the script output.)
+| sample | ours MAE | vtracer MAE | ours Edge F1 | vtracer Edge F1 | ours Leak | vtracer Leak |
+|---|---:|---:|---:|---:|---:|---:|
+| 2a5794a4 | 2.79 | 1.53 | 0.994 | 1.000 | 0% | 0% |
+| a pr | 2.96 | 2.03 | 0.742 | 0.992 | 0% | 0% |
+| bababba5 | 13.72 | 7.61 | 0.919 | 0.984 | 0% | 0% |
+| e72d857c | 3.75 | 4.72 | 0.913 | 0.968 | 0% | 61.47% |
+| 8awvc8awv | 4.95 | 2.98 | 0.955 | 0.987 | 0% | 0% |
+| akviyu | 7.58 | 2.28 | 0.917 | 0.996 | 0% | 0% |
+| lhj5xelh | 3.79 | 2.65 | 0.980 | 0.995 | 0% | 0% |
+| lv7qfblv | 2.24 | 1.47 | 0.815 | 0.971 | 0% | 0% |
+| otl2hpot | 9.56 | 3.77 | 0.849 | 0.999 | 0% | 0% |
+| rnlk3nrn | 4.93 | 3.13 | 0.973 | 0.987 | 0% | 0% |
+| slpn51sl | 1.73 | 1.69 | 0.985 | 0.997 | 0% | 0% |
+| IMG_9038 | 19.28 | 14.92 | 0.954 | 0.967 | 0% | 0% |
+| IMG_9039 | 20.67 | 14.52 | 0.932 | 0.979 | 0% | 0% |
+| **mean** | **7.53** | **4.87** | **0.918** | **0.986** | **0%** | **4.73%** |
+
+(vtracer run with its defaults; VectorForge with 16 palette colours, gradient
+detection and the spatial background mask. Each VectorForge row is one
+`<path>` per colour layer, so the path count understates the number of rings.)
 
 ## Interpretation
 
@@ -40,10 +47,19 @@ count understates the number of rings; the ring counts are in the script output.
   VectorForge emits one to three orders of magnitude fewer path elements. That
   is the product goal: editable logo geometry, not a photo-tracing cloud.
 - vtracer wins clearly on intricate line-art illustrations (`otl2hpot`,
-  `bababba5`): it keeps hundreds of small strokes where our palette merge and
-  shape pipeline consolidate them.
-- On flat logos (`2a5794a4`, `e72d857c`) the two are close; vtracer's extra
-  paths mostly split one design shape into many.
+  `bababba5`) and on gradient-rich illustrations (`a pr`, `lv7qfblv`): it keeps
+  hundreds of small strokes and many more colour facets. Our 16-colour layer
+  budget deliberately trades that for a small editable file.
+- VectorForge never leaks: every opaque source pixel stays covered. vtracer
+  leaves 61% of `e72d857c` transparent because it treats that artwork as a
+  cut-out - visually fine on white, wrong on any other background.
+- `otl2hpot` used to be the worst sample (MAE 28.6). A 270-degree inner ring was
+  fitted as a filled circle, painting over the whole plate. The primitive guard
+  (a circle must enclose most of its fitted area and have no large angular gap)
+  plus the spatial background mask brought it to 9.56 and 0.849 F1.
+- The remaining gap on `a pr`/`lv7qfblv` is colour facets, not hairline cracks:
+  a same-colour stroke experiment moved F1 from 0.742 to 0.744 only. Closing it
+  needs per-region gradients or a larger palette, not a thicker stroke.
 
 ## Follow-ups this suggests
 

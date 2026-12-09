@@ -18,6 +18,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.export.bake import bake_geometry, flatten_with_transforms
+from app.export.errors import PdfError
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.sanitize import sanitize_xml_text
 
@@ -25,10 +26,6 @@ DEFAULT_FILL = (0.0, 0.0, 0.0)
 DEFAULT_STROKE_WIDTH = 1.0
 DEFAULT_FONT_SIZE = 16.0
 DEFAULT_FONT = "Helvetica"
-
-
-class PdfError(Exception):
-    """The document cannot be written as PDF."""
 
 
 @dataclass
@@ -189,28 +186,33 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
         token = tokens[index]
         command = token.upper()
         index += 1
+
+        def numbers(count: int, _command: str = command) -> list[float]:
+            nonlocal index
+            if index + count > len(tokens):
+                raise PdfError(f"path data ended inside command {_command!r}")
+            try:
+                values = [float(tokens[index + offset]) for offset in range(count)]
+            except ValueError as exc:
+                raise PdfError(f"invalid number in path command {_command!r}") from exc
+            index += count
+            return values
+
         if command == "M":
-            x, y = float(tokens[index]), float(tokens[index + 1])
-            index += 2
+            x, y = numbers(2)
             operations.append(f"{flip(x, y)} m")
             current = start = (x, y)
         elif command == "L":
-            x, y = float(tokens[index]), float(tokens[index + 1])
-            index += 2
+            x, y = numbers(2)
             operations.append(f"{flip(x, y)} l")
             current = (x, y)
         elif command == "C":
-            x1, y1 = float(tokens[index]), float(tokens[index + 1])
-            x2, y2 = float(tokens[index + 2]), float(tokens[index + 3])
-            x, y = float(tokens[index + 4]), float(tokens[index + 5])
-            index += 6
+            x1, y1, x2, y2, x, y = numbers(6)
             operations.append(f"{flip(x1, y1)} {flip(x2, y2)} {flip(x, y)} c")
             current = (x, y)
         elif command == "Q":
             # Elevate the quadratic to a cubic.
-            qx1, qy1 = float(tokens[index]), float(tokens[index + 1])
-            qx, qy = float(tokens[index + 2]), float(tokens[index + 3])
-            index += 4
+            qx1, qy1, qx, qy = numbers(4)
             x0, y0 = current
             c1 = (x0 + 2.0 / 3.0 * (qx1 - x0), y0 + 2.0 / 3.0 * (qy1 - y0))
             c2 = (qx + 2.0 / 3.0 * (qx1 - qx), qy + 2.0 / 3.0 * (qy1 - qy))
@@ -235,8 +237,10 @@ def _text_ops(element: VectorObject, height: float) -> list[str] | None:
         size = float(element.style.get("font-size", DEFAULT_FONT_SIZE))
         x = float(element.geometry.get("x", 0))
         y = float(element.geometry.get("y", 0))
-    except (TypeError, ValueError):
-        return None
+    except (TypeError, ValueError) as exc:
+        raise PdfError(
+            f"text object {element.object_id!r} has invalid numeric fields"
+        ) from exc
 
     fill = parse_color(element.style.get("fill")) or DEFAULT_FILL
     # Escape PDF string delimiters.

@@ -159,6 +159,40 @@ pub fn line_max_deviation(line: Line, points: &[Point]) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
+/// Absolute area enclosed by a polygon (shoelace formula).
+fn polygon_area(points: &[Point]) -> f64 {
+    let mut sum = 0.0;
+    for (i, point) in points.iter().enumerate() {
+        let next = points[(i + 1) % points.len()];
+        sum += point.x * next.y - next.x * point.y;
+    }
+    sum.abs() / 2.0
+}
+
+/// Largest angular gap between consecutive points around `center`.
+///
+/// A complete contour covers the circle evenly; an arc leaves one large gap.
+fn max_angular_gap(points: &[Point], center: Point) -> f64 {
+    if points.len() < 2 {
+        return std::f64::consts::TAU;
+    }
+    let mut angles: Vec<f64> = points
+        .iter()
+        .map(|p| (p.y - center.y).atan2(p.x - center.x))
+        .collect();
+    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut largest: f64 = 0.0;
+    for i in 0..angles.len() {
+        let next = if i + 1 < angles.len() {
+            angles[i + 1]
+        } else {
+            angles[0] + std::f64::consts::TAU
+        };
+        largest = largest.max(next - angles[i]);
+    }
+    largest
+}
+
 /// Detect the best primitive for a contour within `tolerance` (same unit as
 /// the coordinates).
 ///
@@ -196,7 +230,20 @@ pub fn detect_primitive(points: &[Point], tolerance: f64) -> Option<Primitive> {
                 // A full circle has a square bounding box and its radius is
                 // half of it. This rejects a deceptively good fit to a short
                 // arc or to a degenerate contour.
+                //
+                // A thin arc or ring also fits a circle with tiny radial
+                // error (all its points sit near one radius) but encloses far
+                // less than the circle: filling the fit painted over the
+                // whole plate behind a broken ring (a logo's inner circle
+                // interrupted by the steak). Require most of the fitted
+                // circle's area and no large angular gap, so only a contour
+                // that actually goes all the way around becomes a circle.
+                let fill_ratio =
+                    polygon_area(points) / (std::f64::consts::PI * circle.radius * circle.radius);
+                let gap = max_angular_gap(points, circle.center);
                 if aspect >= 0.75
+                    && fill_ratio >= 0.9
+                    && gap <= 0.9
                     && (circle.radius - extent / 2.0).abs() <= tolerance + 0.02 * extent
                     && rms_error <= tolerance
                 {
@@ -221,7 +268,27 @@ pub fn detect_primitive(points: &[Point], tolerance: f64) -> Option<Primitive> {
                     && ellipse.center.x <= max_x + tolerance
                     && ellipse.center.y >= min_y - tolerance
                     && ellipse.center.y <= max_y + tolerance;
-                if rms_error <= tolerance && fills_bbox && center_inside {
+                // Same arc/ring guard as for circles, in ellipse space.
+                let fill_ratio =
+                    polygon_area(points) / (std::f64::consts::PI * ellipse.rx * ellipse.ry);
+                let gap = max_angular_gap(
+                    &points
+                        .iter()
+                        .map(|p| {
+                            Point::new(
+                                (p.x - ellipse.center.x) / ellipse.rx.max(1e-9),
+                                (p.y - ellipse.center.y) / ellipse.ry.max(1e-9),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                    Point::new(0.0, 0.0),
+                );
+                if rms_error <= tolerance
+                    && fill_ratio >= 0.9
+                    && gap <= 0.9
+                    && fills_bbox
+                    && center_inside
+                {
                     return Some(Primitive::Ellipse { ellipse, rms_error });
                 }
             }
@@ -297,6 +364,44 @@ mod tests {
         assert!(
             detect_primitive(&strip, 0.75).is_none(),
             "a four-corner strip must not become a primitive"
+        );
+    }
+
+    #[test]
+    fn thin_arc_is_not_a_circle() {
+        // A 270-degree arc (a logo's inner ring interrupted by other artwork)
+        // has tiny radial error but encloses only the circular segment.
+        // Filling the fitted circle painted over the whole plate.
+        let points: Vec<Point> = (0..96)
+            .map(|i| {
+                let t = i as f64 / 96.0 * std::f64::consts::TAU * 0.75;
+                Point::new(100.0 * t.cos(), 100.0 * t.sin())
+            })
+            .collect();
+        assert!(
+            detect_primitive(&points, 0.5).is_none(),
+            "an open arc must not become a filled primitive"
+        );
+    }
+
+    #[test]
+    fn thin_ring_contour_is_not_a_circle() {
+        // A one-pixel-thick ring traced as a single contour (outer boundary
+        // out, inner boundary back): every point is within a couple of pixels
+        // of one radius, but the enclosed area is only the thin band.
+        let mut points = Vec::new();
+        for i in 0..64 {
+            let t = i as f64 / 64.0 * std::f64::consts::TAU;
+            points.push(Point::new(100.0 * t.cos(), 100.0 * t.sin()));
+        }
+        for i in (0..64).rev() {
+            let t = i as f64 / 64.0 * std::f64::consts::TAU;
+            points.push(Point::new(96.0 * t.cos(), 96.0 * t.sin()));
+        }
+        points.push(points[0]);
+        assert!(
+            detect_primitive(&points, 3.0).is_none(),
+            "a thin ring must not become a filled circle"
         );
     }
 

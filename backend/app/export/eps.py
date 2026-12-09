@@ -10,8 +10,8 @@ from __future__ import annotations
 import math
 
 from app.export.bake import bake_geometry, flatten_with_transforms
+from app.export.errors import EpsError
 from app.export.pdf import (
-    PdfError,
     parse_color,
     parse_gradient,
     path_to_pdf_ops,
@@ -100,7 +100,7 @@ def export_eps(
     page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
     page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))
     if page_width <= 0 or page_height <= 0:
-        raise PdfError("page size must be positive")
+        raise EpsError("page size must be positive")
 
     lines: list[str] = [
         "%!PS-Adobe-3.0 EPSF-3.0",

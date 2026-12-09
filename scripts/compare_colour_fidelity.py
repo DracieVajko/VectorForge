@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from PIL import Image, ImageChops, ImageDraw  # noqa: E402
+from PIL import Image, ImageChops, ImageDraw, ImageFilter  # noqa: E402
 
 from app.engines.color_trace import trace_colors  # noqa: E402
 
@@ -197,10 +197,20 @@ def gradient_colours(root: ET.Element) -> dict[str, tuple[int, int, int]]:
     return colours
 
 
-def rasterize(svg_text: str, width: int, height: int, scale: float) -> Image.Image:
+def rasterize(
+    svg_text: str,
+    width: int,
+    height: int,
+    scale: float,
+    background: tuple[int, ...] = (255, 255, 255),
+) -> Image.Image:
     root = ET.fromstring(svg_text)
     gradients = gradient_colours(root)
-    canvas = Image.new("RGB", (width, height), (255, 255, 255))
+    mode = "RGBA" if len(background) == 4 else "RGB"
+    canvas = Image.new(mode, (width, height), background)
+
+    def paint(colour: tuple[int, int, int]) -> tuple[int, ...]:
+        return (*colour, 255) if mode == "RGBA" else colour
 
     for element in root.iter():
         tag = element.tag.rsplit("}", 1)[-1]
@@ -219,7 +229,7 @@ def rasterize(svg_text: str, width: int, height: int, scale: float) -> Image.Ima
             w, h = float(attrs.get("width", 0)) * scale, float(attrs.get("height", 0)) * scale
             colour = parse_colour(attrs.get("fill", "none"), gradients)
             if colour and w >= 1 and h >= 1:
-                ImageDraw.Draw(canvas).rectangle([x, y, x + w, y + h], fill=colour)
+                ImageDraw.Draw(canvas).rectangle([x, y, x + w, y + h], fill=paint(colour))
             continue
         elif tag in ("circle", "ellipse"):
             cx, cy = float(attrs.get("cx", 0)) * scale, float(attrs.get("cy", 0)) * scale
@@ -230,7 +240,7 @@ def rasterize(svg_text: str, width: int, height: int, scale: float) -> Image.Ima
             colour = parse_colour(attrs.get("fill", "none"), gradients)
             if colour and rx > 0 and ry > 0:
                 ImageDraw.Draw(canvas).ellipse(
-                    [cx - rx, cy - ry, cx + rx, cy + ry], fill=colour
+                    [cx - rx, cy - ry, cx + rx, cy + ry], fill=paint(colour)
                 )
             continue
         else:
@@ -248,7 +258,15 @@ def rasterize(svg_text: str, width: int, height: int, scale: float) -> Image.Ima
                 [(x * scale, y * scale) for x, y in polyline], fill=1
             )
             mask = ImageChops.logical_xor(mask, layer)
-        canvas.paste(colour, mask=mask)
+        stroke_width = float(attrs.get("stroke-width", 0) or 0) * scale
+        if parse_colour(attrs.get("stroke", "none"), gradients) and stroke_width > 0:
+            # A same-colour stroke overlaps the neighbouring layer and closes
+            # the hairline gap between independently fitted boundaries.
+            radius = max(1, round(stroke_width / 2))
+            mask = (
+                mask.convert("L").filter(ImageFilter.MaxFilter(2 * radius + 1)).convert("1")
+            )
+        canvas.paste(paint(colour), mask=mask)
     return canvas
 
 
@@ -261,16 +279,81 @@ def error(reference: Image.Image, rendered: Image.Image) -> tuple[float, float]:
     return mean, close
 
 
+def _edge_mask(image: Image.Image, threshold: int = 40) -> Image.Image:
+    """Binary edge map from a luminance Sobel filter."""
+    edges = image.convert("L").filter(ImageFilter.FIND_EDGES)
+    return edges.point(lambda value: 255 if value > threshold else 0)
+
+
+def _foreground(mask: Image.Image) -> int:
+    return mask.histogram()[255]
+
+
+def edge_f1(reference: Image.Image, rendered: Image.Image, tolerance: int = 2) -> float:
+    """F1 overlap of edge maps, allowing a small positional tolerance.
+
+    Precision catches edges the tracer invented; recall catches detail the
+    tracer dropped. Both failure modes are common in logo tracing and neither
+    shows up well in a colour-difference average.
+    """
+    size = 2 * tolerance + 1
+    ref = _edge_mask(reference)
+    out = _edge_mask(rendered)
+    ref_wide = ref.filter(ImageFilter.MaxFilter(size))
+    out_wide = out.filter(ImageFilter.MaxFilter(size))
+
+    out_total = _foreground(out)
+    ref_total = _foreground(ref)
+    if not out_total or not ref_total:
+        return 1.0 if out_total == ref_total else 0.0
+
+    true_out = _foreground(ImageChops.darker(out, ref_wide))
+    true_ref = _foreground(ImageChops.darker(ref, out_wide))
+    precision = true_out / out_total
+    recall = true_ref / ref_total
+    if precision + recall == 0:
+        return 0.0
+    return 2 * precision * recall / (precision + recall)
+
+
+def leak(reference: Image.Image, rendered: Image.Image) -> float:
+    """Share of opaque source pixels that the output leaves transparent."""
+    source_alpha = reference.convert("RGBA").getchannel("A")
+    output_alpha = rendered.convert("RGBA").getchannel("A")
+    opaque = source_alpha.point(lambda value: 255 if value >= 250 else 0)
+    transparent = output_alpha.point(lambda value: 255 if value < 128 else 0)
+    total = _foreground(opaque)
+    if not total:
+        return 0.0
+    return _foreground(ImageChops.darker(opaque, transparent)) / total
+
+
+def on_white(image: Image.Image) -> Image.Image:
+    if image.mode != "RGBA":
+        return image.convert("RGB")
+    backdrop = Image.new("RGBA", image.size, (255, 255, 255, 255))
+    return Image.alpha_composite(backdrop, image).convert("RGB")
+
+
 def main() -> int:
     import vtracer
 
     files = sorted(p for p in SAMPLES.iterdir() if p.suffix.lower() in SUFFIXES)
-    print(f"{'sample':<44} {'ours MAE':>8} {'ours ok':>7} {'vtr MAE':>8} {'vtr ok':>6}")
+    print(
+        f"{'sample':<44} {'ours MAE':>8} {'vtr MAE':>8} "
+        f"{'ours F1':>7} {'vtr F1':>7} {'ours leak':>9} {'vtr leak':>8}"
+    )
     ours_total = vtracer_total = 0.0
+    ours_f1_total = vtracer_f1_total = 0.0
+    ours_leak_total = vtracer_leak_total = 0.0
     counted = 0
     for path in files:
         with Image.open(path) as image:
-            image = image.convert("RGBA") if image.mode in ("RGBA", "LA", "P") else image.convert("RGB")
+            image = (
+                image.convert("RGBA")
+                if image.mode in ("RGBA", "LA", "P")
+                else image.convert("RGB")
+            )
             if image.mode == "RGBA":
                 # Transparent pixels carry arbitrary RGB; compare against what
                 # a viewer actually shows on a white page.
@@ -284,19 +367,41 @@ def main() -> int:
         vtracer.convert_file(str(path), str(ROOT / "testdata" / "comparison" / "_vtr_fid.svg"))
         vtracer_svg = (ROOT / "testdata" / "comparison" / "_vtr_fid.svg").read_text(encoding="utf-8")
 
-        ours = rasterize(ours_svg, size[0], size[1], scale)
-        theirs = rasterize(vtracer_svg, size[0], size[1], scale)
-        ours_mae, ours_ok = error(reference, ours)
-        vtr_mae, vtr_ok = error(reference, theirs)
+        ours_rgba = rasterize(ours_svg, size[0], size[1], scale, (0, 0, 0, 0))
+        theirs_rgba = rasterize(vtracer_svg, size[0], size[1], scale, (0, 0, 0, 0))
+        ours = on_white(ours_rgba)
+        theirs = on_white(theirs_rgba)
+        ours_mae, _ours_ok = error(reference, ours)
+        vtr_mae, _vtr_ok = error(reference, theirs)
+        ours_f1 = edge_f1(reference, ours)
+        vtr_f1 = edge_f1(reference, theirs)
+        ours_leak = leak(reference, ours_rgba)
+        vtr_leak = leak(reference, theirs_rgba)
+
         ours_total += ours_mae
         vtracer_total += vtr_mae
+        ours_f1_total += ours_f1
+        vtracer_f1_total += vtr_f1
+        ours_leak_total += ours_leak
+        vtracer_leak_total += vtr_leak
         counted += 1
         print(
-            f"{path.name:<44} {ours_mae:>8.2f} {ours_ok:>6.1%} {vtr_mae:>8.2f} {vtr_ok:>6.1%}"
+            f"{path.name:<44} {ours_mae:>8.2f} {vtr_mae:>8.2f} "
+            f"{ours_f1:>7.3f} {vtr_f1:>7.3f} {ours_leak:>8.2%} {vtr_leak:>8.2%}"
         )
 
     if counted:
-        print(f"\nmean MAE: ours {ours_total / counted:.2f} · vtracer {vtracer_total / counted:.2f}")
+        print(
+            f"\nmean MAE: ours {ours_total / counted:.2f} · vtracer {vtracer_total / counted:.2f}"
+        )
+        print(
+            f"mean Edge F1: ours {ours_f1_total / counted:.3f} · "
+            f"vtracer {vtracer_f1_total / counted:.3f}"
+        )
+        print(
+            f"mean Leak: ours {ours_leak_total / counted:.2%} · "
+            f"vtracer {vtracer_leak_total / counted:.2%}"
+        )
     return 0
 
 

@@ -125,20 +125,69 @@ class ManualRequest(BaseModel):
     tagline: str = ""
 
 
+class ProjectObjectOut(BaseModel):
+    """One editable object with its known fields typed and unknown ones kept."""
+
+    model_config = ConfigDict(extra="allow")
+
+    object_id: str
+    type: str
+    name: str = ""
+    parent_id: str | None = None
+    geometry: dict[str, Any] = Field(default_factory=dict)
+    style: dict[str, Any] = Field(default_factory=dict)
+    transform: list[float] = Field(default_factory=lambda: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+    z_index: int = 0
+    locked: bool = False
+    visible: bool = True
+    source_region_id: str | None = None
+    confidence: float | None = None
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectRelationshipOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    relationship_id: str
+    type: str
+    source_id: str
+    target_id: str
+    confidence: float = 0.0
+    origin: str = "ai"
+    confirmed: bool = False
+    evidence: str = ""
+
+
+class ProjectConstraintOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    constraint_id: str
+    type: str
+    object_ids: list[str] = Field(default_factory=list)
+    strength: str = "soft"
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    weight: float = 1.0
+    origin: str = "user"
+    status: str = "proposed"
+    created_at: str = ""
+
+
 class ProjectDocumentOut(BaseModel):
     """Editable project document.
 
     Unknown fields are preserved (``extra="allow"``) so newer documents keep
-    their data when saved by an older sidecar (docs/08 section 10).
+    their data when saved by an older sidecar (docs/08 section 10). Known
+    fields are typed so the generated client has a real shape for the app's
+    central resource.
     """
 
     model_config = ConfigDict(extra="allow")
 
     project_id: str
     name: str = ""
-    objects: list[dict[str, Any]] = Field(default_factory=list)
-    relationships: list[dict[str, Any]] = Field(default_factory=list)
-    constraints: list[dict[str, Any]] = Field(default_factory=list)
+    objects: list[ProjectObjectOut] = Field(default_factory=list)
+    relationships: list[ProjectRelationshipOut] = Field(default_factory=list)
+    constraints: list[ProjectConstraintOut] = Field(default_factory=list)
 
 
 class ExportFormatOut(BaseModel):
@@ -174,6 +223,15 @@ class ReconstructRequest(BaseModel):
     polygon_max_vertices: int = Field(default=12, ge=3, le=64)
     fit_curves: bool = True
     bezier_error: float = Field(default=1.25, ge=0.01)
+    corner_threshold: float = Field(
+        default=0.5,
+        ge=-1.0,
+        le=1.0,
+        description=(
+            "cosine threshold for corner splitting; lower values smooth turns, "
+            "higher values keep every corner"
+        ),
+    )
     merge_distance: int = Field(
         default=12, ge=0, le=255, description="colours closer than this merge in color mode"
     )

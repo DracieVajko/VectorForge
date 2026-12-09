@@ -104,6 +104,15 @@ def test_invalid_image_payload_is_422(monkeypatch, tmp_path) -> None:
     assert response.status_code == 422
 
 
+def test_non_image_payload_is_422_not_500(monkeypatch, tmp_path) -> None:
+    # Valid base64 of bytes that are not an image: the runtime is available, so
+    # this used to reach Image.open and surface as a 500.
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
+    payload = base64.b64encode(b"not an image").decode()
+    response = client(tmp_path).post("/api/v1/ocr", json={"image": payload}, headers=HEADERS)
+    assert response.status_code == 422
+
+
 @pytest.mark.skipif(not TesseractOcr().is_available(), reason="Tesseract not installed")
 def test_real_tesseract_reads_the_sample_tagline(tmp_path) -> None:
     sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "Gemini_Generated_Image_lhj5xelhj5xelhj5.jpeg"

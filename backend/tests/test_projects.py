@@ -9,7 +9,9 @@ import pytest
 from app.core.projects import (
     InvalidProjectIdError,
     ProjectNotFoundError,
+    ProjectStorageError,
     ProjectStore,
+    ProjectValidationError,
     validate_project_id,
 )
 from app.formats.document import ProjectDocument, VectorObject
@@ -28,6 +30,18 @@ class TestProjectStore:
         loaded = store.load("prj-test")
         assert loaded.name == "My logo"
         assert loaded.objects["obj-1"].geometry["r"] == 3
+
+    def test_manifest_identity_matches_the_document(self, tmp_path: Path) -> None:
+        from app.formats.vfd import read_vfd
+
+        store = ProjectStore(tmp_path / "projects")
+        document = store.create(name="A", project_id="prj-fixed-id")
+        path = store.workspace_dir / "prj-fixed-id.vfd"
+        created = read_vfd(path).manifest.created_at
+        store.save(document)
+        manifest = read_vfd(path).manifest
+        assert manifest.project_id == "prj-fixed-id"
+        assert manifest.created_at == created
 
     def test_list_returns_saved_projects(self, tmp_path: Path) -> None:
         store = ProjectStore(tmp_path / "projects")
@@ -54,8 +68,16 @@ class TestProjectStore:
         store = ProjectStore(tmp_path / "projects")
         document = ProjectDocument(project_id="prj-bad")
         document.add_object(VectorObject(object_id="x", type="primitive", parent_id="ghost"))
-        with pytest.raises(Exception, match="invalid"):
+        with pytest.raises(ProjectValidationError, match="invalid"):
             store.save(document)
+
+    def test_corrupt_archive_raises_a_storage_error(self, tmp_path: Path) -> None:
+        workspace = tmp_path / "projects"
+        workspace.mkdir(parents=True)
+        (workspace / "broken.vfd").write_bytes(b"not a zip")
+        store = ProjectStore(workspace)
+        with pytest.raises(ProjectStorageError):
+            store.load("broken")
 
     @pytest.mark.parametrize("bad_id", ["../evil", "a/b", "a\\b", "", ".hidden", "a" * 65])
     def test_path_traversal_ids_are_rejected(self, tmp_path: Path, bad_id: str) -> None:

@@ -4,7 +4,7 @@
 **Platforms:** Windows 10/11, Linux, macOS (Intel and Apple Silicon where dependencies permit)  
 **Product:** AI-assisted raster-to-vector reconstruction, vector editing, design refinement and brand-guideline generation  
 **Architecture:** Local-first hybrid desktop architecture  
-**Status:** Product and technical blueprint — not an implemented application
+**Status:** Implemented application; the numbered documents remain the design reference, and implemented behaviour is tracked in [`RECONSTRUCTION_RULES.md`](RECONSTRUCTION_RULES.md), [`ENGINE_COMPARISON.md`](ENGINE_COMPARISON.md) and [`INSTALL.md`](INSTALL.md)
 
 ## What VectorForge is
 

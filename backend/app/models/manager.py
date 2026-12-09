@@ -12,7 +12,7 @@ import hashlib
 import json
 import os
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -117,11 +117,22 @@ class ModelManager:
             return {}
         try:
             data = json.loads(self._index_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+        except (OSError, json.JSONDecodeError) as exc:
             raise ModelError(f"model index is corrupted: {self._index_path}") from exc
+        if not isinstance(data, Mapping):
+            raise ModelError(f"model index is malformed: {self._index_path}")
         models = data.get("models")
         if not isinstance(models, dict):
             raise ModelError(f"model index is malformed: {self._index_path}")
+        for model_id, record in models.items():
+            if not isinstance(record, Mapping):
+                raise ModelError(f"model index entry {model_id!r} is malformed")
+            for field in ("path", "sha256", "installed_at"):
+                if not isinstance(record.get(field), str) or not record[field]:
+                    raise ModelError(f"model index entry {model_id!r} has no {field}")
+            size = record.get("size_bytes")
+            if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+                raise ModelError(f"model index entry {model_id!r} has no size_bytes")
         return models
 
     def _save_index(self, models: dict[str, dict]) -> None:

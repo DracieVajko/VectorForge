@@ -373,3 +373,49 @@ class TestLowContrastFallback:
         sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "IMG_9038.jpg"
         result = trace_colors(sample, colors=16)
         assert result.layers
+
+
+class TestSpatialBackground:
+    def test_enclosed_counter_stays_foreground(self) -> None:
+        from app.engines.color_trace import _background_mask
+
+        # 7x7 white canvas with a one-pixel black ring: the white hole inside
+        # shares the border colour but is not reachable without crossing a
+        # sharp edge, so it must remain a drawable counter.
+        width = height = 7
+        data = bytearray([0] * (width * height))
+        for step in range(1, 6):
+            data[1 * width + step] = 1
+            data[5 * width + step] = 1
+            data[step * width + 1] = 1
+            data[step * width + 5] = 1
+
+        mask = _background_mask(bytes(data), [(255, 255, 255), (0, 0, 0)], width, height)
+        assert mask[0] == 1
+        assert mask[4 * width + 4] == 0
+        assert mask[3 * width + 3] == 0
+        assert mask[1 * width + 3] == 0
+
+    def test_smooth_gradient_is_absorbed(self) -> None:
+        from app.engines.color_trace import _background_mask
+
+        width = height = 8
+        palette = [(value, value, value) for value in range(0, 8 * 4, 4)]
+        data = bytes(index for _ in range(height) for index in range(width))
+
+        mask = _background_mask(data, palette, width, height)
+        assert all(mask), "a gentle gradient must be entirely background"
+
+    def test_sharp_edge_is_not_crossed(self) -> None:
+        from app.engines.color_trace import _background_mask
+
+        width = height = 6
+        data = bytearray([0] * (width * height))
+        for y in range(2, 4):
+            for x in range(2, 4):
+                data[y * width + x] = 1
+
+        mask = _background_mask(bytes(data), [(255, 255, 255), (10, 10, 10)], width, height)
+        assert mask[0] == 1
+        assert mask[2 * width + 2] == 0
+        assert sum(mask) == width * height - 4

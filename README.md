@@ -6,9 +6,10 @@
 
 ## Status
 
-- **Specification:** complete documentation pack in [`docs/`](docs/README.md) (v0.1.0).
+- **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief:** [`app.txt`](app.txt).
-- **Code:** Phase 0 implemented — Rust geometry core, Python sidecar, Tauri 2 desktop UI, SVG/PDF/EPS export, colour reconstruction, native installers built in CI. The installers bundle the Python sidecar (a PyInstaller executable) and the native geometry CLI; the desktop shell starts the sidecar and hands the UI its loopback port and per-session token at runtime.
+- **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with gradients and background cutout, OCR text replacement, SVG/PDF/EPS export, annotation editor, projects, Model Center and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
+- **Verification:** 459 backend tests plus Rust unit tests, the 18-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 
 ## Install
@@ -35,11 +36,13 @@ Key properties:
 ```
 VectorForge/
 ├── app.txt                 # Full product brief and instructions
-├── docs/                   # Complete specification pack (01–17)
+├── docs/                   # Specification pack (01–17) and implementation notes
 ├── apps/desktop/           # Tauri 2 + React + TypeScript UI
 ├── backend/                # Python FastAPI sidecar (orchestration, engines, providers)
-├── native/                 # Rust native core (geometry, SVG, rendering)
+├── native/                 # Rust native core (geometry, SVG, tracing CLI)
 ├── shared/                 # Cross-language schemas and contracts
+├── scripts/                # Verification, comparison and corpus tooling
+├── testdata/               # 13-image sample corpus and expected outputs
 ├── tests/                  # Reserved for cross-module tests (suites live in backend/tests and native/)
 ├── packaging/              # Installer notes (NSIS/MSI, AppImage/DEB, DMG)
 └── .github/workflows/      # CI for Windows, Linux and macOS
@@ -52,7 +55,7 @@ VectorForge/
 3. [`docs/13_IMPLEMENTATION_ROADMAP.md`](docs/13_IMPLEMENTATION_ROADMAP.md) — phases.
 4. [`docs/17_AGENT_IMPLEMENTATION_GUIDE.md`](docs/17_AGENT_IMPLEMENTATION_GUIDE.md) — rules for contributors and coding agents.
 
-## Development quick start (Phase 0)
+## Development quick start
 
 Backend (Python 3.12+):
 

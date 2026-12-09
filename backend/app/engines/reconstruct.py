@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import math
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -34,6 +35,9 @@ def smoothing_options(smoothing: float) -> dict[str, float]:
     and fits looser Bézier curves. Values outside 0..1 are clamped.
     """
     t = min(1.0, max(0.0, float(smoothing)))
+    # Potrace-style alphamax: 25 degrees at 0 (keep every corner), 60 degrees
+    # at 0.5 (the historical default) and 140 degrees at 1 (smooth turns).
+    angle = 25.0 + 70.0 * t if t <= 0.5 else 60.0 + 160.0 * (t - 0.5)
     return {
         "merge_distance": round(2 + 20 * t),
         "min_area_ratio": 0.00001 * (0.2 + 1.6 * t),
@@ -41,6 +45,7 @@ def smoothing_options(smoothing: float) -> dict[str, float]:
         "simplify_tolerance": max(0.0, (t - 0.5) * 4.0),
         "bezier_error": 0.45 + 1.6 * t,
         "tolerance": 0.4 + 0.7 * t,
+        "corner_threshold": round(math.cos(math.radians(angle)), 6),
     }
 
 
@@ -56,6 +61,7 @@ class ReconstructionOptions:
     polygon_max_vertices: int = 12
     fit_curves: bool = True
     bezier_error: float = 1.25
+    corner_threshold: float = 0.5
     fill: bool = False
     fill_color: str = "#111111"
     # 0..1 convenience knob; when set it overrides simplify_tolerance,
@@ -68,6 +74,7 @@ class ReconstructionOptions:
             "polygon_max_vertices": self.polygon_max_vertices,
             "fit_curves": self.fit_curves,
             "bezier_error": self.bezier_error,
+            "corner_threshold": self.corner_threshold,
         }
 
 
@@ -104,6 +111,7 @@ def reconstruct_bytes(
             simplify_tolerance=tuned["simplify_tolerance"],
             tolerance=tuned["tolerance"],
             bezier_error=tuned["bezier_error"],
+            corner_threshold=tuned["corner_threshold"],
         )
     if not data:
         raise ReconstructionError("empty image payload")
@@ -242,6 +250,7 @@ def reconstruct_color_bytes(
     merge_distance: int = 12,
     denoise: int = 3,
     tolerance: float = 0.75,
+    corner_threshold: float = 0.5,
     transparent: bool = False,
     gradients: bool = True,
     smoothing: float | None = None,
@@ -258,6 +267,7 @@ def reconstruct_color_bytes(
         min_area_ratio = tuned["min_area_ratio"]
         simplify_tolerance = tuned["simplify_tolerance"]
         tolerance = tuned["tolerance"]
+        corner_threshold = tuned["corner_threshold"]
         min_color_share = tuned["min_color_share"]
 
     from app.engines.color_trace import ColorTraceError, trace_colors
@@ -287,6 +297,7 @@ def reconstruct_color_bytes(
                 gradients=gradients,
                 native_options={
                     "tolerance": tolerance,
+                    "corner_threshold": corner_threshold,
                     # Colour layers are fragments of one artwork: translating a
                     # fragment opens a crack between fills. Geometry inference
                     # (full circles, clean curves) still runs per contour.

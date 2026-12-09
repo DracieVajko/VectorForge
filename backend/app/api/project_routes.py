@@ -19,12 +19,15 @@ from app.core.projects import (
     InvalidProjectIdError,
     ProjectError,
     ProjectNotFoundError,
+    ProjectStorageError,
     ProjectStore,
+    ProjectValidationError,
 )
 from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
 from app.export.eps import export_eps
-from app.export.pdf import PdfError, export_pdf
-from app.export.svg_export import PROFILES, ExportError, export_svg
+from app.export.errors import ExportError
+from app.export.pdf import export_pdf
+from app.export.svg_export import PROFILES, export_svg
 from app.formats.document import DocumentError, ProjectDocument
 
 # Export format -> (media type, file extension).
@@ -43,6 +46,8 @@ def _load_project_or_http(store: ProjectStore, project_id: str) -> ProjectDocume
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail="project not found") from exc
+    except ProjectStorageError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     except ProjectError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -84,8 +89,10 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
             )
         try:
             path = project_store.save(parsed)
-        except (InvalidProjectIdError, ProjectError) as exc:
+        except (InvalidProjectIdError, ProjectValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ProjectError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
         return SaveProjectResponse(saved=True, path=str(path))
 
     @app.delete("/api/v1/projects/{project_id}", status_code=204)
@@ -163,7 +170,7 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
                 content = export_pdf(document, width=width, height=height)
             else:
                 content = export_eps(document, width=width, height=height)
-        except (ExportError, PdfError) as exc:
+        except ExportError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return Response(
             content=content,

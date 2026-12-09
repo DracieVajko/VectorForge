@@ -106,6 +106,11 @@ def test_missing_manifest_is_rejected(tmp_path: Path) -> None:
         read_vfd(broken)
 
 
+def test_missing_archive_is_a_format_error(tmp_path: Path) -> None:
+    with pytest.raises(VfdFormatError):
+        read_vfd(tmp_path / "missing.vfd")
+
+
 def test_wrong_typed_manifest_field_is_rejected() -> None:
     with pytest.raises(VfdFormatError):
         VfdManifest.from_dict(

@@ -120,6 +120,14 @@ class TestCatalog:
         with pytest.raises(CatalogError):
             load_catalog(path)
 
+    def test_load_catalog_rejects_a_non_object_document(self, tmp_path: Path) -> None:
+        # A top-level list used to raise AttributeError, which escaped main's
+        # CatalogError fallback and aborted sidecar startup.
+        path = tmp_path / "catalog.json"
+        path.write_text('[{"id": "a"}]', encoding="utf-8")
+        with pytest.raises(CatalogError):
+            load_catalog(path)
+
 
 class TestHardware:
     def test_detect_hardware_smoke(self) -> None:
@@ -208,3 +216,17 @@ class TestModelManager:
         installed = manager.install("vision.qwen3-vl-8b")
         installed.path.write_bytes(b"tampered")
         assert not manager.verify("vision.qwen3-vl-8b")
+
+    def test_malformed_index_record_is_a_model_error(self, tmp_path: Path) -> None:
+        index = tmp_path / "models" / "index.json"
+        index.parent.mkdir(parents=True)
+        index.write_text('{"models": {"a": {"path": 123}}}', encoding="utf-8")
+        with pytest.raises(ModelError):
+            make_manager(tmp_path).list_installed()
+
+    def test_non_object_index_is_a_model_error(self, tmp_path: Path) -> None:
+        index = tmp_path / "models" / "index.json"
+        index.parent.mkdir(parents=True)
+        index.write_text("[]", encoding="utf-8")
+        with pytest.raises(ModelError):
+            make_manager(tmp_path).list_installed()

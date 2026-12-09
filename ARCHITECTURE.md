@@ -4,16 +4,16 @@ This file summarizes module boundaries. The authoritative specification is in [`
 
 ## Layers
 
-| Layer | Technology | Responsibility |
-|---|---|---|
-| Desktop shell | Tauri 2 (Rust) | Window, IPC, installers, OS integration |
-| UI | React + TypeScript + Vite | Workspace, canvas, inspector, annotation studio, settings, Model Center |
-| Application API | Python FastAPI (sidecar) | Orchestration, projects, reconstruction and export endpoints |
-| Vision layer | Pillow preprocessing + provider-routed vision models (SAM-family segmentation, OCR, VLMs) | Object proposals, masks, text, classification |
-| Geometry layer | Rust native core + Python orchestration | Primitives, Bézier fitting, constraints, symmetry, topology |
-| AI providers | LM Studio, Ollama, llama.cpp, cloud APIs | Capability-routed model access |
-| Learning | Local datasets, preference profiles, LoRA experiments | Feedback collection and evaluation |
-| Storage | Project files (`.vfd` ZIP archives) and assets; SQLite planned for local learning state | Projects, assets, personal datasets |
+| Layer | Technology | Responsibility | Status |
+|---|---|---|---|
+| Desktop shell | Tauri 2 (Rust) | Window, IPC, installers, OS integration | Implemented |
+| UI | React + TypeScript + Vite | Workspace, canvas, inspector, annotation studio, settings, Model Center | Implemented |
+| Application API | Python FastAPI (sidecar) | Orchestration, projects, reconstruction and export endpoints | Implemented |
+| Vision layer | Pillow preprocessing + classical tracing; optional Tesseract OCR; provider-routed vision models | Masks, colour layers, text regions, classification | Tracing and OCR implemented; provider-routed segmentation/VLM planned |
+| Geometry layer | Rust native core + Python orchestration | Primitives, Bézier fitting, constraints, symmetry, topology | Implemented (symmetry detection exists; constraints are stored and validated, not yet solved) |
+| AI providers | LM Studio, Ollama, llama.cpp, cloud APIs | Capability-routed model access | OpenAI-compatible adapter and routing implemented; not required for tracing |
+| Learning | Local datasets, preference profiles, LoRA experiments | Feedback collection and evaluation | Planned; no learning module in the tree yet |
+| Storage | Project files (`.vfd` ZIP archives) and assets | Projects, assets, datasets | Implemented for projects/assets; SQLite learning state planned |
 
 ## Boundaries
 

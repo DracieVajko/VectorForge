@@ -28,6 +28,10 @@ export type ReconstructRequest = Schemas["ReconstructRequest"];
 export type ReconstructResponse = Schemas["ReconstructResponse"];
 export type Job = Schemas["JobOut"];
 export type JobSummary = Schemas["JobSummaryOut"];
+export type DatasetSummary = Schemas["DatasetSummaryOut"];
+export type Dataset = Schemas["DatasetOut"];
+export type DatasetSample = Schemas["DatasetSampleOut"];
+export type TrainingBundle = Schemas["TrainingResponse"];
 
 export interface JobEvent {
   seq: number;
@@ -206,6 +210,64 @@ export function fetchJobEvents(
   return request(
     `/api/v1/jobs/${encodeURIComponent(jobId)}/events?after=${after}&limit=200`,
   );
+}
+
+export function fetchDatasets(): Promise<{ datasets: DatasetSummary[]; warnings: string[] }> {
+  return request("/api/v1/datasets");
+}
+
+export function createDataset(name: string, description = ""): Promise<Dataset> {
+  return request("/api/v1/datasets", {
+    method: "POST",
+    body: JSON.stringify({ name, description }),
+  });
+}
+
+export function fetchDataset(datasetId: string): Promise<Dataset> {
+  return request(`/api/v1/datasets/${encodeURIComponent(datasetId)}`);
+}
+
+export function addDatasetSample(
+  datasetId: string,
+  image: string,
+  svg: string,
+  prompt: string,
+): Promise<DatasetSample> {
+  return request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/samples`, {
+    method: "POST",
+    body: JSON.stringify({ image, svg, prompt }),
+  });
+}
+
+export function deleteDatasetSample(datasetId: string, sampleId: string): Promise<void> {
+  return request(
+    `/api/v1/datasets/${encodeURIComponent(datasetId)}/samples/${encodeURIComponent(sampleId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function exportDataset(
+  datasetId: string,
+): Promise<{ dataset_id: string; path: string; samples: number; rows: unknown[] }> {
+  return request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/export`, {
+    method: "POST",
+  });
+}
+
+export function generateTraining(
+  datasetId: string,
+  options: Partial<Schemas["TrainingRequest"]> = {},
+): Promise<TrainingBundle> {
+  return request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/training`, {
+    method: "POST",
+    body: JSON.stringify(options),
+  });
+}
+
+export function deleteDataset(datasetId: string): Promise<void> {
+  return request(`/api/v1/datasets/${encodeURIComponent(datasetId)}`, {
+    method: "DELETE",
+  });
 }
 
 export type { ReconstructResponse as Reconstruction };

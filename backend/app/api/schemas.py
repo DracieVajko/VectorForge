@@ -415,3 +415,72 @@ class JobListResponse(BaseModel):
 class JobEventsResponse(BaseModel):
     events: list[dict[str, Any]] = Field(default_factory=list)
     next_after: int = 0
+
+
+class DatasetCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+
+
+class DatasetSampleRequest(BaseModel):
+    image: str = Field(description="data:image/png;base64,... or raw base64")
+    svg: str = Field(min_length=1, max_length=8 * 1024 * 1024)
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
+class DatasetSampleOut(BaseModel):
+    id: str
+    image: str
+    svg: str
+    prompt: str
+    width: int
+    height: int
+    created_at: str
+
+
+class DatasetSummaryOut(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    samples: int = 0
+    created_at: str
+    updated_at: str
+
+
+class DatasetOut(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    samples: list[DatasetSampleOut] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+
+
+class DatasetsResponse(BaseModel):
+    datasets: list[DatasetSummaryOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class DatasetExportResponse(BaseModel):
+    dataset_id: str
+    path: str
+    samples: int
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TrainingRequest(BaseModel):
+    base_model: str = Field(default="unsloth/Qwen2.5-VL-7B-Instruct", max_length=200)
+    epochs: int = Field(default=1, ge=1, le=50)
+    batch_size: int = Field(default=1, ge=1, le=32)
+    gradient_accumulation: int = Field(default=4, ge=1, le=64)
+    learning_rate: float = Field(default=2e-4, ge=1e-6, le=1e-1)
+    lora_r: int = Field(default=16, ge=1, le=256)
+    lora_alpha: int = Field(default=32, ge=1, le=512)
+    max_seq_length: int = Field(default=8192, ge=512, le=131072)
+
+
+class TrainingResponse(BaseModel):
+    config_path: str
+    script_path: str
+    requirements_path: str
+    config: dict[str, Any]

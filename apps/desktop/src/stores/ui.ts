@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { create } from "zustand";
 
-export type DialogId = "settings" | "model-center" | "jobs" | null;
+export type DialogId = "settings" | "model-center" | "jobs" | "datasets" | null;
 
 interface UiState {
   activeDialog: DialogId;

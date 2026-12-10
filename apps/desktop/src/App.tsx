@@ -6,6 +6,7 @@ import TopBar from "./components/TopBar";
 import SettingsDialog from "./settings/SettingsDialog";
 import ModelCenterDialog from "./model-center/ModelCenterDialog";
 import JobsDialog from "./jobs/JobsDialog";
+import DatasetDialog from "./datasets/DatasetDialog";
 import { useUi } from "./stores/ui";
 
 /**
@@ -28,6 +29,7 @@ export default function App() {
       {activeDialog === "settings" && <SettingsDialog onClose={closeDialog} />}
       {activeDialog === "model-center" && <ModelCenterDialog onClose={closeDialog} />}
       {activeDialog === "jobs" && <JobsDialog onClose={closeDialog} />}
+      {activeDialog === "datasets" && <DatasetDialog onClose={closeDialog} />}
     </div>
   );
 }

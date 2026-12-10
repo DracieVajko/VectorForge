@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 553 backend tests, 31 UI tests, 20 verification
+Status at the time of writing: 558 backend tests, 35 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -290,9 +290,16 @@ MAE 0.84, Edge F1 0.992 (filled outline: 1.29 / 0.932).
 
 ## P3 - learning and ecosystem
 
-Dataset Studio, Unsloth training manager, teacher/student distillation,
-evaluation, plugin SDK, community learning and the complete brand manual
-editor. These stay behind the P0-P2 foundation.
+**Dataset Studio implemented.** Each dataset lives under the app data folder
+with a manifest, sanitized PNG/JPEG/WebP images, sanitized SVG targets and a
+prompt per sample. The API creates datasets, adds/removes pairs, exports
+`dataset.jsonl` and generates a self-contained Unsloth bundle
+(`training/config.json`, `train_unsloth.py`, `requirements.txt`) without
+installing or downloading anything; the generated script has a `--dry-run`
+mode that checks the dataset before importing torch. The desktop dialog saves
+the current raster + composed SVG as a pair and can export or generate the
+bundle. Unsloth training manager, teacher/student distillation, evaluation,
+plugin SDK, community learning and the brand manual editor remain future work.
 
 ## Non-goals for now
 

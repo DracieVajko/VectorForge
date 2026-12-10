@@ -50,6 +50,7 @@ class SidecarConfig:
     routing_path: str = ""
     projects_dir: str = ""
     jobs_dir: str = ""
+    datasets_dir: str = ""
     job_workers: int = 1
 
     def __post_init__(self) -> None:
@@ -84,6 +85,10 @@ class SidecarConfig:
         return self.jobs_dir or os.path.join(default_user_data_dir(), "jobs")
 
     @property
+    def resolved_datasets_dir(self) -> str:
+        return self.datasets_dir or os.path.join(default_user_data_dir(), "datasets")
+
+    @property
     def resolved_temp_dir(self) -> str:
         from app.paths import temp_dir
 
@@ -108,5 +113,6 @@ class SidecarConfig:
             routing_path=os.environ.get("VECTORFORGE_ROUTING_CONFIG", ""),
             projects_dir=os.environ.get("VECTORFORGE_PROJECTS_DIR", ""),
             jobs_dir=os.environ.get("VECTORFORGE_JOBS_DIR", ""),
+            datasets_dir=os.environ.get("VECTORFORGE_DATASETS_DIR", ""),
             job_workers=job_workers,
         )

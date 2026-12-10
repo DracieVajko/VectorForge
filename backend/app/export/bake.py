@@ -29,6 +29,7 @@ from app.formats.paths import (
     circle_to_path,
     commands_to_path,
     ellipse_to_path,
+    path_numbers,
     polygon_to_path,
     rect_to_path,
 )
@@ -132,28 +133,18 @@ def _geometry_bounds(
     if kind == "path":
         data = geometry.get("d")
         if isinstance(data, str) and data.strip():
-            baked = _bake_path_data(data, transform)
-            values: list[float] = []
-            for token in baked.replace(",", " ").split():
-                try:
-                    values.append(float(token))
-                except ValueError:
-                    continue
+            values = path_numbers(_bake_path_data(data, transform))
             if len(values) >= 2:
                 xs = values[0::2]
                 ys = values[1::2]
                 return (min(xs), min(ys), max(xs), max(ys))
         commands = geometry.get("commands")
         if commands:
-            baked = commands_to_path(list(commands), transform)
-            values = []
-            for token in baked.replace(",", " ").split():
-                try:
-                    values.append(float(token))
-                except ValueError:
-                    continue
+            values = path_numbers(commands_to_path(list(commands), transform))
             if len(values) >= 2:
-                return (min(values[0::2]), min(values[1::2]), max(values[0::2]), max(values[1::2]))
+                xs = values[0::2]
+                ys = values[1::2]
+                return (min(xs), min(ys), max(xs), max(ys))
     return None
 
 

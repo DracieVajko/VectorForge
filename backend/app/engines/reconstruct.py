@@ -200,8 +200,13 @@ def _text_replacements(path: Path) -> tuple[list[tuple[int, int, int, int]], str
     from xml.sax.saxutils import escape
 
     from app.engines.ocr import TesseractOcr, is_plain_text
-    from app.engines.typography import FontError, rank_fonts, read_font_info, system_font_paths
-    from app.engines.typography import TextRegion as FontRegion
+    from app.engines.typography import (
+        FontError,
+        FontRegion,
+        rank_fonts,
+        read_font_info,
+        system_font_paths,
+    )
 
     engine = TesseractOcr()
     if not engine.is_available():

@@ -1718,6 +1718,11 @@
             "type": "array",
             "title": "Layers",
             "default": []
+          },
+          "background": {
+            "type": "string",
+            "title": "Background",
+            "default": ""
           }
         },
         "type": "object",

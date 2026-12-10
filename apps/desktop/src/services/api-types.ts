@@ -763,6 +763,11 @@ export interface components {
              * @default []
              */
             layers: components["schemas"]["ColorLayerOut"][];
+            /**
+             * Background
+             * @default
+             */
+            background: string;
         };
         /** ReconstructedShape */
         ReconstructedShape: {

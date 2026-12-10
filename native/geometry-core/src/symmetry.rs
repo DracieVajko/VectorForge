@@ -4,7 +4,7 @@
 //! axis with an error score. The user (or a policy) decides whether the
 //! design is intentionally asymmetric. See docs/07.
 
-use crate::Point;
+use crate::{centroid, Point};
 
 /// A mirror axis: infinite line through `origin` with unit `direction`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,14 +51,6 @@ fn axis_error(points: &[Point], axis: MirrorAxis) -> f64 {
         best = best.min(sum / n as f64);
     }
     best.sqrt()
-}
-
-fn centroid(points: &[Point]) -> Point {
-    let n = points.len() as f64;
-    let (sx, sy) = points
-        .iter()
-        .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-    Point::new(sx / n, sy / n)
 }
 
 fn axis_at(origin: Point, angle_degrees: f64) -> MirrorAxis {

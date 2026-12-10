@@ -158,6 +158,20 @@ def commands_to_path(commands: list[dict[str, Any]], transform: Transform) -> st
     return " ".join(parts)
 
 
+def path_numbers(data: str) -> list[float]:
+    """All numeric tokens in SVG path data or a points attribute.
+
+    Command letters are skipped; commas and whitespace both separate numbers.
+    """
+    values: list[float] = []
+    for token in data.replace(",", " ").split():
+        try:
+            values.append(float(token))
+        except ValueError:
+            continue
+    return values
+
+
 __all__ = [
     "KAPPA",
     "Point",
@@ -166,6 +180,7 @@ __all__ = [
     "circle_to_path",
     "commands_to_path",
     "ellipse_to_path",
+    "path_numbers",
     "polygon_to_path",
     "rect_to_path",
 ]

@@ -10,8 +10,7 @@ from fastapi import FastAPI, HTTPException
 from app.api.schemas import OcrFontOut, OcrRegionOut, OcrRequest, OcrResponse
 from app.engines.ocr import OcrError, TesseractOcr, is_plain_text
 from app.engines.reconstruct import ReconstructionError, decode_base64_image
-from app.engines.typography import TextRegion as FontRegion
-from app.engines.typography import rank_fonts, system_font_paths
+from app.engines.typography import FontRegion, rank_fonts, system_font_paths
 from app.formats.image import ImageError, image_info
 
 

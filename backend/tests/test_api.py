@@ -450,6 +450,17 @@ class TestReconstruct:
         )
         assert response.status_code == 200
 
+    def test_colour_reconstruct_returns_the_background_layer(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "mode": "color", "colors": 4},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["layers"]
+        assert "<rect" in data["background"]
+
     def test_reconstruct_rejects_bad_base64(self) -> None:
         response = make_client().post(
             "/api/v1/reconstruct", headers=AUTH, json={"image": "not base64!!"}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reconstructImage } from "../services/api";
 import { useWorkspace, type Shape } from "../stores/workspace";
+import { boundsOfSvg } from "./bounds";
+import { composeScene } from "./scene";
 import { sanitizeSvgMarkup } from "./svgImport";
 
 const RASTER_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -25,27 +27,6 @@ function downloadBlob(blob: Blob, filename: string) {
   anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-/** Compose visible layers when no raw reconstruction SVG is available. */
-function composeScene(shapes: Shape[], width: number, height: number): string {
-  const parser = new DOMParser();
-  const serializer = new XMLSerializer();
-  const groups = shapes
-    .filter((shape) => shape.visible)
-    .map((shape) => {
-      const parsed = parser.parseFromString(shape.svg, "image/svg+xml");
-      const root = parsed.documentElement;
-      const inner = Array.from(root.childNodes)
-        .map((node) => serializer.serializeToString(node))
-        .join("");
-      return `<g transform="translate(${shape.dx} ${shape.dy})">${inner}</g>`;
-    })
-    .join("");
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" ` +
-    `viewBox="0 0 ${width} ${height}">${groups}</svg>`
-  );
 }
 
 /** Rasterise an SVG at up to 2x (capped at 4096 px) with real alpha. */
@@ -129,15 +110,14 @@ export default function VectorCanvas() {
   const [gradients, setGradients] = useState(true);
   const [ocrText, setOcrText] = useState(false);
   const [smoothing, setSmoothing] = useState(50);
-  const [artworkSvg, setArtworkSvg] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const width = canvas?.width ?? 400;
   const height = canvas?.height ?? 400;
 
-  const canExport = shapes.length > 0 || Boolean(artworkSvg);
-  const exportSource = () => artworkSvg ?? composeScene(shapes, width, height);
+  const canExport = shapes.length > 0;
+  const exportSource = () => composeScene(shapes, width, height);
 
   function downloadSvg() {
     downloadBlob(new Blob([exportSource()], { type: "image/svg+xml" }), "vectorforge.svg");
@@ -239,7 +219,6 @@ export default function VectorCanvas() {
         color: "#111111",
       }));
       setShapes(layers, w, h);
-      setArtworkSvg(null);
       setStats(`Imported SVG · ${layers.length} layers`);
       setError(null);
     } catch (err) {
@@ -271,11 +250,24 @@ export default function VectorCanvas() {
         smoothing: smoothing / 100,
         ocr_text: ocrText,
       });
-      setArtworkSvg(result.svg);
 
       let layers: Shape[];
       if (renderMode === "color") {
-        layers = (result.layers ?? []).map((layer, index) => ({
+        const background: Shape | null = result.background
+          ? {
+              id: "background",
+              name: "Background",
+              method: "background",
+              points: 0,
+              svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${result.background}</svg>`,
+              visible: true,
+              locked: true,
+              dx: 0,
+              dy: 0,
+              color: "#000000",
+            }
+          : null;
+        const colourLayers: Shape[] = (result.layers ?? []).map((layer, index) => ({
           id: `color-${index}`,
           name: `${layer.color} · ${layer.shapes} shapes`,
           method: "colour",
@@ -287,6 +279,7 @@ export default function VectorCanvas() {
           dy: 0,
           color: layer.color,
         }));
+        layers = background ? [background, ...colourLayers] : colourLayers;
       } else if (renderMode === "filled") {
         layers = [
           {
@@ -341,6 +334,7 @@ export default function VectorCanvas() {
 
   const zoomPercent = Math.round(viewport.zoom * 100);
   const visible = shapes.filter((s) => s.visible);
+  const bounds = new Map(shapes.map((shape) => [shape.id, boundsOfSvg(shape.svg)]));
 
   return (
     <main className="relative flex min-w-0 flex-1 flex-col bg-[#0b0e13]">
@@ -499,7 +493,6 @@ export default function VectorCanvas() {
         </button>
         <button
           onClick={() => {
-            setArtworkSvg(null);
             clear();
           }}
           className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
@@ -537,30 +530,34 @@ export default function VectorCanvas() {
             {/* Artwork sheet: dark strokes need a light background. */}
             <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
 
-            {visible.map((shape) => (
-              <g key={shape.id} transform={`translate(${shape.dx} ${shape.dy})`}>
-                <image
-                  href={toDataUrl(shape.svg)}
-                  x={0}
-                  y={0}
-                  width={width}
-                  height={height}
-                  style={{ pointerEvents: "none" }}
-                />
-                {/* Selection outline: clickable hit area. */}
-                <rect
-                  x={0}
-                  y={0}
-                  width={width}
-                  height={height}
-                  fill="transparent"
-                  stroke={selectedId === shape.id ? "#5b8cff" : "transparent"}
-                  strokeWidth={selectedId === shape.id ? 2 / viewport.zoom : 0}
-                  style={{ pointerEvents: "all", cursor: tool === "move" ? "move" : "pointer" }}
-                  onPointerDown={(e) => pointerDown(e, shape.id)}
-                />
-              </g>
-            ))}
+            {visible.map((shape) => {
+              const box = bounds.get(shape.id);
+              const hit = box ?? { x: 0, y: 0, width, height };
+              return (
+                <g key={shape.id} transform={`translate(${shape.dx} ${shape.dy})`}>
+                  <image
+                    href={toDataUrl(shape.svg)}
+                    x={0}
+                    y={0}
+                    width={width}
+                    height={height}
+                    style={{ pointerEvents: "none" }}
+                  />
+                  {/* Selection outline follows the layer geometry, not the canvas. */}
+                  <rect
+                    x={hit.x}
+                    y={hit.y}
+                    width={Math.max(hit.width, 2 / viewport.zoom)}
+                    height={Math.max(hit.height, 2 / viewport.zoom)}
+                    fill="transparent"
+                    stroke={selectedId === shape.id ? "#5b8cff" : "transparent"}
+                    strokeWidth={selectedId === shape.id ? 2 / viewport.zoom : 0}
+                    style={{ pointerEvents: "all", cursor: tool === "move" ? "move" : "pointer" }}
+                    onPointerDown={(e) => pointerDown(e, shape.id)}
+                  />
+                </g>
+              );
+            })}
           </g>
         </svg>
 

@@ -4,7 +4,7 @@
 //! fitting we simplify them (Douglas-Peucker) and, when the result has few
 //! vertices, treat the contour as an editable polygon.
 
-use crate::Point;
+use crate::{centroid, Point};
 
 /// Squared distance from `p` to the segment `a..b` (handles `a == b`).
 fn squared_distance_to_segment(p: Point, a: Point, b: Point) -> f64 {
@@ -93,14 +93,6 @@ pub fn perimeter(points: &[Point], closed: bool) -> f64 {
         sum += points[points.len() - 1].distance_to(points[0]);
     }
     sum
-}
-
-fn centroid(points: &[Point]) -> Point {
-    let n = points.len() as f64;
-    let (sx, sy) = points
-        .iter()
-        .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-    Point::new(sx / n, sy / n)
 }
 
 /// Detect a closed contour as an editable polygon.

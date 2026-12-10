@@ -51,6 +51,7 @@ class ColorTraceResult:
     height: int
     layers: list[ColorLayer] = field(default_factory=list)
     total_shapes: int = 0
+    background: str = ""
 
 
 def _is_line_art(quantized: Image.Image) -> bool:
@@ -405,6 +406,23 @@ def _contains(outer: tuple[float, float, float, float], inner: tuple[float, floa
         and outer[2] >= inner[2] - 1e-9
         and outer[3] >= inner[3] - 1e-9
     )
+
+
+def _keep_ring(
+    ring: list[tuple[float, float]],
+    area: float,
+    area_floor: float,
+    large_boxes: list[tuple[float, float, float, float]],
+) -> bool:
+    """Sliver and speck filter shared by the gradient and layer branches."""
+    if _is_sliver(ring):
+        return False
+    if area < area_floor:
+        # A small ring enclosed by a kept ring is a counter (`O`, `A`, `e`),
+        # not a speck. Dropping it fills the letter.
+        bbox = _ring_bbox(ring)
+        return any(_contains(box, bbox) for box in large_boxes)
+    return True
 
 
 def _border_colour(image: Image.Image) -> tuple[int, int, int] | None:
@@ -1183,12 +1201,10 @@ def trace_colors(
                 large_boxes = [_ring_bbox(rings[i]) for i in large]
                 union_requests: list[list[list[float]]] = []
                 for position, ring in enumerate(rings):
-                    if _is_sliver(ring):
+                    if not _keep_ring(
+                        ring, areas[position], area_floor, large_boxes
+                    ):
                         continue
-                    if areas[position] < area_floor:
-                        bbox = _ring_bbox(ring)
-                        if not any(_contains(large_box, bbox) for large_box in large_boxes):
-                            continue
                     simplified = _simplify(ring, simplify_tolerance)
                     if len(simplified) < 3:
                         continue
@@ -1223,6 +1239,7 @@ def trace_colors(
                             svg=svg,
                             width=original_width,
                             height=original_height,
+                            background=background_markup,
                             layers=[
                                 ColorLayer(
                                     color=_hex(average),
@@ -1271,14 +1288,8 @@ def trace_colors(
         large_boxes = [_ring_bbox(rings[i]) for i in large]
         kept = 0
         for position, ring in enumerate(rings):
-            if _is_sliver(ring):
+            if not _keep_ring(ring, areas[position], area_floor, large_boxes):
                 continue
-            if areas[position] < area_floor:
-                # A small ring enclosed by a kept ring is a counter (`O`, `A`,
-                # `e`), not a speck. Dropping it fills the letter.
-                bbox = _ring_bbox(ring)
-                if not any(_contains(large_box, bbox) for large_box in large_boxes):
-                    continue
             simplified = _simplify(ring, simplify_tolerance)
             if len(simplified) < 3:
                 continue
@@ -1342,4 +1353,5 @@ def trace_colors(
         height=original_height,
         layers=layers,
         total_shapes=total_shapes,
+        background=background_markup,
     )

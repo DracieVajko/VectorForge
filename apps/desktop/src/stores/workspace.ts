@@ -115,7 +115,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({
       shapes,
       canvas: { width, height },
-      selectedId: shapes[0]?.id ?? null,
+      selectedId: shapes.find((shape) => !shape.locked)?.id ?? shapes[0]?.id ?? null,
       viewport: { zoom: 1, x: 0, y: 0 },
     }),
   setSourceImage: (dataUrl) => set({ sourceImage: dataUrl }),
@@ -146,8 +146,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           ? {
               ...s,
               color,
-              // Re-tint the layer by swapping the stroke colour in its markup.
-              svg: s.svg.replace(/stroke="#[0-9a-fA-F]{3,8}"/g, `stroke="${color}"`),
+              // Re-tint both filled and stroked layers; colour traces are
+              // filled, demo shapes are stroked. A gradient fill becomes the
+              // chosen solid colour.
+              svg: s.svg
+                .replace(/fill="(?!none)[^"]*"/g, `fill="${color}"`)
+                .replace(/stroke="(?!none)[^"]*"/g, `stroke="${color}"`),
             }
           : s,
       ),

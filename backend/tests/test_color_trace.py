@@ -317,6 +317,7 @@ class TestColoursAreReal:
         )
         assert not red.fill.startswith("url("), red.fill
         assert red.defs == ""
+        assert "<rect" in result.background
 
     def test_transparent_flat_background_is_cut_out(self, tmp_path: Path) -> None:
         path = tmp_path / "cutout.png"

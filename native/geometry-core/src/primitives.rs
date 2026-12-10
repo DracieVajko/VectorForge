@@ -6,7 +6,7 @@
 //! hundreds of polyline nodes.
 
 use crate::ellipse::{ellipse_rms_error, fit_ellipse, Ellipse};
-use crate::{Circle, Point};
+use crate::{centroid, Circle, Point};
 
 /// A straight line defined by a point and a unit direction.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,13 +30,6 @@ pub enum Primitive {
     Circle { circle: Circle, rms_error: f64 },
     Line { line: Line, max_deviation: f64 },
     Ellipse { ellipse: Ellipse, rms_error: f64 },
-}
-
-fn centroid(points: &[Point]) -> Point {
-    let n = points.len() as f64;
-    let sum_x: f64 = points.iter().map(|p| p.x).sum();
-    let sum_y: f64 = points.iter().map(|p| p.y).sum();
-    Point::new(sum_x / n, sum_y / n)
 }
 
 fn bounding_box(points: &[Point]) -> (f64, f64, f64, f64) {

@@ -295,6 +295,7 @@ class ReconstructResponse(BaseModel):
     shapes: list[ReconstructedShape] = []
     mode: str = "mono"
     layers: list[ColorLayerOut] = []
+    background: str = ""
 
 
 class OcrRequest(BaseModel):

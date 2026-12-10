@@ -158,7 +158,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen  # noqa: E402
 
 from app.engines.typography import (  # noqa: E402
     FontError,
-    TextRegion,
+    FontRegion,
     rank_fonts,
     read_font_info,
     score_font,
@@ -200,13 +200,13 @@ def typography_extremes() -> None:
         assert text_advance(font, "Z", 100.0) == 0.0
         # Empty region cannot be scored.
         try:
-            score_font(font, TextRegion(text="A", width=0.0, height=10.0))
+            score_font(font, FontRegion(text="A", width=0.0, height=10.0))
         except FontError:
             pass
         else:
             raise AssertionError("zero-width region scored")
         # Ranking an empty list is empty, not an error.
-        assert rank_fonts(TextRegion(text="A", width=1.0, height=1.0), []) == []
+        assert rank_fonts(FontRegion(text="A", width=1.0, height=1.0), []) == []
 
 
 check("typography numeric extremes", typography_extremes)

@@ -20,6 +20,18 @@ impl Point {
     }
 }
 
+/// Arithmetic mean of a point set (the origin for an empty set).
+pub fn centroid(points: &[Point]) -> Point {
+    if points.is_empty() {
+        return Point::new(0.0, 0.0);
+    }
+    let n = points.len() as f64;
+    let (sx, sy) = points
+        .iter()
+        .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+    Point::new(sx / n, sy / n)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Circle {
     pub center: Point,

@@ -10,7 +10,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 from app.engines.typography import (
     FontError,
-    TextRegion,
+    FontRegion,
     rank_fonts,
     read_font_info,
     score_font,
@@ -85,23 +85,23 @@ class TestAdvance:
 class TestMatching:
     def test_exact_region_scores_zero(self, font_path: Path) -> None:
         # height 1000 -> size 1000 px -> "AB" = 1300 px wide
-        region = TextRegion(text="AB", width=1300.0, height=1000.0)
+        region = FontRegion(text="AB", width=1300.0, height=1000.0)
         assert score_font(font_path, region) == pytest.approx(0.0)
 
     def test_wrong_width_scores_positive(self, font_path: Path) -> None:
-        region = TextRegion(text="AB", width=2600.0, height=1000.0)
+        region = FontRegion(text="AB", width=2600.0, height=1000.0)
         assert score_font(font_path, region) == pytest.approx(0.5)
 
     def test_invalid_region_raises(self, font_path: Path) -> None:
         with pytest.raises(FontError):
-            score_font(font_path, TextRegion(text="AB", width=0.0, height=1000.0))
+            score_font(font_path, FontRegion(text="AB", width=0.0, height=1000.0))
 
     def test_rank_prefers_matching_font(self, tmp_path: Path) -> None:
         narrow = make_font(tmp_path / "narrow.ttf", family="Narrow")
         wide = make_font(
             tmp_path / "wide.ttf", family="Wide", advances={"space": 500, "A": 1000, "B": 1000}
         )
-        region = TextRegion(text="AB", width=1300.0, height=1000.0)
+        region = FontRegion(text="AB", width=1300.0, height=1000.0)
 
         ranked = rank_fonts(region, [wide, narrow])
 
@@ -112,5 +112,5 @@ class TestMatching:
         good = make_font(tmp_path / "good.ttf")
         bad = tmp_path / "bad.ttf"
         bad.write_bytes(b"garbage")
-        ranked = rank_fonts(TextRegion(text="A", width=100.0, height=100.0), [bad, good])
+        ranked = rank_fonts(FontRegion(text="A", width=100.0, height=100.0), [bad, good])
         assert [path.name for path, _ in ranked] == ["good.ttf"]

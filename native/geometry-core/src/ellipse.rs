@@ -4,7 +4,7 @@
 //! `4ac - b² = 1`, which guarantees an ellipse instead of a hyperbola or
 //! parabola. Used to recover exact ellipses from sampled contours.
 
-use crate::Point;
+use crate::{centroid, Point};
 
 /// Axis-aligned-in-local-frame ellipse: center, semi-axes and rotation
 /// (radians, direction of the major axis `rx`, meaningful modulo π).
@@ -40,14 +40,6 @@ impl Ellipse {
         let nearest_y = self.ry * angle.sin();
         ((local_x - nearest_x).powi(2) + (local_y - nearest_y).powi(2)).sqrt()
     }
-}
-
-fn centroid(points: &[Point]) -> Point {
-    let n = points.len() as f64;
-    let (sx, sy) = points
-        .iter()
-        .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-    Point::new(sx / n, sy / n)
 }
 
 fn determinant(m: [[f64; 3]; 3]) -> f64 {

@@ -14,7 +14,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
-from app.formats.paths import circle_to_path, ellipse_to_path, polygon_to_path
+from app.formats.paths import circle_to_path, ellipse_to_path, path_numbers, polygon_to_path
 
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -27,19 +27,9 @@ class Region:
     area: float
 
 
-def _numbers(data: str) -> list[float]:
-    values: list[float] = []
-    for token in data.replace(",", " ").split():
-        try:
-            values.append(float(token))
-        except ValueError:
-            continue
-    return values
-
-
 def _area(path: str) -> float:
     """Absolute shoelace area of the first subpath (good enough for sorting)."""
-    values = _numbers(path)
+    values = path_numbers(path)
     points = list(zip(values[0::2], values[1::2], strict=False))
     if len(points) < 3:
         return 0.0
@@ -78,7 +68,7 @@ def shape_to_path(markup: str) -> str | None:
                 rotation = 0.0
         return ellipse_to_path(num("cx"), num("cy"), num("rx"), num("ry"), rotation, IDENTITY)
     if tag == "polygon":
-        values = _numbers(attrs.get("points", ""))
+        values = path_numbers(attrs.get("points", ""))
         points = [(values[i], values[i + 1]) for i in range(0, len(values) - 1, 2)]
         return polygon_to_path(points, IDENTITY) if points else None
     if tag == "path":

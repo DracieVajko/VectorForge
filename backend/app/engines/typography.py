@@ -33,7 +33,7 @@ class FontInfo:
 
 
 @dataclass(frozen=True)
-class TextRegion:
+class FontRegion:
     """Observed text with its rendered size (pixels)."""
 
     text: str
@@ -84,7 +84,7 @@ def text_advance(font_path: str | Path, text: str, size_px: float) -> float:
     return total * size_px / units_per_em
 
 
-def score_font(font_path: str | Path, region: TextRegion) -> float:
+def score_font(font_path: str | Path, region: FontRegion) -> float:
     """Relative width error of `region.text` rendered in this font.
 
     The font size is inferred from the region height using the font's own
@@ -103,7 +103,7 @@ def score_font(font_path: str | Path, region: TextRegion) -> float:
 
 
 def rank_fonts(
-    region: TextRegion, font_paths: Iterable[str | Path]
+    region: FontRegion, font_paths: Iterable[str | Path]
 ) -> list[tuple[Path, float]]:
     """Rank candidate fonts for an observed text region, best first.
 

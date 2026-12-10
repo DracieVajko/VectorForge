@@ -67,6 +67,22 @@ class TestBaking:
         matrix = (2.0, 0.0, 0.0, 3.0, 0.0, 0.0)
         assert apply_transform(matrix, (1.0, 2.0)) == (2.0, 6.0)
 
+    def test_path_numbers_skips_commands(self) -> None:
+        from app.formats.paths import path_numbers
+
+        assert path_numbers("M 10,20 L 30 40 C 1 2 3 4 5 6") == [
+            10.0,
+            20.0,
+            30.0,
+            40.0,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+        ]
+
     def test_circle_becomes_four_cubics(self) -> None:
         path = circle_to_path(0.0, 0.0, 10.0, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         assert path.startswith("M 10 0")

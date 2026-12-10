@@ -17,7 +17,7 @@ from app.formats.document import DocumentError, ProjectDocument
 from app.formats.vfd import VfdError, read_vfd, write_vfd
 
 PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-INDEX_SUFFIX = ".vfd"
+PROJECT_EXTENSION = ".vfd"
 
 
 class ProjectError(Exception):
@@ -62,7 +62,7 @@ class ProjectStore:
         self.workspace_dir = Path(workspace_dir)
 
     def _path(self, project_id: str) -> Path:
-        return self.workspace_dir / f"{validate_project_id(project_id)}{INDEX_SUFFIX}"
+        return self.workspace_dir / f"{validate_project_id(project_id)}{PROJECT_EXTENSION}"
 
     def create(self, name: str = "", project_id: str | None = None) -> ProjectDocument:
         document = ProjectDocument(
@@ -83,16 +83,22 @@ class ProjectStore:
         path = self._path(document.project_id)
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         created_at = None
+        inherited_assets = assets
         if path.exists():
             try:
-                created_at = read_vfd(path).manifest.created_at
+                archive = read_vfd(path)
+                created_at = archive.manifest.created_at
+                if assets is None:
+                    # A document-only save (the PUT endpoint) must not drop
+                    # the original image, masks or references.
+                    inherited_assets = archive.assets
             except VfdError:
                 # A corrupt previous archive is replaced, not carried forward.
                 created_at = None
         write_vfd(
             path,
             document.to_dict(),
-            assets=assets,
+            assets=inherited_assets,
             project_id=document.project_id,
             created_at=created_at,
         )
@@ -115,7 +121,7 @@ class ProjectStore:
         if not self.workspace_dir.exists():
             return []
         infos: list[ProjectInfo] = []
-        for path in sorted(self.workspace_dir.glob(f"*{INDEX_SUFFIX}")):
+        for path in sorted(self.workspace_dir.glob(f"*{PROJECT_EXTENSION}")):
             try:
                 archive = read_vfd(path, verify_integrity=False)
                 document = ProjectDocument.from_dict(archive.project)

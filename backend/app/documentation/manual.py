@@ -13,6 +13,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from io import BytesIO
 
+from app.formats.paths import path_numbers
+
 
 class ManualError(Exception):
     """The manual input is invalid."""
@@ -79,15 +81,7 @@ def _local_name(tag: str) -> str:
 
 
 def _numbers(value: str | None) -> list[float]:
-    if not value:
-        return []
-    result = []
-    for token in value.replace(",", " ").split():
-        try:
-            result.append(float(token))
-        except ValueError:
-            continue
-    return result
+    return path_numbers(value or "")
 
 
 def _attr_number(attrs: dict, key: str) -> float:

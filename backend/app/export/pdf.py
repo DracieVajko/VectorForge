@@ -261,7 +261,7 @@ def _object_path(
     height: float,
     transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
     page: _Page | None = None,
-) -> tuple[list[str], bool, bool] | None:
+) -> list[str] | None:
     """Build PDF ops for one object: (ops, filled, stroked)."""
     baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
     if baked is None:
@@ -303,7 +303,7 @@ def _object_path(
         ops.append("Q")
         if stroke is not None:
             ops.append("S")
-        return ops, True, stroke is not None
+        return ops
 
     ops.extend(operations)
 
@@ -319,7 +319,7 @@ def _object_path(
     else:
         # Nothing to paint: keep the outline so the shape is still visible.
         ops.append("S")
-    return ops, fill is not None, stroke is not None
+    return ops
 
 
 def export_pdf(
@@ -344,14 +344,14 @@ def export_pdf(
             if text_ops:
                 page.operations.extend(text_ops)
             continue
-        built = _object_path(element, page_height, combined, page)
-        if built is None:
+        ops = _object_path(element, page_height, combined, page)
+        if ops is None:
             if element.type in ("group", "image-reference"):
                 continue  # structural, or a raster reference (no embedding yet)
             raise PdfError(
                 f"object {element.object_id!r} has geometry that cannot be exported"
             )
-        page.operations.extend(built[0])
+        page.operations.extend(ops)
 
     content = "\n".join(page.operations) + "\n"
     return _write_pdf(page, content)

@@ -54,6 +54,7 @@ def register_reconstruct_routes(app: FastAPI) -> None:
                         "total": colour_result.total_shapes,
                         "layers": len(colour_result.layers),
                     },
+                    background=colour_result.background,
                     shapes=[],
                     mode="color",
                     layers=[

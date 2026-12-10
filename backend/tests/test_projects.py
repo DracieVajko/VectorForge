@@ -43,6 +43,19 @@ class TestProjectStore:
         assert manifest.project_id == "prj-fixed-id"
         assert manifest.created_at == created
 
+    def test_saving_without_assets_keeps_existing_assets(self, tmp_path: Path) -> None:
+        from app.formats.vfd import read_vfd
+
+        store = ProjectStore(tmp_path / "projects")
+        document = store.create(name="Assets", project_id="prj-assets")
+        store.save(document, assets={"assets/source.png": b"PNG"})
+
+        loaded = store.load("prj-assets")
+        store.save(loaded)  # the PUT endpoint saves the document only
+
+        archive = read_vfd(store.workspace_dir / "prj-assets.vfd")
+        assert archive.assets["assets/source.png"] == b"PNG"
+
     def test_list_returns_saved_projects(self, tmp_path: Path) -> None:
         store = ProjectStore(tmp_path / "projects")
         store.create(name="A", project_id="prj-a")

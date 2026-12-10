@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 476 backend tests, 27 UI tests, 19 verification
+Status at the time of writing: 477 backend tests, 27 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -60,6 +60,11 @@ only, so the export still contains the original artwork.
 `backend/app/api/reconstruct_routes.py`.
 
 ### P0.2 `.vfd` save must not drop assets
+
+**Done.** Asset preservation on document-only saves, plus atomic writes: a
+project is written to a sibling temp file, read back and verified, then
+replaced with `os.replace`, so an interrupted write cannot corrupt the saved
+project.
 
 **Problem.** `ProjectStore.save(document)` calls `write_vfd(..., assets=None)`
 when the caller does not pass assets, so saving a loaded project (the PUT

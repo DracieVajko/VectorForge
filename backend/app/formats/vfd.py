@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 import zipfile
 from collections.abc import Mapping
@@ -154,10 +155,19 @@ def write_vfd(
 
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(MANIFEST_NAME, _json_bytes(manifest.to_dict()))
-        for name, data in payload.items():
-            archive.writestr(_safe_name(name), data)
+    # Write to a sibling temp file and replace the destination only after the
+    # archive has been read back successfully. An interrupted write can never
+    # leave a half-written project at the destination path.
+    temporary = destination.with_name(destination.name + ".tmp")
+    try:
+        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(MANIFEST_NAME, _json_bytes(manifest.to_dict()))
+            for name, data in payload.items():
+                archive.writestr(_safe_name(name), data)
+        read_vfd(temporary)
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
     return manifest
 
 

@@ -12,7 +12,7 @@ All notable changes to this project are documented here. Format based on Keep a 
 - One `smoothing` knob (0..1) scales palette merging, speckle floor, rare-shade folding (`min_color_share`), point simplification, Bézier error and native tolerance; 0.5 reproduces the previous tuned defaults byte for byte.
 - Potrace-style corner control: `corner_threshold` is the cosine of the accepted turn angle (20 degrees at smoothing 0, 40 at 0.5, 120 at 1), exposed through the native CLI and the reconstruction API. Short runs of adjacent turns are summed, so an acute corner sampled as two 30-degree vertices stays hard, while a rounded corner spreading its turn over more vertices stays smooth.
 - Canvas export is the live scene: the stale reconstruction snapshot was removed, so hiding, moving or recolouring a layer is reflected in SVG/PNG. The detected background is a real locked bottom layer, and the click rectangle follows each layer's geometry instead of the full canvas. Colour edits rewrite both `fill` and `stroke`.
-- `.vfd` saves keep existing assets when only the document is saved (the PUT endpoint no longer drops the original image, masks or references).
+- `.vfd` saves keep existing assets when only the document is saved (the PUT endpoint no longer drops the original image, masks or references), and writes are atomic (temporary file, verified read-back, then replace).
 - Model Center lifecycle: `POST /api/v1/models/{id}/install` and
   `DELETE /api/v1/models/{id}` are wired to the download manager, with model-id
   path validation and Install/Remove buttons in the dialog.

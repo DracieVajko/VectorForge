@@ -111,6 +111,16 @@ def test_missing_archive_is_a_format_error(tmp_path: Path) -> None:
         read_vfd(tmp_path / "missing.vfd")
 
 
+def test_write_is_atomic_and_replaces_a_corrupt_project(tmp_path: Path) -> None:
+    destination = tmp_path / "project.vfd"
+    destination.write_bytes(b"not a zip")
+
+    manifest = write_vfd(destination, PROJECT)
+
+    assert read_vfd(destination).manifest == manifest
+    assert not (tmp_path / "project.vfd.tmp").exists()
+
+
 def test_wrong_typed_manifest_field_is_rejected() -> None:
     with pytest.raises(VfdFormatError):
         VfdManifest.from_dict(

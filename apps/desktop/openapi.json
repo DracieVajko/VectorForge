@@ -889,6 +889,14 @@
           "max_vram_gb": {
             "type": "number",
             "title": "Max Vram Gb"
+          },
+          "runtimes": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeInfoOut"
+            },
+            "type": "array",
+            "title": "Runtimes",
+            "default": []
           }
         },
         "type": "object",
@@ -1859,6 +1867,29 @@
           "svg"
         ],
         "title": "ReconstructedShape"
+      },
+      "RuntimeInfoOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "available"
+        ],
+        "title": "RuntimeInfoOut"
       },
       "SaveProjectResponse": {
         "properties": {

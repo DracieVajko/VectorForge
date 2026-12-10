@@ -37,6 +37,12 @@ class GpuInfoOut(BaseModel):
     backend: str
 
 
+class RuntimeInfoOut(BaseModel):
+    name: str
+    available: bool
+    detail: str = ""
+
+
 class HardwareResponse(BaseModel):
     cpu: str
     cores: int
@@ -45,6 +51,7 @@ class HardwareResponse(BaseModel):
     npu: bool
     storage_free_gb: float
     max_vram_gb: float
+    runtimes: list[RuntimeInfoOut] = []
 
 
 class ModelEntryOut(BaseModel):

@@ -337,6 +337,23 @@ export interface components {
             storage_free_gb: number;
             /** Max Vram Gb */
             max_vram_gb: number;
+            /**
+             * Runtimes
+             * @default []
+             */
+            runtimes?: components["schemas"]["RuntimeInfoOut"][];
+        };
+        /** RuntimeInfoOut */
+        RuntimeInfoOut: {
+            /** Name */
+            name: string;
+            /** Available */
+            available: boolean;
+            /**
+             * Detail
+             * @default
+             */
+            detail?: string;
         };
         /** HealthResponse */
         HealthResponse: {

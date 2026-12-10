@@ -13,6 +13,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +28,19 @@ class GpuInfo:
 
 
 @dataclass(frozen=True)
+class RuntimeInfo:
+    """An inference runtime found on this machine.
+
+    ``available`` says whether it can actually be used (the driver or the
+    package is present), ``detail`` carries the version or provider names.
+    """
+
+    name: str
+    available: bool
+    detail: str = ""
+
+
+@dataclass(frozen=True)
 class HardwareProfile:
     cpu: str
     cores: int
@@ -34,10 +48,15 @@ class HardwareProfile:
     gpus: tuple[GpuInfo, ...] = field(default_factory=tuple)
     npu: bool = False
     storage_free_gb: float = 0.0
+    runtimes: tuple[RuntimeInfo, ...] = field(default_factory=tuple)
 
     @property
     def max_vram_gb(self) -> float:
         return max((g.vram_gb for g in self.gpus), default=0.0)
+
+    @property
+    def available_runtimes(self) -> tuple[str, ...]:
+        return tuple(r.name for r in self.runtimes if r.available)
 
 
 def _total_ram_gb() -> float:
@@ -108,6 +127,84 @@ def _detect_gpus() -> tuple[GpuInfo, ...]:
     return tuple(gpus)
 
 
+def _first_line(output: str) -> str:
+    return (output or "").strip().splitlines()[0].strip() if (output or "").strip() else ""
+
+
+def detect_runtimes(
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    find_spec: Callable[[str], object | None] | None = None,
+) -> tuple[RuntimeInfo, ...]:
+    """Discover usable inference runtimes (never raises).
+
+    A GPU name alone says nothing about what can run: an AMD card without ROCm
+    is not a ROCm device. Each runtime is checked by its own tool or package.
+    """
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    find_spec = find_spec or importlib.util.find_spec
+    runtimes: list[RuntimeInfo] = []
+
+    def execute(command: list[str]) -> str:
+        try:
+            result = run(command, capture_output=True, text=True, timeout=15, check=False)
+            return result.stdout or ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    if which("nvidia-smi"):
+        output = execute(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"]
+        )
+        runtimes.append(RuntimeInfo("cuda", True, f"driver {_first_line(output)}"))
+    else:
+        runtimes.append(RuntimeInfo("cuda", False, "nvidia-smi not found"))
+
+    if which("rocminfo") or which("rocm-smi"):
+        tool = which("rocminfo") or which("rocm-smi") or "rocm-smi"
+        output = execute([tool, "--version"])
+        runtimes.append(RuntimeInfo("rocm", True, _first_line(output) or tool))
+    else:
+        runtimes.append(RuntimeInfo("rocm", False, "rocm tools not found"))
+
+    vulkan = which("vulkaninfo")
+    runtimes.append(RuntimeInfo("vulkan", vulkan is not None, vulkan or "vulkaninfo not found"))
+
+    if sys.platform == "win32":
+        directml = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "DirectML.dll"
+        runtimes.append(RuntimeInfo("directml", directml.is_file(), str(directml)))
+    elif sys.platform == "darwin":
+        runtimes.append(RuntimeInfo("metal", True, "Metal framework"))
+        runtimes.append(RuntimeInfo("coreml", True, "Core ML framework"))
+        mlx = find_spec("mlx") is not None
+        runtimes.append(RuntimeInfo("mlx", mlx, "mlx package" if mlx else "mlx not installed"))
+    else:
+        runtimes.append(RuntimeInfo("directml", False, "Windows only"))
+
+    openvino = find_spec("openvino") is not None
+    runtimes.append(
+        RuntimeInfo("openvino", openvino, "openvino package" if openvino else "not installed")
+    )
+
+    if find_spec("onnxruntime") is not None:
+        try:
+            import onnxruntime
+
+            providers = ", ".join(onnxruntime.get_available_providers())
+            runtimes.append(RuntimeInfo("onnxruntime", True, providers))
+        except Exception:  # noqa: BLE001 - a broken install is just unavailable
+            runtimes.append(RuntimeInfo("onnxruntime", False, "import failed"))
+    else:
+        runtimes.append(RuntimeInfo("onnxruntime", False, "not installed"))
+
+    json.dumps([r.__dict__ for r in runtimes])  # stays API-serializable
+    return tuple(runtimes)
+
+
 def detect_hardware(storage_path: str | Path | None = None) -> HardwareProfile:
     """Detect the local hardware profile (never raises)."""
     free = 0.0
@@ -126,6 +223,7 @@ def detect_hardware(storage_path: str | Path | None = None) -> HardwareProfile:
         gpus=_detect_gpus(),
         npu=False,  # detection arrives with the runtime backends (Phase 3)
         storage_free_gb=free,
+        runtimes=detect_runtimes(),
     )
 
 

@@ -114,6 +114,13 @@ export default function ModelCenterDialog({ onClose }: { onClose: () => void }) 
                 <div>{state.hardware.storage_free_gb} GB</div>
               </div>
             </div>
+            <div className="mt-2 text-xs text-[var(--vf-muted)]">
+              Runtimes:{" "}
+              {(state.hardware.runtimes ?? [])
+                .filter((runtime) => runtime.available)
+                .map((runtime) => runtime.name)
+                .join(", ") || "CPU only"}
+            </div>
           </section>
 
           <section>

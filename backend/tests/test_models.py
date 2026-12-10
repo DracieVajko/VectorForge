@@ -217,6 +217,50 @@ class TestHardware:
         profile = detect_hardware()
         assert profile.cores >= 1
         assert profile.ram_gb >= 0.0
+        assert any(runtime.name == "cuda" for runtime in profile.runtimes)
+
+    def test_runtime_discovery_uses_real_tools(self) -> None:
+        from app.models.hardware import detect_runtimes
+
+        def which(name: str) -> str | None:
+            return {"nvidia-smi": "nvidia-smi"}.get(name)
+
+        def run(command, **kwargs):
+            import subprocess
+
+            stdout = "572.16\n" if command[0] == "nvidia-smi" else ""
+            return subprocess.CompletedProcess(command, 0, stdout, "")
+
+        runtimes = {r.name: r for r in detect_runtimes(which=which, run=run, find_spec=lambda n: None)}
+        assert runtimes["cuda"].available
+        assert "572.16" in runtimes["cuda"].detail
+        assert not runtimes["rocm"].available
+        assert not runtimes["onnxruntime"].available
+
+    def test_runtime_discovery_reports_onnx_providers(self) -> None:
+        from types import SimpleNamespace
+
+        from app.models.hardware import detect_runtimes
+
+        fake = SimpleNamespace(get_available_providers=lambda: ["CPUExecutionProvider"])
+        import sys as _sys
+
+        _sys.modules.setdefault("onnxruntime", fake)  # type: ignore[arg-type]
+        try:
+            runtimes = {
+                r.name: r
+                for r in detect_runtimes(
+                    which=lambda name: None,
+                    run=lambda command, **kwargs: __import__("subprocess").CompletedProcess(
+                        command, 0, "", ""
+                    ),
+                    find_spec=lambda name: object() if name == "onnxruntime" else None,
+                )
+            }
+            assert runtimes["onnxruntime"].available
+            assert "CPUExecutionProvider" in runtimes["onnxruntime"].detail
+        finally:
+            _sys.modules.pop("onnxruntime", None)
 
     def test_compatible_models_filters_by_ram_and_vram(self) -> None:
         hardware = HardwareProfile(

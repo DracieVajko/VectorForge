@@ -111,3 +111,45 @@ detail and seams between layers - much better than MAE alone.
   ports to try are alphamax-style corner control and centerline tracing.
 - Commercial engines are black boxes and are only used as behavioural references, never
   decompiled.
+
+## Qwen-SVG and Unlimited-SVG (December 2026 evaluation)
+
+The user pointed at [QwenLM/Qwen-SVG](https://github.com/QwenLM/Qwen-SVG). It is a
+research preview of a unified multimodal generator that writes vision, language and
+audio as one SVG document: `<path>` plus `<linearGradient>` for images,
+`<animateTransform>` for motion, `<text>` and stroke paths for calligraphy, and
+`<cosine>`/`<band>` coefficients decoded by JavaScript for audio.
+
+**Qwen-SVG is not runnable or licensable today.** As of 10 December 2026 the
+repository contains only two READMEs and a 23-page technical report: no weights, no
+inference or training code, no API, no parameter count, no benchmark tables and no
+`LICENSE` file (GitHub reports `license: null`, so default copyright applies). It
+cannot be integrated, evaluated on our corpus, or shipped. Monitor it for a
+checkpoint and an explicit licence.
+
+A search for a runnable equivalent surfaced **Unlimited-SVG** (Baidu ERNIE, 1 Dec
+2026), which is the actionable one:
+
+| | Qwen-SVG | Unlimited-SVG |
+|---|---|---|
+| Task | prompt/image/audio -> SVG code | image -> SVG code (`<image> SVG:`) |
+| Weights | none | 3.34B stored, ~0.5B active per token (MoE) |
+| Download | none | 6.67 GB BF16 safetensors |
+| Runtime | none | Transformers 4.46.3 + torch 2.6.0, `trust_remote_code=True`; official path is x86-64 Linux + BF16 NVIDIA GPU |
+| Licence | none | MIT |
+| Benchmarks | none | none published; third-party tests show editable text on a floor plan, outlines for a badge, 1024-unit output coordinates |
+| Verdict | monitor only | only candidate for an optional "AI redraw" engine |
+
+**Decision:** do not bundle either engine now. The deterministic tracer remains the
+default because it is local-first, CPU-only, measured (6.14 MAE / 0.948 Edge F1 on the
+13-sample corpus) and produces our editable document model. Unlimited-SVG becomes a
+candidate for an optional Model Center engine only after (a) a Windows/CUDA path is
+verified, (b) its SVG output can be normalised into the project document (groups,
+fills, text), and (c) the 6.7 GB download plus torch dependency are isolated from the
+default install. Its input contract (pad to a 2048x2048 canvas, composite alpha on
+white, temperature 0 for diagrams) is recorded here for that adapter.
+
+What we borrow conceptually, independent of the models: Qwen-SVG's one `<g>` per
+object with gradients as paint, and Unlimited-SVG's recognition of real `<text>` when
+lettering is clear. Both reinforce the roadmap items for per-region gradients and full
+geometric objects instead of clipped flat facets.

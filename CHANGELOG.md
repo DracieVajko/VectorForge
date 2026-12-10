@@ -83,5 +83,5 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Fixed: colour tracing ran on the grayscale preprocessing step, so every result came out monochrome; added `preprocess_color` which preserves RGB.
 - Debug rounds 1-3 found and fixed: nested `<svg>` elements were ignored on import; PDF numbers used exponent notation for large coordinates (`1.23457e+06` is invalid PDF); ragged masks raised `IndexError` instead of a clear error; control characters produced invalid XML in SVG/PDF/EPS. Rounds 4-6 found nothing.
 - GNU toolchain fallback for Windows machines without MSVC build tools (`cargo +stable-x86_64-pc-windows-gnu test`).
-- Full product brief and instructions in `app.txt`.
+- Full product brief and instructions in `docs/archive/app.txt` (historical context).
 - Specification in `docs/` (01–17), including architecture, roadmap, model catalog, geometry engine, learning governance and installer plans.

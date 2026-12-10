@@ -26,6 +26,8 @@ from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
 from app.api.system_routes import register_system_routes
 from app.config import SidecarConfig
+from app.core.registry import registry
+from app.engines.builtin import register_builtin_engines
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.manager import ModelManager
 from app.projects.store import ProjectStore
@@ -75,6 +77,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     model_manager = ModelManager(config.resolved_models_dir, catalog)
     routing = _load_routing(config, config_warnings)
     project_store = ProjectStore(config.resolved_projects_dir)
+    register_builtin_engines(registry)
 
     @app.middleware("http")
     async def limit_request_body(request: Request, call_next):

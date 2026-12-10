@@ -55,7 +55,9 @@ class TestAuth:
     def test_api_accepts_valid_token(self) -> None:
         response = make_client().get("/api/v1/engines", headers=AUTH)
         assert response.status_code == 200
-        assert response.json() == {"engines": []}
+        ids = {entry["id"] for entry in response.json()["engines"]}
+        assert "geometry.color_trace" in ids
+        assert "vision.ocr" in ids
 
     def test_non_loopback_host_requires_lan_mode(self) -> None:
         with pytest.raises(ValueError):

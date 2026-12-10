@@ -14,6 +14,7 @@ review follow-up are marked **done**.
 - **UI tests and `npm test` in CI** (the review saw `12b40cf`, before the
   harness): 21 Vitest tests are wired into `.github/workflows/ci.yml` and as
   the 19th `debug_all` suite.
+- **License** is MIT (`LICENSE`, and the Rust/Python/npm manifests record it); model weights keep their own upstream licenses.
 - **README/CHANGELOG counts and status** now match the tree; the implementation
   plan is linked from the README.
 - **P0.1 live-scene export**, **P0.2 asset-preserving saves**, **P1.1 geometry

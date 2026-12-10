@@ -29,6 +29,7 @@ SUITES: list[tuple[str, list[str], Path]] = [
     ("export all formats", ["../scripts/export_all_formats.py"], ROOT / "backend"),
     ("pdf vector check", ["../scripts/check_pdf_vector.py"], ROOT / "backend"),
     ("fidelity", ["../scripts/measure_fidelity.py"], ROOT / "backend"),
+    ("benchmark v2", ["../scripts/benchmark_v2.py"], ROOT / "backend"),
     ("e2e flow", ["../scripts/e2e_flow.py"], ROOT / "backend"),
     ("fuzz round 1", ["../scripts/fuzz_probe.py"], ROOT / "backend"),
     ("fuzz round 2", ["../scripts/fuzz_probe2.py"], ROOT / "backend"),

@@ -226,6 +226,16 @@ infographics, thin strokes, complex illustrations. Metrics: primitive
 precision/recall, circle/ellipse parameter error, Bézier control-point error,
 symmetry error, topology, text CER/WER, node count, editable object count.
 
+**Implemented** in `scripts/benchmark_v2.py` with `app/benchmark/metrics.py`:
+ten generated scenes (geometry, rings, symmetry, asymmetry, star, logo, and
+tracked overlap, thin strokes, text, gradient). Metrics: per-colour mask IoU,
+CIEDE2000, Edge F1, leak, topology (components/holes), Kåsa circle
+centre/radius error, symmetry shape/colour error, OCR CER/WER, path and command
+count. Gate scenes must meet the thresholds in the script; tracked scenes are
+recorded while their feature is in progress. Current baseline: gate mean IoU
+0.981, MAE 0.43, Edge F1 0.994, topology 1.00, worst circle error 1.4 px.
+Wired into `scripts/debug_all.py` as suite "benchmark v2".
+
 ## P3 - learning and ecosystem
 
 Dataset Studio, Unsloth training manager, teacher/student distillation,

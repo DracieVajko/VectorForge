@@ -64,7 +64,8 @@ Backend (Python 3.12+):
 cd backend
 python -m venv .venv
 .venv\Scripts\activate      # Windows
-pip install -e ".[dev]"
+# Reproducible install (the exact versions used for frozen builds):
+pip install -c requirements.lock -e ".[dev]"
 uvicorn app.main:app --port 8765
 ```
 

@@ -32,6 +32,12 @@ export default function TopBar() {
           ))}
         </div>
         <button
+          onClick={() => openDialog("jobs")}
+          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+        >
+          Jobs
+        </button>
+        <button
           onClick={() => openDialog("model-center")}
           className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
         >

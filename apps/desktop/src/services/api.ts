@@ -26,6 +26,19 @@ export type ProjectDocument = Schemas["ProjectDocumentOut"];
 export type WorkflowValidation = Schemas["WorkflowValidationResponse"];
 export type ReconstructRequest = Schemas["ReconstructRequest"];
 export type ReconstructResponse = Schemas["ReconstructResponse"];
+export type Job = Schemas["JobOut"];
+export type JobSummary = Schemas["JobSummaryOut"];
+
+export interface JobEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  node_id?: string;
+  status?: string;
+  error?: string | null;
+  attempt?: number;
+  [key: string]: unknown;
+}
 
 type SidecarInfo = { port: number; token: string };
 
@@ -150,6 +163,49 @@ export function reconstructImage(
     method: "POST",
     body: JSON.stringify({ image: imageDataUrl, ...options }),
   });
+}
+
+export function fetchJobs(): Promise<{ jobs: JobSummary[]; warnings: string[] }> {
+  return request("/api/v1/jobs");
+}
+
+export function fetchJob(jobId: string): Promise<Job> {
+  return request(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export function createJob(workflow: unknown, projectId = "project"): Promise<Job> {
+  return request("/api/v1/jobs", {
+    method: "POST",
+    body: JSON.stringify({ workflow, project_id: projectId }),
+  });
+}
+
+export function cancelJob(jobId: string): Promise<Job> {
+  return request(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+}
+
+export function approveJob(jobId: string, approve: boolean): Promise<Job> {
+  return request(`/api/v1/jobs/${encodeURIComponent(jobId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ approve }),
+  });
+}
+
+export function resumeJob(jobId: string): Promise<Job> {
+  return request(`/api/v1/jobs/${encodeURIComponent(jobId)}/resume`, { method: "POST" });
+}
+
+export function deleteJob(jobId: string): Promise<void> {
+  return request(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}
+
+export function fetchJobEvents(
+  jobId: string,
+  after = 0,
+): Promise<{ events: JobEvent[]; next_after: number }> {
+  return request(
+    `/api/v1/jobs/${encodeURIComponent(jobId)}/events?after=${after}&limit=200`,
+  );
 }
 
 export type { ReconstructResponse as Reconstruction };

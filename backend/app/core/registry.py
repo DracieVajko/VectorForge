@@ -40,6 +40,10 @@ class EngineRegistry:
         entry = self._entries.get(engine_id)
         return entry.engine if entry else None
 
+    def engines(self) -> dict[str, Engine]:
+        """All registered engines by id (used by the job manager)."""
+        return {engine_id: entry.engine for engine_id, entry in self._entries.items()}
+
     def list(self) -> list[dict[str, Any]]:
         return [
             {

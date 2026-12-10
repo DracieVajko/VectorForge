@@ -49,8 +49,12 @@ class SidecarConfig:
     catalog_path: str = ""
     routing_path: str = ""
     projects_dir: str = ""
+    jobs_dir: str = ""
+    job_workers: int = 1
 
     def __post_init__(self) -> None:
+        if self.job_workers < 1:
+            raise ValueError("job_workers must be >= 1")
         if not self.lan_mode and self.host not in LOOPBACK_HOSTS:
             raise ValueError(
                 f"host {self.host!r} is not loopback; set lan_mode=True explicitly to allow it"
@@ -76,6 +80,10 @@ class SidecarConfig:
         return self.projects_dir or os.path.join(default_user_data_dir(), "projects")
 
     @property
+    def resolved_jobs_dir(self) -> str:
+        return self.jobs_dir or os.path.join(default_user_data_dir(), "jobs")
+
+    @property
     def resolved_temp_dir(self) -> str:
         from app.paths import temp_dir
 
@@ -83,6 +91,10 @@ class SidecarConfig:
 
     @classmethod
     def from_env(cls) -> SidecarConfig:
+        try:
+            job_workers = int(os.environ.get("VECTORFORGE_JOB_WORKERS", "1"))
+        except ValueError:
+            job_workers = 1
         return cls(
             host=os.environ.get("VECTORFORGE_HOST", "127.0.0.1"),
             port=int(os.environ.get("VECTORFORGE_PORT", "8765")),
@@ -95,4 +107,6 @@ class SidecarConfig:
             catalog_path=os.environ.get("VECTORFORGE_MODEL_CATALOG", ""),
             routing_path=os.environ.get("VECTORFORGE_ROUTING_CONFIG", ""),
             projects_dir=os.environ.get("VECTORFORGE_PROJECTS_DIR", ""),
+            jobs_dir=os.environ.get("VECTORFORGE_JOBS_DIR", ""),
+            job_workers=job_workers,
         )

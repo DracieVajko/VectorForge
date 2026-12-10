@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.job_routes import register_job_routes
 from app.api.ocr_routes import register_ocr_routes
 from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
@@ -28,6 +29,7 @@ from app.api.system_routes import register_system_routes
 from app.config import SidecarConfig
 from app.core.registry import registry
 from app.engines.builtin import register_builtin_engines
+from app.jobs.manager import JobManager
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.manager import ModelManager
 from app.projects.store import ProjectStore
@@ -78,6 +80,11 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     routing = _load_routing(config, config_warnings)
     project_store = ProjectStore(config.resolved_projects_dir)
     register_builtin_engines(registry)
+    job_manager = JobManager(
+        config.resolved_jobs_dir,
+        registry.engines(),
+        max_workers=config.job_workers,
+    )
 
     @app.middleware("http")
     async def limit_request_body(request: Request, call_next):
@@ -140,6 +147,8 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     register_reconstruct_routes(app)
     register_ocr_routes(app)
     register_project_routes(app, project_store)
+    register_job_routes(app, job_manager)
+    app.router.on_shutdown.append(job_manager.shutdown)
     return app
 
 

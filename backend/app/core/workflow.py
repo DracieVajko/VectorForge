@@ -8,6 +8,7 @@ outputs of its upstream dependencies in ``params["inputs"]``.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,8 @@ from typing import Any
 
 from app.core.cancellation import CancellationToken
 from app.core.engine import Engine, EngineContext, EngineResult
+
+logger = logging.getLogger(__name__)
 
 
 class WorkflowError(Exception):
@@ -34,6 +37,7 @@ class NodeStatus(str, Enum):
     FAILED = "failed"
     AWAITING_APPROVAL = "awaiting_approval"
     REJECTED = "rejected"
+    CANCELLED = "cancelled"
 
 
 class RunStatus(str, Enum):
@@ -51,6 +55,10 @@ class WorkflowNode:
     params: Mapping[str, Any] = field(default_factory=dict)
     approval_required: bool = False
     max_attempts: int = 1
+    worker: str = "cpu"  # cpu, gpu, export, training, any
+
+
+WORKERS = frozenset({"cpu", "gpu", "export", "training", "any"})
 
 
 @dataclass(frozen=True)
@@ -127,6 +135,12 @@ def parse_workflow(data: Mapping[str, Any]) -> WorkflowDefinition:
         if not isinstance(attempts, int) or attempts < 1:
             raise WorkflowValidationError(f"node {node_id!r} 'max_attempts' must be >= 1")
 
+        worker = raw.get("worker", "cpu")
+        if worker not in WORKERS:
+            raise WorkflowValidationError(
+                f"node {node_id!r} 'worker' must be one of {sorted(WORKERS)}"
+            )
+
         nodes.append(
             WorkflowNode(
                 id=node_id,
@@ -135,6 +149,7 @@ def parse_workflow(data: Mapping[str, Any]) -> WorkflowDefinition:
                 params=dict(params),
                 approval_required=bool(raw.get("approval_required", False)),
                 max_attempts=attempts,
+                worker=worker,
             )
         )
 
@@ -171,6 +186,10 @@ class WorkflowEngine:
     def __init__(self, engines: Mapping[str, Engine]) -> None:
         self._engines = dict(engines)
 
+    def has_engine(self, engine_id: str) -> bool:
+        """Whether an engine id is registered for this workflow engine."""
+        return engine_id in self._engines
+
     async def execute(
         self,
         definition: WorkflowDefinition,
@@ -178,10 +197,19 @@ class WorkflowEngine:
         project_id: str = "project",
         job_id: str | None = None,
         source_inputs: Mapping[str, EngineResult] | None = None,
+        resume: Mapping[str, EngineResult] | None = None,
         skip: Sequence[str] = (),
-        approve: Callable[[str], bool] | None = None,
+        approve: Callable[[str], bool | None] | None = None,
         cancel: CancellationToken | None = None,
+        on_event: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> WorkflowRun:
+        """Run a workflow.
+
+        ``resume`` seeds completed node outputs so a persisted job can continue
+        without re-running finished work. ``on_event`` receives progress
+        dictionaries (node started/completed/failed, approval, run finished);
+        it must not change the run and its errors are ignored.
+        """
         job_id = job_id or f"job-{uuid.uuid4().hex}"
         sources = dict(source_inputs or {})
         skip_set = set(skip)
@@ -190,18 +218,51 @@ class WorkflowEngine:
         outputs: dict[str, EngineResult] = {}
         token = cancel or CancellationToken()
 
+        def emit(event: dict[str, Any]) -> None:
+            if on_event is None:
+                return
+            try:
+                on_event(event)
+            except Exception:
+                logger.warning("workflow observer failed", exc_info=True)
+
+        if resume:
+            for node_id, result in resume.items():
+                if node_id not in node_runs:
+                    continue
+                node_runs[node_id].status = NodeStatus.COMPLETED
+                node_runs[node_id].attempts = max(1, node_runs[node_id].attempts)
+                node_runs[node_id].result = result
+                outputs[node_id] = result
+
+        emit({"type": "run_started", "job_id": job_id, "workflow_id": definition.id})
+
+        def finish(status: RunStatus, error: str | None = None) -> WorkflowRun:
+            emit(
+                {
+                    "type": "run_finished",
+                    "job_id": job_id,
+                    "status": status.value,
+                    "error": error,
+                }
+            )
+            return WorkflowRun(definition, status, node_runs, outputs, error)
+
         def cancelled() -> bool:
             return token.is_cancelled
 
         for node_id in definition.topological_order():
             node = nodes[node_id]
             state = node_runs[node_id]
+            if state.status == NodeStatus.COMPLETED:
+                continue
 
             if cancelled():
-                return WorkflowRun(definition, RunStatus.CANCELLED, node_runs, outputs)
+                return finish(RunStatus.CANCELLED)
 
             if node_id in skip_set:
                 state.status = NodeStatus.SKIPPED
+                emit({"type": "node_skipped", "node_id": node_id})
                 continue
 
             resolved: dict[str, EngineResult] = {}
@@ -216,32 +277,55 @@ class WorkflowEngine:
                 else:
                     state.status = NodeStatus.FAILED
                     state.error = f"missing source input: {name!r}"
-                    return WorkflowRun(
-                        definition, RunStatus.FAILED, node_runs, outputs, state.error
+                    emit(
+                        {
+                            "type": "node_failed",
+                            "node_id": node_id,
+                            "error": state.error,
+                            "attempt": state.attempts,
+                        }
                     )
+                    return finish(RunStatus.FAILED, state.error)
             if blocked:
                 state.status = NodeStatus.SKIPPED
+                emit({"type": "node_skipped", "node_id": node_id})
                 continue
 
             if node.approval_required:
                 if approve is None:
                     state.status = NodeStatus.AWAITING_APPROVAL
-                    return WorkflowRun(definition, RunStatus.PAUSED, node_runs, outputs)
-                if not approve(node.id):
+                    emit({"type": "approval_required", "node_id": node_id})
+                    return finish(RunStatus.PAUSED)
+                decision = approve(node.id)
+                if decision is None:
+                    state.status = NodeStatus.AWAITING_APPROVAL
+                    emit({"type": "approval_required", "node_id": node_id})
+                    return finish(RunStatus.PAUSED)
+                if not decision:
                     state.status = NodeStatus.REJECTED
-                    return WorkflowRun(
-                        definition,
-                        RunStatus.PAUSED,
-                        node_runs,
-                        outputs,
-                        f"node {node.id!r} rejected by user",
+                    state.error = f"node {node.id!r} rejected by user"
+                    emit(
+                        {
+                            "type": "approval_rejected",
+                            "node_id": node_id,
+                            "error": state.error,
+                        }
                     )
+                    return finish(RunStatus.PAUSED, state.error)
 
             engine = self._engines.get(node.engine)
             if engine is None:
                 state.status = NodeStatus.FAILED
                 state.error = f"engine not registered: {node.engine!r}"
-                return WorkflowRun(definition, RunStatus.FAILED, node_runs, outputs, state.error)
+                emit(
+                    {
+                        "type": "node_failed",
+                        "node_id": node_id,
+                        "error": state.error,
+                        "attempt": state.attempts,
+                    }
+                )
+                return finish(RunStatus.FAILED, state.error)
 
             params = dict(node.params)
             context = EngineContext(
@@ -257,28 +341,63 @@ class WorkflowEngine:
             for attempt in range(1, node.max_attempts + 1):
                 state.attempts = attempt
                 state.status = NodeStatus.RUNNING
+                emit(
+                    {
+                        "type": "node_started",
+                        "node_id": node_id,
+                        "attempt": attempt,
+                        "worker": node.worker,
+                    }
+                )
                 try:
                     result = await engine.execute(context, params)
                 except Exception as exc:  # noqa: BLE001 - engine boundary
+                    if cancelled():
+                        return finish(RunStatus.CANCELLED)
                     last_error = str(exc)
+                    emit(
+                        {
+                            "type": "node_attempt_failed",
+                            "node_id": node_id,
+                            "attempt": attempt,
+                            "error": last_error,
+                        }
+                    )
                     continue
                 if result.success:
                     state.result = result
                     state.status = NodeStatus.COMPLETED
                     outputs[node.id] = result
                     last_error = None
+                    emit(
+                        {
+                            "type": "node_completed",
+                            "node_id": node_id,
+                            "attempt": attempt,
+                            "metrics": dict(result.metrics),
+                            "warnings": list(result.warnings),
+                            "result": result,
+                        }
+                    )
                     break
+                if cancelled():
+                    return finish(RunStatus.CANCELLED)
                 last_error = "; ".join(result.warnings) or "engine returned failure"
+                emit(
+                    {
+                        "type": "node_attempt_failed",
+                        "node_id": node_id,
+                        "attempt": attempt,
+                        "error": last_error,
+                    }
+                )
 
             if state.status != NodeStatus.COMPLETED:
                 state.status = NodeStatus.FAILED
                 state.error = last_error
-                return WorkflowRun(
-                    definition,
+                return finish(
                     RunStatus.FAILED,
-                    node_runs,
-                    outputs,
                     f"node {node.id!r} failed: {last_error}",
                 )
 
-        return WorkflowRun(definition, RunStatus.COMPLETED, node_runs, outputs)
+        return finish(RunStatus.COMPLETED)

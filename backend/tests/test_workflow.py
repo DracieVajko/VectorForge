@@ -259,3 +259,65 @@ class TestExecution:
 
         assert result.status == RunStatus.FAILED
         assert "engine not registered" in (result.node_runs["a"].error or "")
+
+    def test_resume_seeds_completed_outputs_without_rerunning_them(self) -> None:
+        engine = FakeEngine()
+        workflow = WorkflowEngine({"fake.echo": engine})
+        definition = parse_workflow(linear_definition())
+        seeded = EngineResult(success=True, output={"checkpoint": "a"})
+
+        result = run(workflow.execute(definition, resume={"a": seeded}))
+
+        assert result.status == RunStatus.COMPLETED
+        assert engine.calls == ["b", "c"]
+        assert result.node_runs["a"].status == NodeStatus.COMPLETED
+        assert result.node_runs["a"].result is seeded
+        assert result.outputs["a"] is seeded
+        assert result.outputs["b"].output == {"echo": {"a": {"checkpoint": "a"}}}
+
+    def test_events_report_progress_and_completion(self) -> None:
+        engine = FakeEngine()
+        workflow = WorkflowEngine({"fake.echo": engine})
+        events: list[dict[str, Any]] = []
+
+        result = run(
+            workflow.execute(parse_workflow(linear_definition()), on_event=events.append)
+        )
+
+        assert result.status == RunStatus.COMPLETED
+        types = [event["type"] for event in events]
+        assert types[0] == "run_started"
+        assert types[-1] == "run_finished"
+        assert types.count("node_started") == 3
+        assert types.count("node_completed") == 3
+        assert events[-1]["status"] == "completed"
+
+    def test_observer_errors_do_not_break_the_run(self) -> None:
+        engine = FakeEngine()
+        workflow = WorkflowEngine({"fake.echo": engine})
+
+        def broken_observer(event: dict[str, Any]) -> None:
+            raise RuntimeError("observer down")
+
+        result = run(
+            workflow.execute(parse_workflow(linear_definition()), on_event=broken_observer)
+        )
+
+        assert result.status == RunStatus.COMPLETED
+
+    def test_worker_hint_is_parsed_and_validated(self) -> None:
+        definition = parse_workflow(
+            {
+                "id": "workers",
+                "nodes": [
+                    {"id": "a", "engine": "fake.echo", "worker": "gpu"},
+                    {"id": "b", "engine": "fake.echo", "worker": "export"},
+                ],
+            }
+        )
+        assert [node.worker for node in definition.nodes] == ["gpu", "export"]
+
+        with pytest.raises(WorkflowValidationError, match="worker"):
+            parse_workflow(
+                {"id": "bad", "nodes": [{"id": "a", "engine": "fake.echo", "worker": "quantum"}]}
+            )

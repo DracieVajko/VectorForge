@@ -338,3 +338,64 @@ class OcrRegionOut(BaseModel):
 
 class OcrResponse(BaseModel):
     regions: list[OcrRegionOut]
+
+
+class JobCreateRequest(BaseModel):
+    workflow: dict[str, Any]
+    project_id: str = "project"
+
+
+class JobApproveRequest(BaseModel):
+    approve: bool
+
+
+class JobProgressOut(BaseModel):
+    completed: int = 0
+    failed: int = 0
+    skipped: int = 0
+    total: int = 0
+
+
+class JobNodeOut(BaseModel):
+    status: str = "pending"
+    attempts: int = 0
+    error: str | None = None
+    result: dict[str, Any] | None = None
+
+
+class JobSummaryOut(BaseModel):
+    id: str
+    project_id: str
+    workflow_id: str = ""
+    status: str
+    pending_approval: str | None = None
+    error: str | None = None
+    created_at: str
+    updated_at: str
+    event_count: int = 0
+    progress: JobProgressOut = Field(default_factory=JobProgressOut)
+
+
+class JobOut(BaseModel):
+    id: str
+    project_id: str
+    workflow_id: str = ""
+    status: str
+    definition: dict[str, Any]
+    nodes: dict[str, JobNodeOut] = Field(default_factory=dict)
+    pending_approval: str | None = None
+    error: str | None = None
+    created_at: str
+    updated_at: str
+    event_count: int = 0
+    progress: JobProgressOut = Field(default_factory=JobProgressOut)
+
+
+class JobListResponse(BaseModel):
+    jobs: list[JobSummaryOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class JobEventsResponse(BaseModel):
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    next_after: int = 0

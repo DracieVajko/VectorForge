@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 506 backend tests, 27 UI tests, 19 verification
+Status at the time of writing: 538 backend tests, 31 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -217,6 +217,19 @@ history.
 - Workers: CPU (OpenCV/geometry), GPU (OCR/VLM/segmentation), export, training.
 - One job API for the UI, OpenCode and external clients; events for progress,
   logs and completion.
+
+**Implemented.** `app/jobs/manager.py` stores each job under
+`<app data>/jobs/<id>/` (`job.json` plus append-only `events.jsonl`), runs it in a
+thread with a shared cancellation token and a worker semaphore, persists the
+result of every completed node and resumes from those checkpoints. Jobs have
+`queued/running/cancelling/paused/completed/failed/cancelled/rejected/interrupted`
+states; approval gates pause and resume with the user decision; a sidecar restart
+marks active jobs `interrupted`. The API is `POST/GET /api/v1/jobs`,
+`GET /api/v1/jobs/{id}`, `POST .../cancel`, `.../approve`, `.../resume`,
+`DELETE`, polling events and an SSE stream. `worker` is a validated node hint
+(`cpu/gpu/export/training/any`). The desktop adds a Jobs dialog with progress,
+node checkpoints, approve/reject, cancel, resume, delete and the event log.
+`scripts/debug_all.py` now runs 20 suites.
 
 ### P2.4 Benchmark v2
 

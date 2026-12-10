@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.models.catalog import ModelCatalog
 
@@ -176,6 +176,15 @@ class ModelManager:
         record = self._load_index().get(model_id)
         if record is None:
             return False
+        files = record.get("files")
+        if files:
+            for item in files:
+                path = Path(item["path"])
+                if not path.exists() or path.stat().st_size != item["size_bytes"]:
+                    return False
+                if _sha256_file(path) != str(item["sha256"]).lower():
+                    return False
+            return True
         path = Path(record["path"])
         if not path.exists() or path.stat().st_size != manifest.size_bytes:
             return False
@@ -197,49 +206,66 @@ class ModelManager:
         if self.is_installed(model_id) and self.verify(model_id):
             return next(m for m in self.list_installed() if m.id == model_id)
 
+        files = manifest.download_files
+        total_bytes = sum(item.size_bytes for item in files)
         target_dir = self.models_dir / model_id
         target_dir.mkdir(parents=True, exist_ok=True)
-        final_path = target_dir / "model.bin"
-        partial_path = target_dir / "model.bin.part"
+        written_before = 0
+        records: list[dict[str, Any]] = []
 
-        offset = partial_path.stat().st_size if partial_path.exists() else 0
-        if offset > manifest.size_bytes:
-            partial_path.unlink()
-            offset = 0
+        for item in files:
+            target = target_dir / item.path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial_path = target.with_name(target.name + ".part")
 
-        def chunk_progress(written: int) -> None:
-            if on_progress:
-                on_progress(offset + written, manifest.size_bytes)
+            offset = partial_path.stat().st_size if partial_path.exists() else 0
+            if offset > item.size_bytes:
+                partial_path.unlink()
+                offset = 0
 
-        self.fetcher.fetch(manifest.source_url, partial_path, offset, chunk_progress)
+            def chunk_progress(written: int, _offset: int = offset, _before: int = written_before) -> None:
+                if on_progress:
+                    on_progress(_before + _offset + written, total_bytes)
 
-        downloaded = partial_path.stat().st_size if partial_path.exists() else 0
-        if downloaded != manifest.size_bytes:
-            raise ModelError(
-                f"incomplete download for {model_id!r}: {downloaded} of {manifest.size_bytes} bytes"
+            self.fetcher.fetch(item.url, partial_path, offset, chunk_progress)
+
+            downloaded = partial_path.stat().st_size if partial_path.exists() else 0
+            if downloaded != item.size_bytes:
+                raise ModelError(
+                    f"incomplete download for {model_id!r}: {item.path} "
+                    f"{downloaded} of {item.size_bytes} bytes"
+                )
+
+            digest = _sha256_file(partial_path)
+            if digest != item.sha256.lower():
+                partial_path.unlink(missing_ok=True)
+                raise ChecksumError(
+                    f"checksum mismatch for {model_id!r} file {item.path!r}: "
+                    f"expected {item.sha256}, got {digest}"
+                )
+
+            os.replace(partial_path, target)
+            records.append(
+                {
+                    "path": str(target),
+                    "sha256": digest,
+                    "size_bytes": item.size_bytes,
+                }
             )
+            written_before += item.size_bytes
 
-        digest = _sha256_file(partial_path)
-        if digest != manifest.sha256.lower():
-            partial_path.unlink(missing_ok=True)
-            raise ChecksumError(
-                f"checksum mismatch for {model_id!r}: expected {manifest.sha256}, got {digest}"
-            )
-
-        os.replace(partial_path, final_path)
-
+        primary = records[0]
         record = InstalledModel(
             id=model_id,
-            path=final_path,
-            sha256=digest,
-            size_bytes=manifest.size_bytes,
+            path=Path(primary["path"]),
+            sha256=primary["sha256"],
+            size_bytes=sum(item["size_bytes"] for item in records),
             installed_at=_now(),
         )
         index = self._load_index()
         index[model_id] = {
-            "path": str(final_path),
-            "sha256": digest,
-            "size_bytes": manifest.size_bytes,
+            **primary,
+            "files": records,
             "installed_at": record.installed_at,
         }
         self._save_index(index)
@@ -252,10 +278,13 @@ class ModelManager:
         record = index.pop(model_id, None)
         if record is None:
             raise ModelNotFoundError(model_id)
-        path = Path(record["path"])
-        if path.exists():
-            path.unlink()
-        parent = path.parent
-        if parent.exists() and not any(parent.iterdir()):
-            parent.rmdir()
+        files = record.get("files") or [record]
+        for item in files:
+            path = Path(item["path"])
+            if path.exists():
+                path.unlink()
+            parent = path.parent
+            while parent != self.models_dir and parent.exists() and not any(parent.iterdir()):
+                parent.rmdir()
+                parent = parent.parent
         self._save_index(index)

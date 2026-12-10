@@ -20,6 +20,7 @@ All notable changes to this project are documented here. Format based on Keep a 
   decoding, and the Tauri shell now declares a strict Content Security Policy
   (desktop smoke test still required). The shell waits for a real `/health`
   response and logs sidecar stdout/stderr to a local file.
+- Multi-file model manifests: `ModelFile(path, url, sha256, size_bytes)` entries are downloaded, resumed and verified as a unit; single-file manifests still work. A bad checksum in any file leaves no installed model.
 - Settings survive a restart via versioned `localStorage`, validated against
   the settings schema; annotations now round-trip through `ProjectDocument`,
   the project API and `.vfd`.

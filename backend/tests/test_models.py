@@ -67,6 +67,21 @@ class FakeFetcher:
         return written
 
 
+class MultiFetcher:
+    """Deterministic fetcher with one payload per model file URL."""
+
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self.payloads = payloads
+
+    def fetch(self, url, destination: Path, offset: int = 0, on_chunk=None) -> int:
+        data = self.payloads[url][offset:]
+        with open(destination, "ab") as handle:
+            handle.write(data)
+        if on_chunk:
+            on_chunk(len(data))
+        return len(data)
+
+
 def make_manager(tmp_path: Path, fetcher=None, catalog: ModelCatalog | None = None) -> ModelManager:
     return ModelManager(
         models_dir=tmp_path / "models",
@@ -82,7 +97,26 @@ class TestCatalog:
 
     def test_manifest_rejects_wrong_typed_field(self) -> None:
         with pytest.raises(CatalogError):
+            manifest(sha256="abc")
+        with pytest.raises(CatalogError):
             manifest(size_bytes="not-a-number")
+
+    def test_multi_file_manifest(self) -> None:
+        from app.models.catalog import ModelFile
+
+        files = (
+            ModelFile("config.json", "https://models.example/config.json", "a" * 64, 10),
+            ModelFile("weights.bin", "https://models.example/weights.bin", "b" * 64, 20),
+        )
+        document = manifest(files=files)
+        restored = manifest_from_dict(document.to_dict())
+        assert [item.path for item in restored.download_files] == [
+            "config.json",
+            "weights.bin",
+        ]
+        assert restored.total_bytes == 30
+        with pytest.raises(CatalogError):
+            ModelFile("../secret", "https://models.example/x", "a" * 64, 1)
 
     def test_manifest_rejects_unknown_category(self) -> None:
         with pytest.raises(CatalogError):
@@ -216,6 +250,55 @@ class TestModelManager:
         installed = manager.install("vision.qwen3-vl-8b")
         installed.path.write_bytes(b"tampered")
         assert not manager.verify("vision.qwen3-vl-8b")
+
+    def test_multi_file_install_verify_and_remove(self, tmp_path: Path) -> None:
+        from app.models.catalog import ModelFile
+
+        config = b'{"model":"x"}'
+        weights = b"WEIGHTS" * 32
+        files = (
+            ModelFile("config.json", "https://models.example/config.json", hashlib.sha256(config).hexdigest(), len(config)),
+            ModelFile("weights.bin", "https://models.example/weights.bin", hashlib.sha256(weights).hexdigest(), len(weights)),
+        )
+        catalog = ModelCatalog((manifest(files=files),))
+        manager = make_manager(
+            tmp_path,
+            fetcher=MultiFetcher(
+                {"https://models.example/config.json": config, "https://models.example/weights.bin": weights}
+            ),
+            catalog=catalog,
+        )
+
+        installed = manager.install("vision.qwen3-vl-8b")
+        assert installed.size_bytes == len(config) + len(weights)
+        assert manager.verify("vision.qwen3-vl-8b")
+        assert (tmp_path / "models" / "vision.qwen3-vl-8b" / "config.json").read_bytes() == config
+
+        manager.remove("vision.qwen3-vl-8b")
+        assert not (tmp_path / "models" / "vision.qwen3-vl-8b").exists()
+
+    def test_multi_file_checksum_failure_leaves_no_index_entry(self, tmp_path: Path) -> None:
+        from app.models.catalog import ModelFile
+        from app.models.manager import ChecksumError
+
+        files = (
+            ModelFile("config.json", "https://models.example/config.json", "a" * 64, 4),
+            ModelFile("weights.bin", "https://models.example/weights.bin", "b" * 64, 4),
+        )
+        catalog = ModelCatalog((manifest(files=files),))
+        manager = make_manager(
+            tmp_path,
+            fetcher=MultiFetcher(
+                {
+                    "https://models.example/config.json": b"aaaa",
+                    "https://models.example/weights.bin": b"WRONG",
+                }
+            ),
+            catalog=catalog,
+        )
+        with pytest.raises(ChecksumError):
+            manager.install("vision.qwen3-vl-8b")
+        assert not manager.is_installed("vision.qwen3-vl-8b")
 
     def test_malformed_index_record_is_a_model_error(self, tmp_path: Path) -> None:
         index = tmp_path / "models" / "index.json"

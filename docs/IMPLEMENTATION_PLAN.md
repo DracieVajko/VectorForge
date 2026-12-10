@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 473 backend tests, 27 UI tests, 19 verification
+Status at the time of writing: 476 backend tests, 27 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -138,16 +138,14 @@ sidecar exposes only list/read routes, so the UI cannot install anything.
 
 ### P1.4 Multi-file model manifests
 
-**Problem.** `ModelManifest` assumes one `source_url`, one SHA-256 and one
-`model.bin`. VLM distributions need config/tokenizer/processor/shard files.
+**Done.** `ModelFile` (path/url/sha256/size_bytes) is part of `ModelManifest`;
+single-file manifests stay valid via `download_files`. `ModelManager.install`
+resumes, verifies and activates every file before writing the index, `verify`
+checks all of them and `remove` deletes all of them. A checksum failure in any
+file leaves no half-installed model.
 
-**Fix.** Add a `files: list[ModelFile]` field (`path`, `url`, `sha256`,
-`size_bytes`) while keeping the single-file fields as a shorthand. Download
-each file with resume/verification into the model directory, then write the
-index entry only when every file passes. Add schema/catalog tests.
-
-**Acceptance.** A two-file manifest installs atomically; a bad second hash
-leaves no half-installed model.
+**Acceptance.** Two-file install/verify/remove and a failed second checksum are
+covered by tests; the API reports the combined size and the file list.
 
 ### P1.5 Sidecar hardening
 

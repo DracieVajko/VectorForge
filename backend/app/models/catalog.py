@@ -25,34 +25,92 @@ class CatalogError(Exception):
 
 
 @dataclass(frozen=True)
+class ModelFile:
+    """One file in a model distribution (config, tokenizer, weight shard...)."""
+
+    path: str
+    url: str
+    sha256: str
+    size_bytes: int
+
+    def __post_init__(self) -> None:
+        relative = Path(self.path)
+        if (
+            not self.path
+            or relative.is_absolute()
+            or ".." in relative.parts
+            or "\\" in self.path
+        ):
+            raise CatalogError(f"unsafe model file path: {self.path!r}")
+        if not self.url.startswith(("https://", "http://")):
+            raise CatalogError(f"model file URL must be http(s): {self.url!r}")
+        if len(self.sha256) != 64 or not set(self.sha256.lower()) <= _HEX:
+            raise CatalogError(f"invalid sha256 for model file {self.path!r}")
+        if self.size_bytes <= 0:
+            raise CatalogError(f"size_bytes must be positive for {self.path!r}")
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ModelFile:
+        try:
+            return cls(
+                path=str(data["path"]),
+                url=str(data["url"]),
+                sha256=str(data["sha256"]),
+                size_bytes=int(data["size_bytes"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CatalogError(f"model file has a missing or invalid field: {exc}") from exc
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "url": self.url,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+        }
+
+
+@dataclass(frozen=True)
 class ModelManifest:
     id: str
     name: str
     category: str
     capabilities: tuple[str, ...]
     license: str
-    source_url: str
-    sha256: str
-    size_bytes: int
+    source_url: str = ""
+    sha256: str = ""
+    size_bytes: int = 0
     runtimes: tuple[str, ...] = ()
     min_ram_gb: float = 0.0
     min_vram_gb: float = 0.0
     quantizations: tuple[str, ...] = ()
     description: str = ""
+    files: tuple[ModelFile, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id:
             raise CatalogError("model id must not be empty")
         if self.category not in CATEGORIES:
             raise CatalogError(f"unknown model category: {self.category!r}")
-        if len(self.sha256) != 64 or not set(self.sha256.lower()) <= _HEX:
-            raise CatalogError(f"invalid sha256 for model {self.id!r}")
-        if self.size_bytes <= 0:
-            raise CatalogError(f"size_bytes must be positive for model {self.id!r}")
-        if not self.source_url.startswith(("https://", "http://")):
-            raise CatalogError(f"source_url must be http(s) for model {self.id!r}")
+        if not self.files:
+            if len(self.sha256) != 64 or not set(self.sha256.lower()) <= _HEX:
+                raise CatalogError(f"invalid sha256 for model {self.id!r}")
+            if self.size_bytes <= 0:
+                raise CatalogError(f"size_bytes must be positive for model {self.id!r}")
+            if not self.source_url.startswith(("https://", "http://")):
+                raise CatalogError(f"source_url must be http(s) for model {self.id!r}")
         if self.min_ram_gb < 0 or self.min_vram_gb < 0:
             raise CatalogError(f"hardware requirements must not be negative for {self.id!r}")
+
+    @property
+    def download_files(self) -> tuple[ModelFile, ...]:
+        if self.files:
+            return self.files
+        return (ModelFile("model.bin", self.source_url, self.sha256, self.size_bytes),)
+
+    @property
+    def total_bytes(self) -> int:
+        return sum(item.size_bytes for item in self.download_files)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -63,12 +121,13 @@ class ModelManifest:
             "license": self.license,
             "source_url": self.source_url,
             "sha256": self.sha256,
-            "size_bytes": self.size_bytes,
+            "size_bytes": self.total_bytes,
             "runtimes": list(self.runtimes),
             "min_ram_gb": self.min_ram_gb,
             "min_vram_gb": self.min_vram_gb,
             "quantizations": list(self.quantizations),
             "description": self.description,
+            "files": [item.to_dict() for item in self.files],
         }
 
 
@@ -85,20 +144,26 @@ class ModelCatalog:
 
 def manifest_from_dict(data: Mapping[str, Any]) -> ModelManifest:
     try:
+        raw_files = data.get("files", [])
+        files = tuple(
+            item if isinstance(item, ModelFile) else ModelFile.from_dict(item)
+            for item in raw_files
+        )
         return ModelManifest(
             id=str(data["id"]),
             name=str(data["name"]),
             category=str(data["category"]),
             capabilities=tuple(str(c) for c in data.get("capabilities", [])),
             license=str(data["license"]),
-            source_url=str(data["source_url"]),
-            sha256=str(data["sha256"]),
-            size_bytes=int(data["size_bytes"]),
+            source_url=str(data.get("source_url", files[0].url if files else "")),
+            sha256=str(data.get("sha256", files[0].sha256 if files else "")),
+            size_bytes=int(data.get("size_bytes", sum(f.size_bytes for f in files))),
             runtimes=tuple(str(r) for r in data.get("runtimes", [])),
             min_ram_gb=float(data.get("min_ram_gb", 0.0)),
             min_vram_gb=float(data.get("min_vram_gb", 0.0)),
             quantizations=tuple(str(q) for q in data.get("quantizations", [])),
             description=str(data.get("description", "")),
+            files=files,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CatalogError(f"manifest has a missing or invalid field: {exc}") from exc

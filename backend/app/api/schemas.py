@@ -57,6 +57,7 @@ class ModelEntryOut(BaseModel):
     min_ram_gb: float
     min_vram_gb: float
     description: str
+    files: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class InstalledModelOut(BaseModel):

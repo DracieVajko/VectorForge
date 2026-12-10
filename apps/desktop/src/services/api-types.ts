@@ -390,6 +390,13 @@ export interface components {
             min_vram_gb: number;
             /** Description */
             description: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: {
+                [key: string]: unknown;
+            }[];
         };
         /** ModelsResponse */
         ModelsResponse: {

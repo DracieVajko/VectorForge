@@ -9,7 +9,7 @@
 - **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief:** [`app.txt`](app.txt).
 - **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with gradients and background cutout, OCR text replacement, SVG/PDF/EPS export, annotation editor, projects, Model Center and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
-- **Verification:** 473 backend tests, Rust unit tests, 27 Vitest UI tests, the 19-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
+- **Verification:** 476 backend tests, Rust unit tests, 27 Vitest UI tests, the 19-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
 

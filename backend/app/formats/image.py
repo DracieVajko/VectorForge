@@ -18,6 +18,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 MAX_PIXELS = 64_000_000
 SUPPORTED_FORMATS = frozenset({"PNG", "JPEG", "WEBP"})
 TRACING_MAX_SIDE = 2048
+# Below this size thin strokes are 1-2 px and mask cleanup erases them, so
+# the colour pipeline upscales small inputs before tracing.
+MIN_TRACE_SIDE = 1024
 
 
 class ImageError(Exception):
@@ -108,11 +111,15 @@ def preprocess_for_tracing(image: Image.Image, max_side: int = TRACING_MAX_SIDE)
 
 
 def preprocess_color(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Image.Image:
-    """Colour-preserving downscale for the colour-quantizing pipeline.
+    """Colour-preserving rescale for the colour-quantizing pipeline.
 
     ``preprocess_for_tracing`` converts to grayscale, which is right for a
     single binary mask but destroys every colour. Colour tracing needs the RGB
     image at a manageable size, with transparency flattened onto white.
+
+    Small images are upscaled (up to 4x) to ``MIN_TRACE_SIDE``: a 275x182
+    scan has one-pixel strokes, and mask cleanup then erases them. Coordinates
+    are mapped back to the original space by the caller.
     """
     if max_side < 1:
         raise ImageError("max_side must be at least 1")
@@ -123,5 +130,14 @@ def preprocess_color(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Im
         processed = processed.resize(
             (max(1, round(processed.width * scale)), max(1, round(processed.height * scale))),
             Image.LANCZOS,
+        )
+    elif longest < MIN_TRACE_SIDE:
+        # Nearest keeps the exact source colours: LANCZOS invents grey edge
+        # shades that quantization then turns into extra layers. Thin strokes
+        # still become several pixels wide, which is the point.
+        scale = min(4.0, MIN_TRACE_SIDE / longest)
+        processed = processed.resize(
+            (round(processed.width * scale), round(processed.height * scale)),
+            Image.NEAREST,
         )
     return processed

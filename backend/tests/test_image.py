@@ -108,6 +108,25 @@ class TestPreprocess:
         assert processed.getpixel((5, 5)) == 255  # white background
         assert dominant_colors(image, 1)[0][0] == "#ffffff"
 
+    def test_small_colour_image_is_upscaled_for_thin_strokes(self) -> None:
+        from app.formats.image import MIN_TRACE_SIDE, preprocess_color
+
+        processed = preprocess_color(Image.new("RGB", (275, 182)))
+        assert max(processed.size) == MIN_TRACE_SIDE
+        assert processed.width / processed.height == pytest.approx(275 / 182, rel=0.01)
+
+    def test_tiny_colour_image_is_capped_at_four_times(self) -> None:
+        from app.formats.image import preprocess_color
+
+        processed = preprocess_color(Image.new("RGB", (100, 50)))
+        assert (processed.width, processed.height) == (400, 200)
+
+    def test_large_colour_image_is_not_upscaled(self) -> None:
+        from app.formats.image import preprocess_color
+
+        processed = preprocess_color(Image.new("RGB", (2048, 1024)))
+        assert (processed.width, processed.height) == (2048, 1024)
+
 
 @pytest.mark.parametrize(
     "sample",

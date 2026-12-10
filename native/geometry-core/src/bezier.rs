@@ -346,7 +346,13 @@ fn fit_run(
             continue;
         }
 
-        if chord_deviation(segment) <= max_error_tolerance {
+        // Design intent: a run that deviates by at most 1% of its chord is
+        // a straight edge with sampling noise, not a curve. Without the
+        // relative limit, the inner sides of long shapes (petals, rings)
+        // acquire a visible bow from a flat 1.25px error budget.
+        let chord_length = segment[0].distance_to(*segment.last().expect("non-empty"));
+        let straight_limit = max_error_tolerance.max(chord_length * 0.01);
+        if chord_deviation(segment) <= straight_limit {
             curves.push(straight_curve(segment));
             continue;
         }
@@ -523,6 +529,26 @@ mod tests {
             .collect();
         assert_eq!(corner_indices(&points, 0.5), vec![5]);
         assert!(corner_indices(&points, -0.7).is_empty());
+    }
+
+    #[test]
+    fn almost_straight_run_stays_straight() {
+        // A 200px edge that bows by 1.6px is a straight side with pixel noise,
+        // not an intentional curve. The flat 1.25px budget used to bow it.
+        let points: Vec<Point> = (0..=100)
+            .map(|index| {
+                let t = index as f64 / 100.0;
+                Point::new(index as f64 * 2.0, 1.6 * (std::f64::consts::PI * t).sin())
+            })
+            .collect();
+        let curves = fit_bezier(&points, 1.25);
+        assert_eq!(curves.len(), 1);
+        let curve = curves[0];
+        let chord = Point::new(curve.p3.x - curve.p0.x, curve.p3.y - curve.p0.y);
+        let cross =
+            |point: Point| (point.x - curve.p0.x) * chord.y - (point.y - curve.p0.y) * chord.x;
+        assert!(cross(curve.p1).abs() < 1e-9, "handle left the chord");
+        assert!(cross(curve.p2).abs() < 1e-9, "handle left the chord");
     }
 
     #[test]

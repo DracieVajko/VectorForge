@@ -44,94 +44,26 @@ def binary_mask(image: Image.Image, threshold: int = 128, invert: bool = False) 
     return mask
 
 
-def _segments(mask: Mask) -> list[tuple[Point, Point]]:
-    height = len(mask)
-    width = len(mask[0]) if height else 0
-
-    def at(x: int, y: int) -> bool:
-        return 0 <= x < width and 0 <= y < height and mask[y][x]
-
-    segments: list[tuple[Point, Point]] = []
-    for y in range(-1, height):
-        for x in range(-1, width):
-            a = at(x, y)
-            b = at(x + 1, y)
-            c = at(x + 1, y + 1)
-            d = at(x, y + 1)
-            case = a * 8 + b * 4 + c * 2 + d * 1
-            if case in (0, 15):
-                continue
-            top = (x + 0.5, float(y))
-            right = (float(x + 1), y + 0.5)
-            bottom = (x + 0.5, float(y + 1))
-            left = (float(x), y + 0.5)
-            segments.extend(
-                {
-                    1: [(left, bottom)],
-                    2: [(bottom, right)],
-                    3: [(left, right)],
-                    4: [(top, right)],
-                    # Saddle: split diagonal foreground (4-connectivity).
-                    5: [(top, right), (left, bottom)],
-                    6: [(top, bottom)],
-                    7: [(top, left)],
-                    8: [(top, left)],
-                    9: [(top, bottom)],
-                    # Saddle, the other diagonal.
-                    10: [(top, left), (bottom, right)],
-                    11: [(top, right)],
-                    12: [(left, right)],
-                    13: [(bottom, right)],
-                    14: [(left, bottom)],
-                }[case]
-            )
-    return segments
 
 
-def _validate_mask(mask: Mask) -> None:
-    """A mask must be a rectangular grid; ragged input cannot be traced."""
-    if not mask:
-        return
-    width = len(mask[0])
-    for y, row in enumerate(mask):
-        if len(row) != width:
-            raise ValueError(
-                f"mask rows must all have the same width: row {y} has {len(row)}, expected {width}"
-            )
 
 
 def extract_contours(mask: Mask) -> list[Contour]:
     """Stitch marching-squares segments into closed ordered rings.
 
+    The single implementation lives in :mod:`app.engines.masktrace` (flat
+    buffer, fast enough for per-colour masks); this wrapper keeps the
+    nested-list API for the mono pipeline.
+
     Raises:
         ValueError: if the mask has rows of differing length.
     """
-    _validate_mask(mask)
-    adjacency: dict[Point, list[Point]] = {}
-    for start, end in _segments(mask):
-        adjacency.setdefault(start, []).append(end)
-        adjacency.setdefault(end, []).append(start)
+    from app.engines.masktrace import mask_to_flat, segments_flat, stitch
 
-    visited: set[Point] = set()
-    contours: list[Contour] = []
-    for start in adjacency:
-        if start in visited:
-            continue
-        ring: Contour = [start]
-        visited.add(start)
-        previous: Point | None = None
-        current = start
-        while True:
-            neighbours = adjacency[current]
-            following = next((n for n in neighbours if n != previous), None)
-            if following is None or following == start or following in visited:
-                break
-            ring.append(following)
-            visited.add(following)
-            previous, current = current, following
-        if len(ring) >= 3:
-            contours.append(ring)
-    return contours
+    flat, width, height = mask_to_flat(mask)
+    if not flat:
+        return []
+    return stitch(segments_flat(flat, width, height))
 
 
 def _distance_to_segment(point: Point, a: Point, b: Point) -> float:

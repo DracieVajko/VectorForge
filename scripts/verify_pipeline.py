@@ -17,9 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engines.contour import contours_from_image  # noqa: E402
-from app.engines.vectorize import reconstruct_contours  # noqa: E402
-from app.formats.svg import parse_svg  # noqa: E402
+from app.engines.contour import contours_from_image
+from app.engines.vectorize import reconstruct_contours
+from app.formats.svg import parse_svg
 
 SAMPLES = ROOT / "testdata" / "samples"
 OUTPUT = ROOT / "testdata" / "reconstructed"

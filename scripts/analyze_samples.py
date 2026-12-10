@@ -12,8 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engines.contour import contours_from_image  # noqa: E402
-from app.formats.image import (  # noqa: E402
+from app.engines.contour import contours_from_image
+from app.formats.image import (
     dominant_colors,
     image_info,
     load_image,
@@ -46,7 +46,7 @@ def main() -> int:
             nodes = sum(len(c) for c in contours)
             print(
                 f"{path.name:<45} {info.width:>4}x{info.height:<4} {info.mode:<5} "
-                f"{info.format:<4} alpha={str(info.has_alpha):<5} tracing={tracing.width}x{tracing.height} "
+                f"{info.format:<4} alpha={info.has_alpha!s:<5} tracing={tracing.width}x{tracing.height} "
                 f"contours={len(contours)} nodes={nodes}"
             )
             print(f"    colors: {palette}")

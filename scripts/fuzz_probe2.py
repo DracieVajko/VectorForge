@@ -13,8 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from fuzz_common import check, report
 from PIL import Image
+
+from fuzz_common import check, report
 
 print("== 1. contour extraction edge cases ==")
 from app.engines.contour import (
@@ -341,9 +342,10 @@ def routing_null_fallback() -> None:
 check("null fallback normalised", routing_null_fallback)
 
 print("== 7. HTTP API ==")
+from fastapi.testclient import TestClient
+
 from app.config import SidecarConfig
 from app.main import create_app
-from fastapi.testclient import TestClient
 
 TOKEN = "probe-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

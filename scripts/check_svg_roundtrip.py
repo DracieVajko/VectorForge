@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.export.svg_export import export_svg  # noqa: E402
-from app.formats.svg_import import document_from_svg  # noqa: E402
+from app.export.svg_export import export_svg
+from app.formats.svg_import import document_from_svg
 
 RECONSTRUCTED = ROOT / "testdata" / "reconstructed"
 

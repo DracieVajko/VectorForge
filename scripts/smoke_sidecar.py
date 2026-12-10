@@ -15,7 +15,6 @@ produces from ``externalBin``).
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import signal
@@ -80,7 +79,7 @@ def main() -> int:
     # Prove the sibling lookup rather than an environment shortcut.
     env.pop("VECTORFORGE_CLI", None)
 
-    process = subprocess.Popen(  # noqa: S603 - the executable is the artifact under test
+    process = subprocess.Popen(
         [str(executable)],
         env=env,
         stdout=subprocess.DEVNULL,

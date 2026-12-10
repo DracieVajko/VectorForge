@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from PIL import Image  # noqa: E402
+from PIL import Image
 
-import compare_colour_fidelity as metric  # noqa: E402
-from app.engines.color_trace import ColorTraceError, trace_colors  # noqa: E402
+import compare_colour_fidelity as metric
+from app.engines.color_trace import ColorTraceError, trace_colors
 
 SAMPLES = ROOT / "testdata" / "samples"
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}

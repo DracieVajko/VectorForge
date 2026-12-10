@@ -17,86 +17,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageDraw
 
-from app.engines.contour import binary_mask  # noqa: E402
-from app.formats.image import load_image, preprocess_for_tracing  # noqa: E402
+from app.engines.contour import binary_mask
+from app.formats.image import load_image, preprocess_for_tracing
+from svg_path import flatten_path
 
 SAMPLES = ROOT / "testdata" / "samples"
 EXPORTS = ROOT / "testdata" / "exports"
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-STEPS = 12
-TOKEN = re.compile(r"[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
-
-
-def flatten_path(data: str) -> list[list[tuple[float, float]]]:
-    """Flatten SVG path data into polylines (absolute M/L/C/Q/Z only)."""
-    tokens = TOKEN.findall(data)
-    polylines: list[list[tuple[float, float]]] = []
-    current: list[tuple[float, float]] = []
-    cursor = (0.0, 0.0)
-    start = (0.0, 0.0)
-    command = ""
-    index = 0
-
-    while index < len(tokens):
-        token = tokens[index]
-        if token.isalpha():
-            command = token.upper()
-            index += 1
-            if command == "Z":
-                if current:
-                    current.append(start)
-                    polylines.append(current)
-                    current = []
-                cursor = start
-            continue
-
-        def numbers(count: int) -> list[float]:
-            nonlocal index
-            values = [float(tokens[index + i]) for i in range(count)]
-            index += count
-            return values
-
-        if command == "M":
-            x, y = numbers(2)
-            if current:
-                polylines.append(current)
-            cursor = start = (x, y)
-            current = [(x, y)]
-        elif command == "L":
-            x, y = numbers(2)
-            current.append((x, y))
-            cursor = (x, y)
-        elif command == "C":
-            x1, y1, x2, y2, x, y = numbers(6)
-            x0, y0 = cursor
-            for step in range(1, STEPS + 1):
-                t = step / STEPS
-                u = 1 - t
-                px = u**3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t**3 * x
-                py = u**3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t**3 * y
-                current.append((px, py))
-            cursor = (x, y)
-        elif command == "Q":
-            x1, y1, x, y = numbers(4)
-            x0, y0 = cursor
-            for step in range(1, STEPS + 1):
-                t = step / STEPS
-                u = 1 - t
-                px = u * u * x0 + 2 * u * t * x1 + t * t * x
-                py = u * u * y0 + 2 * u * t * y1 + t * t * y
-                current.append((px, py))
-            cursor = (x, y)
-        else:
-            index += 1
-
-    if current:
-        polylines.append(current)
-    return polylines
-
-
+NUMBER = re.compile(r"-?\d*\.?\d+(?:[eE][-+]?\d+)?")
 def rasterize(svg_text: str, width: int, height: int, fill_shapes: bool = False) -> Image.Image:
     """Render all SVG element types.
 
@@ -130,7 +62,7 @@ def rasterize(svg_text: str, width: int, height: int, fill_shapes: bool = False)
         if tag == "path":
             data = attrs.get("d", "")
             closed = data.strip().upper().endswith("Z")
-            for polyline in flatten_path(data):
+            for polyline in flatten_path(data, steps=12):
                 if len(polyline) < 2:
                     continue
                 if fill_shapes and closed and len(polyline) >= 3:
@@ -138,7 +70,7 @@ def rasterize(svg_text: str, width: int, height: int, fill_shapes: bool = False)
                 stroke.line(polyline, fill=0, width=2, joint="curve")
 
         elif tag in ("polygon", "polyline"):
-            raw = [float(v) for v in TOKEN.findall(attrs.get("points", ""))]
+            raw = [float(v) for v in NUMBER.findall(attrs.get("points", ""))]
             points = list(zip(raw[0::2], raw[1::2], strict=False))
             if len(points) < 2:
                 continue

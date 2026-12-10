@@ -15,12 +15,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from PIL import Image  # noqa: E402
+from PIL import Image
 
-from app.engines.color_trace import ColorTraceError, trace_colors  # noqa: E402
-from app.engines.contour import contours_from_image  # noqa: E402
-from app.engines.regions import filled_svg, outlined_svg  # noqa: E402
-from app.engines.vectorize import reconstruct_contours  # noqa: E402
+from app.engines.color_trace import ColorTraceError, trace_colors
+from app.engines.contour import contours_from_image
+from app.engines.regions import filled_svg, outlined_svg
+from app.engines.vectorize import reconstruct_contours
 
 SAMPLES = ROOT / "testdata" / "samples"
 OUT = ROOT / "testdata" / "comparison"

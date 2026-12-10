@@ -17,9 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from PIL import Image  # noqa: E402
+from PIL import Image
 
-from app.engines.color_trace import ColorTraceError, trace_colors  # noqa: E402
+from app.engines.color_trace import ColorTraceError, trace_colors
 
 SAMPLES = ROOT / "testdata" / "samples"
 OUT = ROOT / "testdata" / "comparison"
@@ -47,7 +47,7 @@ def main() -> int:
             started = time.perf_counter()
             ours = trace_colors(path, colors=16)
             ours_time = time.perf_counter() - started
-            ours_shapes, ours_fills = stats(ours.svg)
+            ours_shapes, _ours_fills = stats(ours.svg)
         except ColorTraceError as exc:
             print(f"{path.name:<44} ours failed: {exc}")
             continue
@@ -56,7 +56,7 @@ def main() -> int:
         vtracer.convert_file(str(path), str(OUT / f"_vtracer-{path.stem}.svg"))
         vtracer_time = time.perf_counter() - started
         vtracer_svg = (OUT / f"_vtracer-{path.stem}.svg").read_text(encoding="utf-8")
-        vtracer_shapes, vtracer_fills = stats(vtracer_svg)
+        vtracer_shapes, _vtracer_fills = stats(vtracer_svg)
 
         (OUT / f"_ours-{path.stem}.svg").write_text(ours.svg, encoding="utf-8")
         print(
@@ -70,7 +70,7 @@ def main() -> int:
             source_name = f"_engines-source-{path.stem}.png"
             image.save(OUT / source_name, format="PNG")
 
-        def suffix(svg: str) -> str:
+        def suffix(svg: str, path=path) -> str:
             name = "".join(c if c.isalnum() else "-" for c in path.stem)[:40]
             return svg.replace("vf-", f"vf-{name}-")
 

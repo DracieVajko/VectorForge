@@ -39,4 +39,4 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "compare_colour_fidelity", "fuzz_common", "svg_path"]

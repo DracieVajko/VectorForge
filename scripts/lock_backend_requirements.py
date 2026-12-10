@@ -9,7 +9,6 @@ Usage: backend/.venv/Scripts/python scripts/lock_backend_requirements.py
 
 from __future__ import annotations
 
-import sys
 from importlib.metadata import distribution
 from pathlib import Path
 

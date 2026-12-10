@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+
 from app.benchmark.metrics import (
     boundary_pixels,
     character_error_rate,
@@ -39,7 +41,6 @@ from app.benchmark.metrics import (
 )
 from app.engines.color_trace import trace_colors
 from compare_colour_fidelity import edge_f1, rasterize
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 SIZE = 1024
 SUPERSAMPLE = 4

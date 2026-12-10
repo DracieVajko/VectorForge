@@ -141,6 +141,9 @@ def manual_with_many_colors() -> None:
 check("manual with 60 colours", manual_with_many_colors)
 
 print("== 3. typography ==")
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+
 from app.engines.typography import (
     FontError,
     FontRegion,
@@ -149,8 +152,6 @@ from app.engines.typography import (
     score_font,
     text_advance,
 )
-from fontTools.fontBuilder import FontBuilder
-from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 
 def build_font(path: Path, advances: dict[str, int]) -> Path:

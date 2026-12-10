@@ -22,13 +22,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engines.contour import contours_from_image  # noqa: E402
-from app.engines.vectorize import reconstruct_contours  # noqa: E402
-from app.export.eps import export_eps  # noqa: E402
-from app.export.pdf import export_pdf  # noqa: E402
-from app.export.svg_export import export_svg  # noqa: E402
-from app.formats.document import ProjectDocument, VectorObject  # noqa: E402
-from app.formats.svg import parse_svg  # noqa: E402
+from app.engines.contour import contours_from_image
+from app.engines.vectorize import reconstruct_contours
+from app.export.eps import export_eps
+from app.export.pdf import export_pdf
+from app.export.svg_export import export_svg
+from app.formats.document import ProjectDocument, VectorObject
+from app.formats.svg import parse_svg
 
 SAMPLES = ROOT / "testdata" / "samples"
 OUTPUT = ROOT / "testdata" / "exports"
@@ -67,7 +67,7 @@ def _geometry_from_svg_snippet(markup: str) -> dict | None:
         return None
     tag = element.tag.rsplit("}", 1)[-1]
     attrs = element.attrib
-    number = lambda key, default=0.0: float(attrs.get(key, default))  # noqa: E731
+    number = lambda key, default=0.0: float(attrs.get(key, default))
 
     if tag == "circle":
         return {"type": "circle", "cx": number("cx"), "cy": number("cy"), "r": number("r")}

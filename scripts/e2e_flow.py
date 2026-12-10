@@ -19,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engines.contour import contours_from_image  # noqa: E402
-from app.engines.vectorize import reconstruct_contours  # noqa: E402
+from app.engines.contour import contours_from_image
+from app.engines.vectorize import reconstruct_contours
 
 BASE = "http://127.0.0.1:8767"
 TOKEN = "e2e-token-0123456789"
@@ -36,7 +36,7 @@ def call(method: str, path: str, body: dict | None = None, raw: bool = False):
         request.add_header(key, value)
     if data:
         request.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310
+    with urllib.request.urlopen(request, timeout=120) as response:
         payload = response.read()
         if raw:
             return payload

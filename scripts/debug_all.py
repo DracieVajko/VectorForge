@@ -20,7 +20,7 @@ if not PYTHON.exists():
 
 SUITES: list[tuple[str, list[str], Path]] = [
     ("pytest", ["-m", "pytest", "-q"], ROOT / "backend"),
-    ("ruff", ["-m", "ruff", "check", "."], ROOT / "backend"),
+    ("ruff", ["-m", "ruff", "check", ".", "../scripts"], ROOT / "backend"),
     ("analyze samples", ["../scripts/analyze_samples.py"], ROOT / "backend"),
     ("verify pipeline", ["../scripts/verify_pipeline.py"], ROOT / "backend"),
     ("svg quality", ["../scripts/check_svg_quality.py"], ROOT / "backend"),

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Tauri 2, React 19, TypeScript, Vite, Tailwind 4, Zustand, Python 3.12, FastAPI, Rust, SQLite.
 
-**Spec:** `app.txt` + `docs/` (documentation pack v0.1.0)
+**Spec:** `docs/archive/app.txt` + `docs/` (documentation pack v0.1.0)
 
 ## Global Constraints
 

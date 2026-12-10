@@ -10,7 +10,6 @@ Usage: backend/.venv/Scripts/python scripts/check_svg_quality.py
 from __future__ import annotations
 
 import re
-import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -22,7 +21,6 @@ NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 def coordinates(svg: str) -> list[float]:
     values: list[float] = []
     for element in ET.fromstring(svg).iter():
-        name = element.tag.rsplit("}", 1)[-1]
         for attribute in ("cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "d", "points"):
             raw = element.attrib.get(attribute)
             if raw:

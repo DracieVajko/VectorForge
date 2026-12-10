@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 558 backend tests, 35 UI tests, 22 verification
+Status at the time of writing: 559 backend tests, 35 UI tests, 22 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -237,7 +237,7 @@ marks active jobs `interrupted`. The API is `POST/GET /api/v1/jobs`,
 `DELETE`, polling events and an SSE stream. `worker` is a validated node hint
 (`cpu/gpu/export/training/any`). The desktop adds a Jobs dialog with progress,
 node checkpoints, approve/reject, cancel, resume, delete and the event log.
-`scripts/debug_all.py` now runs 20 suites.
+`scripts/debug_all.py` now runs 22 suites.
 
 ### P2.4 Benchmark v2
 

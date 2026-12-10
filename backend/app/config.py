@@ -11,6 +11,8 @@ import os
 import secrets
 from dataclasses import dataclass, field
 
+from app.paths import user_data_dir as _user_data_dir
+
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
@@ -22,14 +24,8 @@ DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
 
 
 def default_user_data_dir() -> str:
-    """Per-user data directory: %LOCALAPPDATA% on Windows, XDG elsewhere."""
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    elif os.sys.platform == "darwin":  # type: ignore[attr-defined]
-        base = os.path.expanduser("~/Library/Application Support")
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "VectorForge")
+    """Per-user data directory, resolved in :mod:`app.paths`."""
+    return str(_user_data_dir())
 
 
 @dataclass(frozen=True)
@@ -78,6 +74,12 @@ class SidecarConfig:
     @property
     def resolved_projects_dir(self) -> str:
         return self.projects_dir or os.path.join(default_user_data_dir(), "projects")
+
+    @property
+    def resolved_temp_dir(self) -> str:
+        from app.paths import temp_dir
+
+        return str(temp_dir())
 
     @classmethod
     def from_env(cls) -> SidecarConfig:

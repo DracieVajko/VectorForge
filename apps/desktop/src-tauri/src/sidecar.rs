@@ -155,10 +155,18 @@ fn wait_for_health(port: u16, timeout: Duration) -> bool {
     false
 }
 
-/// Sidecar diagnostics go to one append-only file instead of `/dev/null`.
+/// Sidecar diagnostics go to one append-only file under the app data directory.
 fn sidecar_log() -> Option<std::fs::File> {
-    let path = std::env::temp_dir().join("vectorforge-sidecar.log");
-    OpenOptions::new().create(true).append(true).open(path).ok()
+    let base = std::env::var_os("VECTORFORGE_USER_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let logs = base.join("logs");
+    std::fs::create_dir_all(&logs).ok()?;
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(logs.join("sidecar.log"))
+        .ok()
 }
 
 /// Locate the bundled sidecar and geometry CLI beside the desktop binary.
@@ -207,7 +215,12 @@ fn sidecar_command(port_arg: &str) -> Option<Command> {
 /// Start the sidecar. Returns `None` when neither the bundled executable nor a
 /// Python backend is available; the UI then runs in offline mode instead of
 /// crashing.
-pub fn start_sidecar() -> Option<SidecarHandle> {
+pub fn start_sidecar(data_dir: Option<&Path>) -> Option<SidecarHandle> {
+    if let Some(directory) = data_dir {
+        let _ = std::fs::create_dir_all(directory);
+        // The Python sidecar resolves all of its paths from this same root.
+        std::env::set_var("VECTORFORGE_USER_DATA_DIR", directory);
+    }
     let port = free_port().ok()?;
     let token = session_token();
     let port_arg = port.to_string();
@@ -253,7 +266,11 @@ mod tests {
         assert!(health_response_is_ok(
             b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\",\"service\":\"vectorforge-sidecar\"}"
         ));
-        assert!(!health_response_is_ok(b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"degraded\"}"));
-        assert!(!health_response_is_ok(b"HTTP/1.1 503 Service Unavailable\r\n\r\n"));
+        assert!(!health_response_is_ok(
+            b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"degraded\"}"
+        ));
+        assert!(!health_response_is_ok(
+            b"HTTP/1.1 503 Service Unavailable\r\n\r\n"
+        ));
     }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -55,6 +56,18 @@ class TestTsvParsing:
 
     def test_empty_input(self) -> None:
         assert parse_tesseract_tsv("") == []
+
+    def test_default_adapter_resolves_from_paths(self, monkeypatch, tmp_path: Path) -> None:
+        from app import paths
+        from app.engines.ocr import TesseractOcr
+
+        executable = tmp_path / "tesseract"
+        executable.write_bytes(b"stub")
+        monkeypatch.setenv(paths.TESSERACT_ENV, str(executable))
+        ocr = TesseractOcr()
+        assert ocr.executable == str(executable)
+        assert ocr.is_available() is True
+        assert Path(ocr.executable).is_file()
 
 
 class TestTesseractAdapter:

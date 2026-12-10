@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from app.paths import find_tesseract
+
 
 class OcrError(Exception):
     """OCR execution or output parsing failed."""
@@ -87,12 +89,25 @@ def parse_tesseract_tsv(tsv: str) -> list[TextRegion]:
 class TesseractOcr:
     """Tesseract CLI adapter producing word-level text regions."""
 
-    def __init__(self, executable: str = "tesseract", runner: Runner | None = None) -> None:
-        self.executable = executable
+    def __init__(self, executable: str | None = None, runner: Runner | None = None) -> None:
         self._runner: Runner = runner or _default_runner
+        self._explicit = executable is not None
+        if executable is not None:
+            self.executable = executable
+        elif self._runner is _default_runner:
+            self.executable = find_tesseract() or "tesseract"
+        else:
+            self.executable = "tesseract"
 
     def is_available(self) -> bool:
-        return shutil.which(self.executable) is not None
+        if self._runner is not _default_runner:
+            return True  # injected runner (tests or another provider)
+        if self._explicit:
+            return (
+                shutil.which(self.executable) is not None
+                or Path(self.executable).is_file()
+            )
+        return find_tesseract() is not None
 
     def recognize(self, image_path: str | Path) -> list[TextRegion]:
         if not self.is_available() and self._runner is _default_runner:

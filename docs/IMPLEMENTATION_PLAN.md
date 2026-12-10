@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 477 backend tests, 27 UI tests, 19 verification
+Status at the time of writing: 483 backend tests, 27 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -26,8 +26,9 @@ review follow-up are marked **done**.
 - **P1.5 (partial)** request bodies over 32 MB get HTTP 413 before base64
   decoding, and the desktop shell now has a strict CSP. `sidecar.rs` verifies
   `/health` before declaring the backend ready and writes stdout/stderr to a
-  local log. The sidecar log path and the CSP need a desktop smoke run before
-  release.
+  local log. All generated paths (temp, logs, models, projects) resolve from
+  one app data directory via `app/paths.py`; external Tesseract is discovered
+  automatically, including its Windows install location.
 
 ## P0 - data integrity and export (do first)
 

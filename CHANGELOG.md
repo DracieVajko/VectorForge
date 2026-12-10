@@ -19,7 +19,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Sidecar hardening: request bodies above 32 MB get HTTP 413 before base64
   decoding, and the Tauri shell now declares a strict Content Security Policy
   (desktop smoke test still required). The shell waits for a real `/health`
-  response and logs sidecar stdout/stderr to a local file.
+  response and logs sidecar stdout/stderr under the app data directory.
+- All runtime paths are centralised in `app/paths.py`: temp uploads, logs, models and projects live under one app data folder, and Tesseract is found without editing PATH (`VECTORFORGE_TESSERACT` overrides it).
 - Multi-file model manifests: `ModelFile(path, url, sha256, size_bytes)` entries are downloaded, resumed and verified as a unit; single-file manifests still work. A bad checksum in any file leaves no installed model.
 - Settings survive a restart via versioned `localStorage`, validated against
   the settings schema; annotations now round-trip through `ProjectDocument`,

@@ -18,6 +18,7 @@ from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
 from app.engines.vectorize import VectorizeError, reconstruct_contours
 from app.formats.image import ImageError, image_info
+from app.paths import temp_dir as app_temp_dir
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.engines.color_trace import ColorTraceResult
@@ -117,7 +118,7 @@ def reconstruct_bytes(
     if not data:
         raise ReconstructionError("empty image payload")
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
         path = Path(tmpdir) / "input.bin"
         path.write_bytes(data)
         try:
@@ -278,7 +279,7 @@ def reconstruct_color_bytes(
 
     from app.engines.color_trace import ColorTraceError, trace_colors
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
         path = Path(tmpdir) / "input.bin"
         path.write_bytes(data)
         try:

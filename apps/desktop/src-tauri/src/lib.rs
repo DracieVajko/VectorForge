@@ -22,7 +22,10 @@ fn sidecar_info(app: tauri::AppHandle) -> Option<serde_json::Value> {
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
-            match sidecar::start_sidecar() {
+            // One app data root for the shell log, sidecar temp files, models
+            // and projects; the sidecar inherits it through an env variable.
+            let data_dir = app.path().app_data_dir().ok();
+            match sidecar::start_sidecar(data_dir.as_deref()) {
                 Some(handle) => {
                     println!("VectorForge sidecar running on 127.0.0.1:{}", handle.port);
                     app.manage(handle);

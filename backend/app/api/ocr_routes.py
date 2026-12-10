@@ -12,6 +12,7 @@ from app.engines.ocr import OcrError, TesseractOcr, is_plain_text
 from app.engines.reconstruct import ReconstructionError, decode_base64_image
 from app.engines.typography import FontRegion, rank_fonts, system_font_paths
 from app.formats.image import ImageError, image_info
+from app.paths import temp_dir as app_temp_dir
 
 
 def register_ocr_routes(app: FastAPI) -> None:
@@ -35,7 +36,7 @@ def register_ocr_routes(app: FastAPI) -> None:
                 detail="OCR runtime (Tesseract) is not installed",
             )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
             path = Path(tmpdir) / "input.bin"
             path.write_bytes(data)
             try:

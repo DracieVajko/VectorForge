@@ -218,7 +218,12 @@ class ReconstructRequest(BaseModel):
         default="mono",
         description="mono = one binary mask; color = quantize into colour layers",
     )
-    colors: int = Field(default=16, ge=2, le=64, description="colour layers in color mode")
+    colors: int = Field(
+        default=16,
+        ge=0,
+        le=64,
+        description="colour layers in color mode; 0 chooses the palette size automatically",
+    )
     threshold: int = Field(default=128, ge=0, le=255)
     invert: bool | None = Field(
         default=None,

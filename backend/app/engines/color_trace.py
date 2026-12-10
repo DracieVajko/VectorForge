@@ -17,8 +17,10 @@ transforms, so Illustrator, Affinity, Inkscape and Blender all edit it freely.
 
 from __future__ import annotations
 
+from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 from PIL import Image, ImageFilter
@@ -635,6 +637,29 @@ def _gradient_score(
     return total / max(variance, 1e-9)
 
 
+def _ramp_is_monotonic(colours: Sequence[tuple[float, float, float]]) -> bool:
+    """True when luminance only rises or only falls along the ramp.
+
+    A radial vignette is monotonic. A fit that darkens and then lightens again
+    is not a glow: the bins are mixing rings, and painting that ramp makes the
+    background visibly wrong. Reject it and use the flat/linear fallback.
+    """
+    luminance = [
+        0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
+        for colour in colours
+    ]
+    direction = 0
+    for previous, current in pairwise(luminance):
+        delta = current - previous
+        if abs(delta) < 4.0:
+            continue
+        sign = 1 if delta > 0 else -1
+        if direction and sign != direction:
+            return False
+        direction = sign
+    return True
+
+
 def _linear_gradient(
     samples: list[tuple[float, float, int, int, int]],
     *,
@@ -702,6 +727,193 @@ def _linear_gradient(
         + "".join(stops)
         + "</linearGradient>"
     )
+
+
+def _paths_from_mask(
+    flat: bytearray,
+    width: int,
+    height: int,
+    scale_x: float,
+    scale_y: float,
+    area_floor: float,
+    simplify_tolerance: float,
+    native_options: dict | None,
+) -> tuple[list[str], int]:
+    """Fit native paths for one mask; returns path data and ring count."""
+    box = _bbox(flat, width, height)
+    if box is None:
+        return [], 0
+    rings = stitch(segments_flat(flat, width, height, box))
+    areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
+    large = [index for index, area in enumerate(areas) if area >= area_floor]
+    large_boxes = [_ring_bbox(rings[index]) for index in large]
+    requests: list[list[list[float]]] = []
+    for position, ring in enumerate(rings):
+        if not _keep_ring(ring, areas[position], area_floor, large_boxes):
+            continue
+        simplified = _simplify(ring, simplify_tolerance)
+        if len(simplified) < 3:
+            continue
+        requests.append([[x * scale_x, y * scale_y] for x, y in simplified])
+    if not requests:
+        return [], 0
+    try:
+        batch = reconstruct_contours(requests, options=native_options)
+    except VectorizeError as exc:
+        raise ColorTraceError(str(exc)) from exc
+    paths: list[str] = []
+    for result in batch.results:
+        path = shape_to_path(result.svg)
+        if path:
+            paths.append(path)
+    return paths, len(requests)
+
+
+def _region_gradients(
+    processed: Image.Image,
+    background: bytearray,
+    width: int,
+    height: int,
+    scale_x: float,
+    scale_y: float,
+    area_floor: float,
+    simplify_tolerance: float,
+    native_options: dict | None,
+) -> tuple[list[str], str, list[ColorLayer], bytearray | None, int]:
+    """Fit one real gradient per large connected foreground component.
+
+    A gradient logo is often several separate shapes (a warm circle, a cool
+    rectangle). The whole-foreground fit cannot explain both, so each large
+    component gets its own ramp. Components that do not fit stay in the flat
+    palette pipeline and are removed from it only when a gradient wins.
+    """
+    size = width * height
+    visited = bytearray(size)
+    gradient_mask = bytearray(size)
+    pixels_rgb = processed.convert("RGB").load()
+    minimum_area = max(area_floor, int(0.003 * size))
+    parts: list[str] = []
+    definitions: list[str] = []
+    layers: list[ColorLayer] = []
+    shape_count = 0
+    found = 0
+
+    for start in range(size):
+        if background[start] or visited[start]:
+            continue
+        visited[start] = 1
+        stack = [start]
+        pixels = array("i")
+        while stack:
+            index = stack.pop()
+            pixels.append(index)
+            x = index % width
+            y = index // width
+            if x > 0 and not background[index - 1] and not visited[index - 1]:
+                visited[index - 1] = 1
+                stack.append(index - 1)
+            if x + 1 < width and not background[index + 1] and not visited[index + 1]:
+                visited[index + 1] = 1
+                stack.append(index + 1)
+            if y > 0 and not background[index - width] and not visited[index - width]:
+                visited[index - width] = 1
+                stack.append(index - width)
+            if y + 1 < height and not background[index + width] and not visited[index + width]:
+                visited[index + width] = 1
+                stack.append(index + width)
+
+        if len(pixels) < minimum_area:
+            continue
+        mask = bytearray(size)
+        for index in pixels:
+            mask[index] = 1
+        step = max(1, len(pixels) // 3000)
+        samples = []
+        for index in pixels[::step]:
+            x = index % width
+            y = index // width
+            if x < 2 or y < 2 or x + 2 >= width or y + 2 >= height:
+                continue
+            # Skip anti-aliased boundary pixels: they are blends with the
+            # background and would pull the end stops toward white.
+            if not (
+                mask[index - 1]
+                and mask[index + 1]
+                and mask[index - width]
+                and mask[index + width]
+                and mask[index - width - 1]
+                and mask[index - width + 1]
+                and mask[index + width - 1]
+                and mask[index + width + 1]
+            ):
+                continue
+            red, green, blue = pixels_rgb[x, y]
+            samples.append((x * scale_x, y * scale_y, red, green, blue))
+        gradient_id = f"vf-region-{found}"
+        gradient = _linear_gradient(
+            samples,
+            gradient_id=gradient_id,
+            max_score=0.10,
+            min_variance=4.0,
+        )
+        if gradient is None:
+            continue
+        paths, ring_count = _paths_from_mask(
+            mask,
+            width,
+            height,
+            scale_x,
+            scale_y,
+            area_floor,
+            simplify_tolerance,
+            native_options,
+        )
+        if not paths:
+            continue
+        path_data = " ".join(paths)
+        fill = f"url(#{gradient_id})"
+        parts.append(f'<path d="{path_data}" fill="{fill}" fill-rule="evenodd" />')
+        definitions.append(gradient)
+        mean = tuple(
+            round(sum(sample[channel] for sample in samples) / len(samples))
+            for channel in (2, 3, 4)
+        )
+        layers.append(
+            ColorLayer(
+                color=_hex(mean),
+                pixels=int(len(pixels) * scale_x * scale_y),
+                rings=ring_count,
+                shapes=len(paths),
+                path_data=path_data,
+                fill=fill,
+                defs=gradient,
+            )
+        )
+        for index in pixels:
+            gradient_mask[index] = 1
+        shape_count += len(paths)
+        found += 1
+        if found >= 8:
+            break
+
+    return parts, "".join(definitions), layers, gradient_mask if found else None, shape_count
+
+
+def _adaptive_palette_size(image: Image.Image) -> int:
+    """Palette size from colour diversity and edge density.
+
+    Flat logos need fewer colours than detailed illustrations; a busy image
+    gets more entries before the merge steps, a smooth gradient gets fewer
+    because the region fitter handles it as a real ramp.
+    """
+    small = image.convert("RGB").resize((192, 192), Image.Resampling.BILINEAR)
+    quantized = small.quantize(colors=32, method=Image.Quantize.MAXCOVERAGE)
+    colours = quantized.getcolors(32) or []
+    total = sum(count for count, _ in colours)
+    significant = sum(1 for count, _ in colours if total and count / total >= 0.01)
+    edge_data = small.convert("L").filter(ImageFilter.FIND_EDGES).tobytes()
+    edge_share = sum(1 for value in edge_data if value > 40) / len(edge_data)
+    return max(8, min(32, 8 + significant + int(edge_share * 24)))
 
 
 def _foreground_gradient(
@@ -932,6 +1144,22 @@ def _background_markup(
                 for sample in fit_samples
             ]
             score = _gradient_score(fit_samples, projections, variance)
+            high = max(projections)
+            bins = [[] for _ in range(5)]
+            for sample, projection in zip(fit_samples, projections, strict=True):
+                position = min(4, int(projection / max(high, 1e-9) * 5.0))
+                bins[position].append((sample[2], sample[3], sample[4]))
+            ramp: list[tuple[float, float, float]] = []
+            last = mean_rgb
+            for bucket in bins:
+                if bucket:
+                    last = [
+                        sum(colour[channel] for colour in bucket) / len(bucket)
+                        for channel in range(3)
+                    ]
+                ramp.append((float(last[0]), float(last[1]), float(last[2])))
+            if not _ramp_is_monotonic(ramp):
+                continue
             if best_radial is None or score < best_radial[0]:
                 best_radial = (score, centre_x, centre_y)
 
@@ -953,6 +1181,7 @@ def _background_markup(
             position = min(4, int(projection / max(high, 1e-9) * 5.0))
             bins[position].append((sample[2], sample[3], sample[4]))
         stops: list[str] = []
+        ramp: list[tuple[float, float, float]] = []
         last = mean_rgb
         for position, bucket in enumerate(bins):
             if bucket:
@@ -960,19 +1189,21 @@ def _background_markup(
                     sum(colour[channel] for colour in bucket) / len(bucket)
                     for channel in range(3)
                 ]
+            ramp.append((float(last[0]), float(last[1]), float(last[2])))
             red, green, blue = (round(channel) for channel in last)
             stops.append(
                 f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
             )
-        radius = max(high, 1e-9) * max(scale_x, scale_y)
-        return (
-            '<defs><radialGradient id="vf-background" gradientUnits="userSpaceOnUse" '
-            f'cx="{centre_x * scale_x:g}" cy="{centre_y * scale_y:g}" r="{radius:g}">'
-            + "".join(stops)
-            + '</radialGradient></defs>'
-            + f'<rect width="{output_width:g}" height="{output_height:g}" '
-            f'fill="url(#vf-background)" />'
-        )
+        if _ramp_is_monotonic(ramp):
+            radius = max(high, 1e-9) * max(scale_x, scale_y)
+            return (
+                '<defs><radialGradient id="vf-background" gradientUnits="userSpaceOnUse" '
+                f'cx="{centre_x * scale_x:g}" cy="{centre_y * scale_y:g}" r="{radius:g}">'
+                + "".join(stops)
+                + '</radialGradient></defs>'
+                + f'<rect width="{output_width:g}" height="{output_height:g}" '
+                f'fill="url(#vf-background)" />'
+            )
 
     gradient = _linear_gradient(
         samples,
@@ -1078,8 +1309,8 @@ def trace_colors(
     such as text that is replaced by a real font element in ``text_markup`` -
     before quantization, so they are not traced as blobs.
     """
-    if colors < 2 or colors > 64:
-        raise ColorTraceError("colors must be between 2 and 64")
+    if colors != 0 and (colors < 2 or colors > 64):
+        raise ColorTraceError("colors must be 0 (auto) or between 2 and 64")
     if not native_options:
         # Colour layers are fragments of one artwork: snapping a fragment
         # opens a crack between fills. Direct callers get the production
@@ -1107,6 +1338,9 @@ def trace_colors(
         # JPEG and AI-generated images are full of single-pixel noise; without
         # this every speckle becomes its own ring.
         processed = processed.filter(ImageFilter.MedianFilter(size=denoise))
+
+    if colors == 0:
+        colors = _adaptive_palette_size(processed)
 
     # MAXCOVERAGE keeps rare high-contrast colours (white wordmarks, brand
     # accents). MEDIANCUT spends the palette on the dominant background and
@@ -1183,6 +1417,11 @@ def trace_colors(
     # Background first: the most common colour at the border of the image.
     order = sorted(counts, key=lambda index: -counts[index])
 
+    gradient_parts: list[str] = []
+    gradient_defs = ""
+    gradient_layers: list[ColorLayer] = []
+    gradient_mask: bytearray | None = None
+    gradient_shapes = 0
     if gradients:
         artwork = _foreground_gradient(
             processed, quantized, background_indices, width, height
@@ -1254,6 +1493,20 @@ def trace_colors(
                             total_shapes=len(union_requests),
                         )
 
+        gradient_parts, gradient_defs, gradient_layers, gradient_mask, gradient_shapes = (
+            _region_gradients(
+                processed,
+                background_pixels,
+                width,
+                height,
+                scale_x,
+                scale_y,
+                area_floor,
+                simplify_tolerance,
+                native_options,
+            )
+        )
+
     requests: list[list[list[float]]] = []
     owners: list[tuple[int, float]] = []
     per_layer: dict[int, int] = {}
@@ -1263,6 +1516,8 @@ def trace_colors(
     background_int = int.from_bytes(background_pixels, "big")
     all_bits = (1 << (8 * len(row_data))) - 1
     keep_layers = all_bits ^ background_int
+    if gradient_mask is not None:
+        keep_layers &= all_bits ^ int.from_bytes(gradient_mask, "big")
     layer_tables = {
         index: bytes(1 if value == index else 0 for value in range(256))
         for index in order
@@ -1298,7 +1553,7 @@ def trace_colors(
             kept += 1
         per_layer[index] = kept
 
-    if not requests:
+    if not requests and not gradient_parts:
         raise ColorTraceError(
             "no shapes found; try lowering min_area or raising the colour count"
         )
@@ -1343,6 +1598,8 @@ def trace_colors(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{original_width}" '
         f'height="{original_height}" viewBox="0 0 {original_width} {original_height}">'
         + background_markup
+        + (f"<defs>{gradient_defs}</defs>" if gradient_defs else "")
+        + "".join(gradient_parts)
         + "".join(parts)
         + text_markup
         + "</svg>"
@@ -1351,7 +1608,7 @@ def trace_colors(
         svg=svg,
         width=original_width,
         height=original_height,
-        layers=layers,
-        total_shapes=total_shapes,
+        layers=gradient_layers + layers,
+        total_shapes=gradient_shapes + total_shapes,
         background=background_markup,
     )

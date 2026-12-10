@@ -2261,9 +2261,9 @@
           "colors": {
             "type": "integer",
             "maximum": 64.0,
-            "minimum": 2.0,
+            "minimum": 0.0,
             "title": "Colors",
-            "description": "colour layers in color mode",
+            "description": "colour layers in color mode; 0 chooses the palette size automatically",
             "default": 16
           },
           "threshold": {

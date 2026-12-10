@@ -412,16 +412,22 @@ export default function VectorCanvas() {
         </div>
 
         {renderMode === "color" && (
-          <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
+          <label
+            className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]"
+            title="0 chooses the palette size from image complexity"
+          >
             colours
             <input
               type="number"
-              min={2}
+              min={0}
               max={64}
               value={colorCount}
-              onChange={(e) => setColorCount(Math.min(64, Math.max(2, Number(e.target.value) || 16)))}
+              onChange={(e) =>
+                setColorCount(Math.min(64, Math.max(0, Number(e.target.value) || 0)))
+              }
               className="w-12 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-1 py-0.5 text-center"
             />
+            {colorCount === 0 && <span>auto</span>}
           </label>
         )}
 

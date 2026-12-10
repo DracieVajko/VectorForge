@@ -9,18 +9,19 @@ Usage: backend/.venv/Scripts/python scripts/compare_colour_fidelity.py
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 import xml.etree.ElementTree as ET
+from itertools import pairwise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter  # noqa: E402
-
-from app.engines.color_trace import trace_colors  # noqa: E402
+from app.engines.color_trace import trace_colors
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SAMPLES = ROOT / "testdata" / "samples"
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -65,7 +66,9 @@ def flatten_path(data: str) -> list[list[tuple[float, float]]]:
             index += count
             return values
 
-        def absolute(x: float, y: float) -> tuple[float, float]:
+        def absolute(
+            x: float, y: float, cursor=cursor, relative=relative
+        ) -> tuple[float, float]:
             return (cursor[0] + x, cursor[1] + y) if relative else (x, y)
 
         if upper in ("M", "L", "T"):
@@ -160,10 +163,9 @@ def flatten_path(data: str) -> list[list[tuple[float, float]]]:
     return polylines
 
 
-def parse_colour(value: str, gradients: dict[str, str]) -> tuple[int, int, int] | None:
+def parse_colour(value: str) -> tuple[int, int, int] | None:
     if value.startswith("url("):
-        gradient_id = value[5:-1]
-        return gradients.get(gradient_id)
+        return None
     if value.startswith("rgb"):
         numbers = [int(number) for number in re.findall(r"\d+", value)[:3]]
         if len(numbers) == 3:
@@ -177,24 +179,155 @@ def parse_colour(value: str, gradients: dict[str, str]) -> tuple[int, int, int] 
     return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
 
 
-def gradient_colours(root: ET.Element) -> dict[str, tuple[int, int, int]]:
-    """Approximate every gradient by its middle stop colour."""
-    colours: dict[str, tuple[int, int, int]] = {}
+def _offset(value: str) -> float:
+    value = value.strip()
+    if value.endswith("%"):
+        return float(value[:-1]) / 100.0
+    return float(value)
+
+
+def gradient_definitions(root: ET.Element) -> dict[str, dict]:
+    """Every linear/radial gradient with parsed stops and coordinates."""
+    definitions: dict[str, dict] = {}
     for element in root.iter():
         tag = element.tag.rsplit("}", 1)[-1]
         if tag not in ("linearGradient", "radialGradient"):
             continue
-        stops = []
+        stops: list[tuple[float, tuple[int, int, int]]] = []
         for stop in element:
             if stop.tag.rsplit("}", 1)[-1] != "stop":
                 continue
-            value = stop.attrib.get("stop-color", "")
-            parsed = parse_colour(value, {})
-            if parsed:
-                stops.append(parsed)
-        if stops:
-            colours[element.attrib.get("id", "")] = stops[len(stops) // 2]
-    return colours
+            colour = parse_colour(stop.attrib.get("stop-color", ""))
+            if colour is None:
+                continue
+            try:
+                offset = _offset(stop.attrib.get("offset", "0"))
+            except ValueError:
+                offset = 0.0
+            stops.append((min(1.0, max(0.0, offset)), colour))
+        if not stops:
+            continue
+        stops.sort()
+        data: dict = {
+            "type": tag,
+            "units": element.attrib.get("gradientUnits", "objectBoundingBox"),
+            "stops": stops,
+        }
+        for key in ("x1", "y1", "x2", "y2", "cx", "cy", "r"):
+            if key in element.attrib:
+                try:
+                    data[key] = float(element.attrib[key])
+                except ValueError:
+                    pass
+        definitions[element.attrib.get("id", "")] = data
+    return definitions
+
+
+def _interpolate(stops: list[tuple[float, tuple[int, int, int]]], position: float) -> tuple[int, int, int]:
+    if position <= stops[0][0]:
+        return stops[0][1]
+    if position >= stops[-1][0]:
+        return stops[-1][1]
+    for (start_offset, start_colour), (end_offset, end_colour) in pairwise(stops):
+        if position <= end_offset:
+            span = end_offset - start_offset
+            fraction = (position - start_offset) / span if span > 1e-9 else 0.0
+            return tuple(
+                round(start_colour[channel] + (end_colour[channel] - start_colour[channel]) * fraction)
+                for channel in range(3)
+            )
+    return stops[-1][1]
+
+
+def _gradient_field(
+    definition: dict,
+    bbox: tuple[float, float, float, float],
+    width: int,
+    height: int,
+    scale: float,
+) -> tuple[Image.Image, int, int] | None:
+    """Rasterize one gradient over a shape bbox (output pixels)."""
+    x0, y0, x1, y1 = bbox
+    left = max(0, math.floor(x0))
+    top = max(0, math.floor(y0))
+    right = min(width, math.ceil(x1))
+    bottom = min(height, math.ceil(y1))
+    if right <= left or bottom <= top:
+        return None
+    user_space = definition.get("units") == "userSpaceOnUse"
+    box_width, box_height = x1 - x0, y1 - y0
+    stops = definition["stops"]
+
+    if definition["type"] == "linearGradient":
+        if user_space:
+            start_x = definition.get("x1", 0.0) * scale
+            start_y = definition.get("y1", 0.0) * scale
+            end_x = definition.get("x2", 1.0) * scale
+            end_y = definition.get("y2", 0.0) * scale
+        else:
+            start_x = x0 + box_width * definition.get("x1", 0.0)
+            start_y = y0 + box_height * definition.get("y1", 0.0)
+            end_x = x0 + box_width * definition.get("x2", 1.0)
+            end_y = y0 + box_height * definition.get("y2", 0.0)
+        dx, dy = end_x - start_x, end_y - start_y
+        denominator = dx * dx + dy * dy
+
+        def position(px: float, py: float) -> float:
+            if denominator < 1e-9:
+                return 0.0
+            return ((px - start_x) * dx + (py - start_y) * dy) / denominator
+
+    else:
+        if user_space:
+            centre_x = definition.get("cx", 0.0) * scale
+            centre_y = definition.get("cy", 0.0) * scale
+            radius = definition.get("r", 0.0) * scale
+        else:
+            centre_x = x0 + box_width * definition.get("cx", 0.5)
+            centre_y = y0 + box_height * definition.get("cy", 0.5)
+            radius = definition.get("r", 0.5) * max(box_width, box_height)
+        radius = max(radius, 1e-9)
+
+        def position(px: float, py: float) -> float:
+            return math.hypot(px - centre_x, py - centre_y) / radius
+
+    field_width, field_height = right - left, bottom - top
+    field = Image.new("RGB", (field_width, field_height))
+    pixels = field.load()
+    for y in range(field_height):
+        py = top + y + 0.5
+        for x in range(field_width):
+            pixels[x, y] = _interpolate(stops, min(1.0, max(0.0, position(left + x + 0.5, py))))
+    return field, left, top
+
+
+def _paint_shape(
+    canvas: Image.Image,
+    mask: Image.Image,
+    fill: str,
+    bbox: tuple[float, float, float, float],
+    definitions: dict[str, dict],
+    width: int,
+    height: int,
+    scale: float,
+    paint,
+) -> None:
+    if fill.startswith("url("):
+        definition = definitions.get(fill[5:-1])
+        if definition is not None:
+            result = _gradient_field(definition, bbox, width, height, scale)
+            if result is not None:
+                field, left, top = result
+                crop = mask.crop((left, top, left + field.width, top + field.height))
+                canvas.paste(field, (left, top), crop)
+                return
+        if definition and definition["stops"]:
+            colour = definition["stops"][len(definition["stops"]) // 2][1]
+            canvas.paste(paint(colour), mask=mask)
+        return
+    colour = parse_colour(fill)
+    if colour is not None:
+        canvas.paste(paint(colour), mask=mask)
 
 
 def rasterize(
@@ -205,7 +338,7 @@ def rasterize(
     background: tuple[int, ...] = (255, 255, 255),
 ) -> Image.Image:
     root = ET.fromstring(svg_text)
-    gradients = gradient_colours(root)
+    definitions = gradient_definitions(root)
     mode = "RGBA" if len(background) == 4 else "RGB"
     canvas = Image.new(mode, (width, height), background)
 
@@ -215,58 +348,67 @@ def rasterize(
     for element in root.iter():
         tag = element.tag.rsplit("}", 1)[-1]
         attrs = element.attrib
+        fill = attrs.get("fill", "none")
+        mask: Image.Image | None = None
+        bbox: tuple[float, float, float, float] | None = None
+
         if tag == "path":
-            data = attrs.get("d", "")
-            colour = parse_colour(attrs.get("fill", "none"), gradients)
-            polylines = flatten_path(data)
+            polylines = flatten_path(attrs.get("d", ""))
+            if not polylines:
+                continue
+            mask = Image.new("1", (width, height), 0)
+            xs: list[float] = []
+            ys: list[float] = []
+            for polyline in polylines:
+                if len(polyline) < 3:
+                    continue
+                scaled = [(x * scale, y * scale) for x, y in polyline]
+                layer = Image.new("1", (width, height), 0)
+                ImageDraw.Draw(layer).polygon(scaled, fill=1)
+                mask = ImageChops.logical_xor(mask, layer)
+                xs.extend(point[0] for point in scaled)
+                ys.extend(point[1] for point in scaled)
+            if not xs:
+                continue
+            bbox = (min(xs), min(ys), max(xs), max(ys))
         elif tag == "polygon":
             raw = [float(v) for v in re.findall(r"-?\d*\.?\d+", attrs.get("points", ""))]
             points = [(raw[i] * scale, raw[i + 1] * scale) for i in range(0, len(raw) - 1, 2)]
-            polylines = [points + ([points[0]] if points else [])]
-            colour = parse_colour(attrs.get("fill", "none"), gradients)
+            if len(points) < 3:
+                continue
+            mask = Image.new("1", (width, height), 0)
+            ImageDraw.Draw(mask).polygon(points, fill=1)
+            bbox = (min(x for x, _ in points), min(y for _, y in points),
+                    max(x for x, _ in points), max(y for _, y in points))
         elif tag == "rect":
             x, y = float(attrs.get("x", 0)) * scale, float(attrs.get("y", 0)) * scale
             w, h = float(attrs.get("width", 0)) * scale, float(attrs.get("height", 0)) * scale
-            colour = parse_colour(attrs.get("fill", "none"), gradients)
-            if colour and w >= 1 and h >= 1:
-                ImageDraw.Draw(canvas).rectangle([x, y, x + w, y + h], fill=paint(colour))
-            continue
+            if w < 1 or h < 1:
+                continue
+            mask = Image.new("1", (width, height), 0)
+            ImageDraw.Draw(mask).rectangle([x, y, x + w, y + h], fill=1)
+            bbox = (x, y, x + w, y + h)
         elif tag in ("circle", "ellipse"):
             cx, cy = float(attrs.get("cx", 0)) * scale, float(attrs.get("cy", 0)) * scale
             if tag == "circle":
                 rx = ry = float(attrs.get("r", 0)) * scale
             else:
                 rx, ry = float(attrs.get("rx", 0)) * scale, float(attrs.get("ry", 0)) * scale
-            colour = parse_colour(attrs.get("fill", "none"), gradients)
-            if colour and rx > 0 and ry > 0:
-                ImageDraw.Draw(canvas).ellipse(
-                    [cx - rx, cy - ry, cx + rx, cy + ry], fill=paint(colour)
-                )
-            continue
+            if rx <= 0 or ry <= 0:
+                continue
+            mask = Image.new("1", (width, height), 0)
+            ImageDraw.Draw(mask).ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=1)
+            bbox = (cx - rx, cy - ry, cx + rx, cy + ry)
         else:
             continue
 
-        if colour is None or not polylines:
-            continue
-        mask = Image.new("1", (width, height), 0)
-        for polyline in polylines:
-            if len(polyline) < 3:
-                continue
-            # Even-odd: each subpath toggles the region under it.
-            layer = Image.new("1", (width, height), 0)
-            ImageDraw.Draw(layer).polygon(
-                [(x * scale, y * scale) for x, y in polyline], fill=1
-            )
-            mask = ImageChops.logical_xor(mask, layer)
         stroke_width = float(attrs.get("stroke-width", 0) or 0) * scale
-        if parse_colour(attrs.get("stroke", "none"), gradients) and stroke_width > 0:
-            # A same-colour stroke overlaps the neighbouring layer and closes
-            # the hairline gap between independently fitted boundaries.
+        if tag in ("path", "polygon") and parse_colour(attrs.get("stroke", "none")) and stroke_width > 0:
             radius = max(1, round(stroke_width / 2))
-            mask = (
-                mask.convert("L").filter(ImageFilter.MaxFilter(2 * radius + 1)).convert("1")
-            )
-        canvas.paste(paint(colour), mask=mask)
+            mask = mask.convert("L").filter(ImageFilter.MaxFilter(2 * radius + 1)).convert("1")
+
+        if fill != "none" and bbox is not None:
+            _paint_shape(canvas, mask, fill, bbox, definitions, width, height, scale, paint)
     return canvas
 
 

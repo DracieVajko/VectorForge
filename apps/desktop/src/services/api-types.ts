@@ -1020,7 +1020,7 @@ export interface components {
             mode: string;
             /**
              * Colors
-             * @description colour layers in color mode
+             * @description colour layers in color mode; 0 chooses the palette size automatically
              * @default 16
              */
             colors: number;

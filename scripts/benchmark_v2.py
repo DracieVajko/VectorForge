@@ -67,12 +67,22 @@ class Shape:
 
 
 @dataclass(frozen=True)
+class GradientShape:
+    kind: str  # circle, rect
+    params: dict[str, object]
+    start: tuple[int, int, int]
+    end: tuple[int, int, int]
+    direction: str = "horizontal"  # horizontal, vertical
+
+
+@dataclass(frozen=True)
 class Scene:
     name: str
     shapes: tuple[Shape, ...]
     gate: bool = True
     gradient: tuple[tuple[int, int, int], tuple[int, int, int]] | None = None
     gradient_box: tuple[int, int, int, int] | None = None
+    gradient_shapes: tuple[GradientShape, ...] = ()
     text: str | None = None
     symmetric: bool = False
 
@@ -194,6 +204,27 @@ SCENES: tuple[Scene, ...] = (
         gradient=((217, 43, 43), (31, 111, 235)),
         gradient_box=(120, 300, 904, 724),
     ),
+    Scene(
+        "gradient_regions",
+        (),
+        gate=False,
+        gradient_shapes=(
+            GradientShape(
+                "circle",
+                {"cx": 280, "cy": 260, "r": 180},
+                (220, 30, 40),
+                (30, 60, 220),
+                "horizontal",
+            ),
+            GradientShape(
+                "rect",
+                {"x": 430, "y": 430, "w": 280, "h": 260},
+                (20, 160, 70),
+                (245, 210, 20),
+                "vertical",
+            ),
+        ),
+    ),
 )
 
 
@@ -224,6 +255,22 @@ def draw_shape(draw: ImageDraw.ImageDraw, shape: Shape, scale: int) -> None:
         raise ValueError(f"unknown shape kind {shape.kind!r}")
 
 
+def _gradient_image(
+    width: int,
+    height: int,
+    start: tuple[int, int, int],
+    end: tuple[int, int, int],
+    direction: str,
+) -> Image.Image:
+    mask = Image.linear_gradient("L")
+    if direction == "horizontal":
+        mask = mask.rotate(90, expand=True)
+    mask = mask.resize((width, height), Image.Resampling.BILINEAR)
+    first = Image.new("RGB", (width, height), start)
+    second = Image.new("RGB", (width, height), end)
+    return Image.composite(second, first, mask)
+
+
 def render_source(scene: Scene, size: int = SIZE) -> Image.Image:
     scale = SUPERSAMPLE
     canvas = Image.new("RGB", (size * scale, size * scale), WHITE)
@@ -231,12 +278,32 @@ def render_source(scene: Scene, size: int = SIZE) -> Image.Image:
         start, end = scene.gradient
         x0, y0, x1, y1 = scene.gradient_box
         width, height = (x1 - x0) * scale, (y1 - y0) * scale
-        mask = Image.linear_gradient("L").rotate(90, expand=True).resize(
-            (width, height), Image.Resampling.BILINEAR
+        canvas.paste(
+            _gradient_image(width, height, start, end, "horizontal"),
+            (x0 * scale, y0 * scale),
         )
-        first = Image.new("RGB", (width, height), start)
-        second = Image.new("RGB", (width, height), end)
-        canvas.paste(Image.composite(second, first, mask), (x0 * scale, y0 * scale))
+    for gradient_shape in scene.gradient_shapes:
+        params = gradient_shape.params
+        if gradient_shape.kind == "circle":
+            cx, cy, radius = float(params["cx"]), float(params["cy"]), float(params["r"])
+            x, y = int((cx - radius) * scale), int((cy - radius) * scale)
+            width = height = int(radius * 2 * scale)
+            gradient = _gradient_image(
+                width, height, gradient_shape.start, gradient_shape.end, gradient_shape.direction
+            )
+            mask = Image.new("L", (width, height), 0)
+            ImageDraw.Draw(mask).ellipse([0, 0, width - 1, height - 1], fill=255)
+            canvas.paste(gradient, (x, y), mask)
+        elif gradient_shape.kind == "rect":
+            x, y = int(float(params["x"]) * scale), int(float(params["y"]) * scale)
+            width = int(float(params["w"]) * scale)
+            height = int(float(params["h"]) * scale)
+            canvas.paste(
+                _gradient_image(
+                    width, height, gradient_shape.start, gradient_shape.end, gradient_shape.direction
+                ),
+                (x, y),
+            )
     draw = ImageDraw.Draw(canvas)
     for shape in scene.shapes:
         draw_shape(draw, shape, scale)
@@ -299,6 +366,34 @@ def source_svg(scene: Scene, size: int = SIZE) -> str:
         parts.append(
             f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="url(#bench)"/>'
         )
+    gradient_defs: list[str] = []
+    for index, gradient_shape in enumerate(scene.gradient_shapes):
+        start, end = gradient_shape.start, gradient_shape.end
+        if gradient_shape.direction == "horizontal":
+            start_xy, end_xy = (0, 0), (1, 0)
+        else:
+            start_xy, end_xy = (0, 0), (0, 1)
+        gradient_defs.append(
+            f'<linearGradient id="bench-g{index}" x1="{start_xy[0]}" y1="{start_xy[1]}" '
+            f'x2="{end_xy[0]}" y2="{end_xy[1]}">'
+            f'<stop offset="0" stop-color="#{start[0]:02x}{start[1]:02x}{start[2]:02x}"/>'
+            f'<stop offset="1" stop-color="#{end[0]:02x}{end[1]:02x}{end[2]:02x}"/>'
+            "</linearGradient>"
+        )
+    if gradient_defs:
+        parts.append("<defs>" + "".join(gradient_defs) + "</defs>")
+    for index, gradient_shape in enumerate(scene.gradient_shapes):
+        params = gradient_shape.params
+        fill = f"url(#bench-g{index})"
+        if gradient_shape.kind == "circle":
+            parts.append(
+                f'<circle cx="{params["cx"]}" cy="{params["cy"]}" r="{params["r"]}" fill="{fill}"/>'
+            )
+        elif gradient_shape.kind == "rect":
+            parts.append(
+                f'<rect x="{params["x"]}" y="{params["y"]}" width="{params["w"]}" '
+                f'height="{params["h"]}" fill="{fill}"/>'
+            )
     for shape in scene.shapes:
         colour = f"#{shape.colour[0]:02x}{shape.colour[1]:02x}{shape.colour[2]:02x}"
         params = shape.params

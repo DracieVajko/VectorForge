@@ -445,3 +445,62 @@ class TestSpatialBackground:
         assert mask[0] == 1
         assert mask[2 * width + 2] == 0
         assert sum(mask) == width * height - 4
+
+
+@requires_cli
+class TestRegionGradients:
+    def _two_gradient_regions(self, path: Path) -> None:
+        size = 240
+        image = Image.new("RGB", (size, size), (255, 255, 255))
+        width = height = 90
+        mask = Image.linear_gradient("L").rotate(90, expand=True).resize((width, height))
+        first = Image.new("RGB", (width, height), (220, 30, 40))
+        second = Image.new("RGB", (width, height), (30, 60, 220))
+        circle = Image.composite(second, first, mask)
+        circle_mask = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(circle_mask).ellipse([0, 0, width - 1, height - 1], fill=255)
+        image.paste(circle, (25, 25), circle_mask)
+
+        width = height = 70
+        mask = Image.linear_gradient("L").resize((width, height))
+        first = Image.new("RGB", (width, height), (20, 160, 70))
+        second = Image.new("RGB", (width, height), (245, 210, 20))
+        image.paste(Image.composite(second, first, mask), (140, 140))
+        image.save(path)
+
+    def test_two_regions_get_two_real_gradients(self, tmp_path: Path) -> None:
+        path = tmp_path / "two-gradients.png"
+        self._two_gradient_regions(path)
+
+        result = trace_colors(path, colors=8, max_side=240, merge_distance=0)
+
+        gradient_layers = [
+            layer for layer in result.layers if layer.fill.startswith("url(#vf-region")
+        ]
+        assert len(gradient_layers) == 2, [layer.fill for layer in result.layers]
+        assert result.svg.count("<linearGradient") == 2
+        assert result.total_shapes == 2, "each gradient region should be one editable shape"
+        assert "<defs>" in result.svg
+
+    def test_auto_palette_grows_with_complexity(self, tmp_path: Path) -> None:
+        from app.engines.color_trace import _adaptive_palette_size
+
+        flat = Image.new("RGB", (120, 120), (255, 255, 255))
+        ImageDraw.Draw(flat).rectangle([30, 30, 90, 90], fill=(200, 30, 30))
+        busy = Image.new("RGB", (120, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(busy)
+        colours = [(200, 30, 30), (30, 160, 70), (30, 60, 220), (240, 190, 20)]
+        for row in range(10):
+            for column in range(10):
+                draw.rectangle(
+                    [column * 12, row * 12, column * 12 + 11, row * 12 + 11],
+                    fill=colours[(row + column) % len(colours)],
+                )
+
+        assert 8 <= _adaptive_palette_size(flat) <= 32
+        assert _adaptive_palette_size(busy) > _adaptive_palette_size(flat)
+
+        flat_path = tmp_path / "flat.png"
+        flat.save(flat_path)
+        result = trace_colors(flat_path, colors=0, max_side=120)
+        assert result.layers

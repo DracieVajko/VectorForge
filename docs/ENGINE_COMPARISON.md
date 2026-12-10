@@ -22,24 +22,31 @@ reports:
 
 | sample | ours MAE | vtracer MAE | ours Edge F1 | vtracer Edge F1 | ours Leak | vtracer Leak |
 |---|---:|---:|---:|---:|---:|---:|
-| 2a5794a4 | 2.79 | 1.53 | 0.994 | 1.000 | 0% | 0% |
+| 2a5794a4 | 2.81 | 1.53 | 0.994 | 1.000 | 0% | 0% |
 | a pr | 1.90 | 2.03 | 0.921 | 0.992 | 0% | 0% |
-| bababba5 | 11.51 | 7.61 | 0.957 | 0.984 | 0% | 0% |
+| bababba5 | 9.29 | 7.61 | 0.957 | 0.984 | 0% | 0% |
 | e72d857c | 3.75 | 4.72 | 0.913 | 0.968 | 0% | 61.47% |
-| 8awvc8awv | 3.94 | 2.98 | 0.963 | 0.987 | 0% | 0% |
-| akviyu | 7.59 | 2.28 | 0.917 | 0.996 | 0% | 0% |
-| lhj5xelh | 3.66 | 2.65 | 0.970 | 0.995 | 0% | 0% |
+| 8awvc8awv | 3.91 | 2.98 | 0.963 | 0.987 | 0% | 0% |
+| akviyu | 3.16 | 2.28 | 0.917 | 0.996 | 0% | 0% |
+| lhj5xelh | 3.50 | 2.65 | 0.985 | 0.995 | 0% | 0% |
 | lv7qfblv | 2.24 | 1.47 | 0.819 | 0.971 | 0% | 0% |
 | otl2hpot | 2.53 | 3.77 | 0.996 | 0.999 | 0% | 0% |
-| rnlk3nrn | 4.93 | 3.13 | 0.978 | 0.987 | 0% | 0% |
-| slpn51sl | 1.57 | 1.69 | 0.985 | 0.997 | 0% | 0% |
-| IMG_9038 | 19.54 | 14.92 | 0.948 | 0.967 | 0% | 0% |
-| IMG_9039 | 13.94 | 14.52 | 0.962 | 0.979 | 0% | 0% |
-| **mean** | **6.14** | **4.87** | **0.948** | **0.986** | **0%** | **4.73%** |
+| rnlk3nrn | 4.92 | 3.13 | 0.978 | 0.987 | 0% | 0% |
+| slpn51sl | 1.50 | 1.69 | 0.985 | 0.997 | 0% | 0% |
+| IMG_9038 | 22.24 | 14.92 | 0.929 | 0.967 | 0% | 0% |
+| IMG_9039 | 13.17 | 14.52 | 0.978 | 0.979 | 0% | 0% |
+| **mean** | **5.76** | **4.87** | **0.949** | **0.986** | **0%** | **4.73%** |
 
 (vtracer run with its defaults; VectorForge with 16 palette colours, gradient
 detection and the spatial background mask. Each VectorForge row is one
 `<path>` per colour layer, so the path count understates the number of rings.)
+
+The comparison now rasterizes linear and radial gradients properly
+(`gradientUnits` and per-stop colours) instead of approximating them by the
+middle stop. That is why `IMG_9038` moved from 19.54 to 22.24 without any
+geometry change: the old number flattered a flat approximation of its
+background. Region gradients improved the gradient-heavy samples instead:
+`akviyu` 7.59 -> 3.16 and `bababba5` 11.51 -> 9.29.
 
 ## Interpretation
 
@@ -64,10 +71,18 @@ detection and the spatial background mask. Each VectorForge row is one
   tracing limitation: direct engine calls used the mono design-intent pass,
   which snapped colour layers independently and opened cracks between fills.
   Colour traces now default to `design_passes=false`; `a pr` Edge F1 went
-  0.742 -> 0.921 and `IMG_9039` MAE 20.67 -> 13.94 from that fix alone.
+  0.742 -> 0.921 and `IMG_9039` MAE 20.67 -> 14.53 from that fix alone.
+- Region gradients: each large connected foreground component gets its own
+  fitted linear ramp when the fit explains its colours (`max_score=0.10`,
+  anti-aliased boundary pixels excluded). A two-gradient scene now traces to two
+  editable gradient paths with MAE 1.18 instead of eight flat facets at 3.22,
+  which is also why `akviyu` fell to 3.16. `colors=0` switches the palette to an
+  adaptive size derived from colour diversity and edge density.
 - The worst remaining samples (`IMG_9038`, `IMG_9039`, `bababba5`) are dense
   engraving-style artwork, where a 16-colour palette cannot represent the fine
-  grey structure. A larger palette helps; the API exposes the choice.
+  grey structure. A larger palette helps; the API exposes the choice. With the
+  accurate gradient rasterizer, `IMG_9038` is 22.24 (the earlier 19.54 measured
+  a flat approximation of its background, not the real output).
 
 ## Follow-ups this suggests
 
@@ -141,7 +156,7 @@ A search for a runnable equivalent surfaced **Unlimited-SVG** (Baidu ERNIE, 1 De
 | Verdict | monitor only | only candidate for an optional "AI redraw" engine |
 
 **Decision:** do not bundle either engine now. The deterministic tracer remains the
-default because it is local-first, CPU-only, measured (6.14 MAE / 0.948 Edge F1 on the
+default because it is local-first, CPU-only, measured (5.76 MAE / 0.949 Edge F1 on the
 13-sample corpus) and produces our editable document model. Unlimited-SVG becomes a
 candidate for an optional Model Center engine only after (a) a Windows/CUDA path is
 verified, (b) its SVG output can be normalised into the project document (groups,

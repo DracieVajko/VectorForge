@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 544 backend tests, 31 UI tests, 20 verification
+Status at the time of writing: 546 backend tests, 31 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -255,7 +255,9 @@ centre/radius error, symmetry shape/colour error, OCR CER/WER, path and command
 count. Gate scenes must meet the thresholds in the script; tracked scenes are
 recorded while their feature is in progress. Current baseline: gate mean IoU
 0.981, MAE 0.43, Edge F1 0.994, topology 1.00, worst circle error 1.4 px.
-Wired into `scripts/debug_all.py` as suite "benchmark v2".
+Wired into `scripts/debug_all.py` as suite "benchmark v2". The gradient scene
+uses a gradient-aware rasterizer; the tracked two-region scene measures 1.18
+MAE with two gradient paths (eight flat facets: 3.22).
 
 ## P3 - learning and ecosystem
 

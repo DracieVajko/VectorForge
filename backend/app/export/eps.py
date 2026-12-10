@@ -120,8 +120,10 @@ def export_eps(
                     size = float(element.style.get("font-size", 16.0))
                     x = float(element.geometry.get("x", 0))
                     y = float(element.geometry.get("y", 0))
-                except (TypeError, ValueError):
-                    continue
+                except (TypeError, ValueError) as exc:
+                    raise EpsError(
+                        f"text object {element.object_id!r} has invalid numeric fields"
+                    ) from exc
                 escaped = content.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
                 lines.extend(
                     [
@@ -136,10 +138,16 @@ def export_eps(
 
         baked = bake_geometry(element.geometry, combined)  # type: ignore[arg-type]
         if baked is None:
-            continue
+            if element.type in ("group", "image-reference"):
+                continue  # structural, or a raster reference (no embedding yet)
+            raise EpsError(
+                f"object {element.object_id!r} has geometry that cannot be exported"
+            )
         _, path_data = baked
         if not path_data:
-            continue
+            raise EpsError(
+                f"object {element.object_id!r} has empty path geometry"
+            )
 
         fill = parse_color(element.style.get("fill"))
         stroke = parse_color(element.style.get("stroke"))

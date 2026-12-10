@@ -182,6 +182,13 @@ class TestSvgProfiles:
         with pytest.raises(ExportError, match="bad"):
             export_svg(doc_with(obj))
 
+    def test_pdf_rejects_unexportable_geometry(self) -> None:
+        obj = VectorObject(object_id="bad", type="path", geometry={"type": "path"})
+        with pytest.raises(PdfError, match="bad"):
+            export_pdf(doc_with(obj), width=100, height=100)
+        with pytest.raises(EpsError, match="bad"):
+            export_eps(doc_with(obj), width=100, height=100)
+
     def test_bounding_box(self) -> None:
         box = svg_bounding_box(doc_with(circle_obj()))
         assert box is not None

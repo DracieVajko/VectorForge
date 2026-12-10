@@ -23,6 +23,7 @@ This file summarizes module boundaries. The authoritative specification is in [`
 - AI output is structured JSON, schema-validated, and never passed unvalidated to geometry code.
 - The geometry engine is deterministic and testable without any model.
 - Shared geometry-to-path helpers live in `backend/app/formats/paths.py`; engines and exporters both import downward into `formats`, never engines ← export.
+- Export is strict: a visible object whose geometry cannot be represented raises `ExportError` (or `PdfError`/`EpsError`) naming its id. Groups and image references are skipped by design.
 - The Python sidecar binds to loopback only, with a per-session auth token.
 - Model weights live outside the installation directory, managed by the Model Center.
 

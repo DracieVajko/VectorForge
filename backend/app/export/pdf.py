@@ -346,7 +346,11 @@ def export_pdf(
             continue
         built = _object_path(element, page_height, combined, page)
         if built is None:
-            continue
+            if element.type in ("group", "image-reference"):
+                continue  # structural, or a raster reference (no embedding yet)
+            raise PdfError(
+                f"object {element.object_id!r} has geometry that cannot be exported"
+            )
         page.operations.extend(built[0])
 
     content = "\n".join(page.operations) + "\n"

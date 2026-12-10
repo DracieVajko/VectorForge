@@ -31,6 +31,10 @@ from app.models.manager import ModelManager
 from app.projects.store import ProjectStore
 from app.providers.routing import RoutingError, RoutingTable
 
+# A base64 image body of 32 MB decodes to at most 24 MB of pixels; larger
+# requests are rejected before base64 decoding or Pillow allocation.
+MAX_REQUEST_BYTES = 32 * 1024 * 1024
+
 
 def _load_catalog(config: SidecarConfig, warnings: list[str]) -> ModelCatalog:
     if not config.catalog_path:
@@ -71,6 +75,21 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     model_manager = ModelManager(config.resolved_models_dir, catalog)
     routing = _load_routing(config, config_warnings)
     project_store = ProjectStore(config.resolved_projects_dir)
+
+    @app.middleware("http")
+    async def limit_request_body(request: Request, call_next):
+        # Check the declared size first; also measure the actual body so a
+        # missing or wrong Content-Length cannot bypass the limit.
+        declared = request.headers.get("content-length")
+        if declared:
+            try:
+                if int(declared) > MAX_REQUEST_BYTES:
+                    return JSONResponse(status_code=413, content={"detail": "request body too large"})
+            except ValueError:
+                pass
+        if len(await request.body()) > MAX_REQUEST_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "request body too large"})
+        return await call_next(request)
 
     @app.middleware("http")
     async def require_session_token(request: Request, call_next):

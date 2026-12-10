@@ -230,3 +230,10 @@ class TestModelManager:
         index.write_text("[]", encoding="utf-8")
         with pytest.raises(ModelError):
             make_manager(tmp_path).list_installed()
+
+    def test_unsafe_model_id_is_rejected(self, tmp_path: Path) -> None:
+        manager = make_manager(tmp_path)
+        with pytest.raises(ModelError):
+            manager.install("../evil")
+        with pytest.raises(ModelError):
+            manager.remove("../evil")

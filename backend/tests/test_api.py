@@ -32,6 +32,16 @@ class TestAuth:
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
 
+    def test_oversized_request_body_is_rejected(self) -> None:
+        from app.main import MAX_REQUEST_BYTES
+
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers={**AUTH, "Content-Length": str(MAX_REQUEST_BYTES + 1)},
+            json={},
+        )
+        assert response.status_code == 413
+
     def test_api_requires_token(self) -> None:
         response = make_client().get("/api/v1/engines")
         assert response.status_code == 401
@@ -415,6 +425,63 @@ class TestProjectsApi:
 
 
 @requires_cli
+class TestModelLifecycle:
+    def test_install_returns_the_installed_record(self, monkeypatch) -> None:
+        from app.models.manager import InstalledModel, ModelManager
+
+        record = InstalledModel(
+            id="vision.qwen3-vl-8b",
+            path=Path("/models/vision.qwen3-vl-8b/model.bin"),
+            sha256="0" * 64,
+            size_bytes=10,
+            installed_at="now",
+        )
+        monkeypatch.setattr(
+            ModelManager, "install", lambda self, model_id, on_progress=None: record
+        )
+        response = make_client().post(
+            "/api/v1/models/vision.qwen3-vl-8b/install", headers=AUTH
+        )
+        assert response.status_code == 200
+        assert response.json()["id"] == record.id
+        assert response.json()["size_bytes"] == 10
+
+    def test_install_maps_not_found_and_model_errors(self, monkeypatch) -> None:
+        from app.models.manager import ModelError, ModelManager, ModelNotFoundError
+
+        monkeypatch.setattr(
+            ModelManager,
+            "install",
+            lambda self, model_id, on_progress=None: (_ for _ in ()).throw(
+                ModelNotFoundError(model_id)
+            ),
+        )
+        assert (
+            make_client().post("/api/v1/models/missing/install", headers=AUTH).status_code
+            == 404
+        )
+
+        monkeypatch.setattr(
+            ModelManager,
+            "install",
+            lambda self, model_id, on_progress=None: (_ for _ in ()).throw(
+                ModelError("download failed")
+            ),
+        )
+        response = make_client().post("/api/v1/models/known/install", headers=AUTH)
+        assert response.status_code == 422
+        assert "download failed" in response.json()["detail"]
+
+    def test_remove_endpoint(self, monkeypatch) -> None:
+        from app.models.manager import ModelManager
+
+        monkeypatch.setattr(ModelManager, "remove", lambda self, model_id: None)
+        assert (
+            make_client().delete("/api/v1/models/vision.qwen3-vl-8b", headers=AUTH).status_code
+            == 204
+        )
+
+
 class TestReconstruct:
     """Reconstruction needs the native CLI; CI builds it before testing."""
 

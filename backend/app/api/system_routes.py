@@ -23,7 +23,7 @@ from app.core.registry import registry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.models.catalog import ModelCatalog
 from app.models.hardware import compatible_models, detect_hardware
-from app.models.manager import ModelError, ModelManager
+from app.models.manager import ModelError, ModelManager, ModelNotFoundError
 from app.providers.routing import RoutingTable
 
 
@@ -78,6 +78,32 @@ def register_system_routes(
             installed_error=installed_error,
             warnings=config_warnings,
         )
+
+    @app.post("/api/v1/models/{model_id}/install")
+    def install_model(model_id: str) -> dict[str, Any]:
+        """Install a catalog model after explicit user approval in the UI."""
+        try:
+            installed = model_manager.install(model_id)
+        except ModelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ModelError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "id": installed.id,
+            "path": str(installed.path),
+            "sha256": installed.sha256,
+            "size_bytes": installed.size_bytes,
+            "installed_at": installed.installed_at,
+        }
+
+    @app.delete("/api/v1/models/{model_id}", status_code=204)
+    def remove_model(model_id: str) -> None:
+        try:
+            model_manager.remove(model_id)
+        except ModelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ModelError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/v1/providers", response_model=ProvidersResponse)
     def providers() -> ProvidersResponse:

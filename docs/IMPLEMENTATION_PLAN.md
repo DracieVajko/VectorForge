@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 465 backend tests, 21 UI tests, 19 verification
+Status at the time of writing: 470 backend tests, 24 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -21,6 +21,12 @@ review follow-up are marked **done**.
   tested in the same pass.
 - **Tauri MSRV** aligned to the resolved dependencies (Rust 1.92) and the
   unused `serde` derive dependency removed.
+- **P1.3 Model Center lifecycle** is wired: install/remove endpoints, model-id
+  path validation and UI action buttons with pending/error state.
+- **P1.5 (partial)** request bodies over 32 MB get HTTP 413 before base64
+  decoding, and the desktop shell now has a strict CSP. The sidecar `/health`
+  check and log capture are still open; a desktop smoke run is required before
+  release.
 
 ## P0 - data integrity and export (do first)
 

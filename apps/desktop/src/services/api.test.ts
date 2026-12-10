@@ -57,4 +57,34 @@ describe("sidecar client", () => {
 
     await expect(api.checkSidecarHealth()).rejects.toThrow(/422 invalid document/);
   });
+
+  it("installs and removes models through the lifecycle endpoints", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: "vision.qwen3-vl-8b",
+          path: "/models/m.bin",
+          sha256: "0",
+          size_bytes: 1,
+          installed_at: "now",
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await import("./api");
+
+    const installed = await api.installModel("vision.qwen3-vl-8b");
+    expect(installed.id).toBe("vision.qwen3-vl-8b");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://sidecar.test/api/v1/models/vision.qwen3-vl-8b/install",
+    );
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
+
+    await api.removeModel("vision.qwen3-vl-8b");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "http://sidecar.test/api/v1/models/vision.qwen3-vl-8b",
+    );
+    expect((fetchMock.mock.calls[1]?.[1] as RequestInit).method).toBe("DELETE");
+  });
 });

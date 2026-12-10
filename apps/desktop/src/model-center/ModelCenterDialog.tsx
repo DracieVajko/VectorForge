@@ -3,6 +3,8 @@ import Dialog from "../components/Dialog";
 import {
   fetchHardware,
   fetchModels,
+  installModel,
+  removeModel,
   type HardwareProfile,
   type ModelsResponse,
 } from "../services/api";
@@ -24,6 +26,27 @@ function formatBytes(bytes: number): string {
  */
 export default function ModelCenterDialog({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function refresh() {
+    const [hardware, models] = await Promise.all([fetchHardware(), fetchModels()]);
+    setState({ status: "ready", hardware, models });
+  }
+
+  async function runAction(id: string, action: "install" | "remove") {
+    setBusy(id);
+    setActionError(null);
+    try {
+      if (action === "install") await installModel(id);
+      else await removeModel(id);
+      await refresh();
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -61,6 +84,11 @@ export default function ModelCenterDialog({ onClose }: { onClose: () => void }) 
 
       {state.status === "ready" && (
         <div className="space-y-6 p-4">
+          {actionError && (
+            <div className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {actionError}
+            </div>
+          )}
           <section>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--vf-muted)]">
               Hardware
@@ -104,8 +132,15 @@ export default function ModelCenterDialog({ onClose }: { onClose: () => void }) 
                     className="flex items-center justify-between rounded border border-[var(--vf-border)] px-3 py-2"
                   >
                     <span>{model.id}</span>
-                    <span className="text-xs text-[var(--vf-muted)]">
+                    <span className="flex items-center gap-2 text-xs text-[var(--vf-muted)]">
                       {formatBytes(model.size_bytes)} · {model.installed_at}
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => runAction(model.id, "remove")}
+                        className="rounded border border-[var(--vf-border)] px-2 py-0.5 hover:text-red-300 disabled:opacity-50"
+                      >
+                        {busy === model.id ? "…" : "Remove"}
+                      </button>
                     </span>
                   </li>
                 ))}
@@ -149,6 +184,15 @@ export default function ModelCenterDialog({ onClose }: { onClose: () => void }) 
                       >
                         {installed ? "Installed" : compatible ? "Compatible" : "Insufficient RAM/VRAM"}
                       </span>
+                      {!installed && (
+                        <button
+                          disabled={busy !== null}
+                          onClick={() => runAction(model.id, "install")}
+                          className="shrink-0 rounded border border-[var(--vf-border)] px-2 py-0.5 text-xs hover:text-emerald-300 disabled:opacity-50"
+                        >
+                          {busy === model.id ? "…" : "Install"}
+                        </button>
+                      )}
                     </li>
                   );
                 })}

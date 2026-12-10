@@ -121,6 +121,26 @@ export function validateWorkflow(definition: unknown): Promise<WorkflowValidatio
   });
 }
 
+export interface InstalledModelRecord {
+  id: string;
+  path: string;
+  sha256: string;
+  size_bytes: number;
+  installed_at: string;
+}
+
+export function installModel(modelId: string): Promise<InstalledModelRecord> {
+  return request(`/api/v1/models/${encodeURIComponent(modelId)}/install`, {
+    method: "POST",
+  });
+}
+
+export function removeModel(modelId: string): Promise<void> {
+  return request(`/api/v1/models/${encodeURIComponent(modelId)}`, {
+    method: "DELETE",
+  });
+}
+
 /** Send an image as a data URL and get the reconstructed SVG back. */
 export function reconstructImage(
   imageDataUrl: string,

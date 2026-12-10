@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,14 @@ from typing import Protocol
 from app.models.catalog import ModelCatalog
 
 INDEX_NAME = "index.json"
+MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _safe_model_id(model_id: str) -> str:
+    """Model ids become directory names and index keys; never trust raw input."""
+    if not MODEL_ID_PATTERN.match(model_id) or ".." in model_id:
+        raise ModelError(f"invalid model id: {model_id!r}")
+    return model_id
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -180,6 +189,7 @@ class ModelManager:
         on_progress: Callable[[int, int], None] | None = None,
     ) -> InstalledModel:
         """Download (or resume), verify and activate a model."""
+        _safe_model_id(model_id)
         manifest = self.catalog.by_id(model_id)
         if manifest is None:
             raise ModelNotFoundError(model_id)
@@ -237,6 +247,7 @@ class ModelManager:
 
     def remove(self, model_id: str) -> None:
         """Delete an installed model and its index entry."""
+        _safe_model_id(model_id)
         index = self._load_index()
         record = index.pop(model_id, None)
         if record is None:

@@ -76,6 +76,17 @@ class UrlFetcher:
             urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
             open(destination, "ab") as out,
         ):
+            if offset:
+                # A server that ignores Range answers 200 with the whole file;
+                # appending it after the partial bytes would corrupt the
+                # download, so refuse instead.
+                status = getattr(response, "status", 200)
+                content_range = response.headers.get("Content-Range", "")
+                if status != 206 or not content_range.startswith(f"bytes {offset}-"):
+                    raise ModelError(
+                        f"server did not honour the resume range for {url!r} "
+                        f"(status {status}, range {content_range!r})"
+                    )
             while chunk := response.read(CHUNK_SIZE):
                 out.write(chunk)
                 written += len(chunk)

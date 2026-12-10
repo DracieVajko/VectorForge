@@ -82,6 +82,55 @@ class MultiFetcher:
         return len(data)
 
 
+class TestUrlFetcher:
+    class _Response:
+        def __init__(self, status: int, body: bytes, content_range: str = "") -> None:
+            self.status = status
+            self._body = body
+            self.headers = {"Content-Range": content_range} if content_range else {}
+
+        def read(self, _size: int = -1) -> bytes:
+            body, self._body = self._body, b""
+            return body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> bool:
+            return False
+
+    def test_resume_appends_when_the_server_honours_the_range(self, tmp_path, monkeypatch) -> None:
+        import urllib.request
+
+        from app.models.manager import UrlFetcher
+
+        destination = tmp_path / "model.bin.part"
+        destination.write_bytes(b"0123")
+        response = self._Response(206, b"4567", "bytes 4-7/8")
+        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+
+        written = UrlFetcher().fetch("https://models.example/m.bin", destination, offset=4)
+
+        assert written == 4
+        assert destination.read_bytes() == b"01234567"
+
+    def test_resume_is_refused_when_the_server_ignores_the_range(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        import urllib.request
+
+        from app.models.manager import ModelError, UrlFetcher
+
+        destination = tmp_path / "model.bin.part"
+        destination.write_bytes(b"0123")
+        response = self._Response(200, b"01234567")
+        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+
+        with pytest.raises(ModelError, match="resume range"):
+            UrlFetcher().fetch("https://models.example/m.bin", destination, offset=4)
+        assert destination.read_bytes() == b"0123"
+
+
 def make_manager(tmp_path: Path, fetcher=None, catalog: ModelCatalog | None = None) -> ModelManager:
     return ModelManager(
         models_dir=tmp_path / "models",

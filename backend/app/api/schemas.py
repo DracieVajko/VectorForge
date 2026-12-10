@@ -302,6 +302,7 @@ class ColorLayerOut(BaseModel):
     path_data: str = ""
     fill: str = ""
     defs: str = ""
+    element: str = ""
 
 
 class ReconstructResponse(BaseModel):

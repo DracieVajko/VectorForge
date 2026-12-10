@@ -21,7 +21,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,6 +83,7 @@ class Scene:
     gradient: tuple[tuple[int, int, int], tuple[int, int, int]] | None = None
     gradient_box: tuple[int, int, int, int] | None = None
     gradient_shapes: tuple[GradientShape, ...] = ()
+    blend_circle: tuple[Shape, float] | None = None
     text: str | None = None
     symmetric: bool = False
 
@@ -186,6 +187,17 @@ SCENES: tuple[Scene, ...] = (
             Shape("circle", (31, 111, 235), {"cx": 594, "cy": 520, "r": 180}, "blue circle"),
         ),
         gate=False,
+    ),
+    Scene(
+        "overlap_blend",
+        (
+            Shape("circle", (220, 30, 40), {"cx": 400, "cy": 512, "r": 180}, "red circle"),
+        ),
+        gate=False,
+        blend_circle=(
+            Shape("circle", (30, 60, 220), {"cx": 520, "cy": 512, "r": 180}, "blue circle"),
+            0.5,
+        ),
     ),
     Scene(
         "thin_strokes",
@@ -307,6 +319,14 @@ def render_source(scene: Scene, size: int = SIZE) -> Image.Image:
     draw = ImageDraw.Draw(canvas)
     for shape in scene.shapes:
         draw_shape(draw, shape, scale)
+    if scene.blend_circle:
+        shape, alpha = scene.blend_circle
+        layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        blended = replace(
+            shape, colour=(*shape.colour, round(alpha * 255))  # type: ignore[arg-type]
+        )
+        draw_shape(ImageDraw.Draw(layer), blended, scale)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB")
     if scene.text:
         font = _font(120 * scale)
         box = draw.textbbox((0, 0), scene.text, font=font)
@@ -409,6 +429,20 @@ def source_svg(scene: Scene, size: int = SIZE) -> str:
         elif shape.kind == "polygon":
             points = " ".join(f"{x},{y}" for x, y in params["points"])  # type: ignore[union-attr]
             parts.append(f'<polygon points="{points}" fill="{colour}"/>')
+    if scene.blend_circle:
+        shape, alpha = scene.blend_circle
+        colour = f"#{shape.colour[0]:02x}{shape.colour[1]:02x}{shape.colour[2]:02x}"
+        params = shape.params
+        if shape.kind == "circle":
+            parts.append(
+                f'<circle cx="{params["cx"]}" cy="{params["cy"]}" r="{params["r"]}" '
+                f'fill="{colour}" fill-opacity="{alpha}"/>'
+            )
+        elif shape.kind == "rect":
+            parts.append(
+                f'<rect x="{params["x"]}" y="{params["y"]}" width="{params["w"]}" '
+                f'height="{params["h"]}" fill="{colour}" fill-opacity="{alpha}"/>'
+            )
     if scene.text:
         parts.append(
             f'<text x="{size / 2}" y="{size / 2 + 42}" font-family="Arial" font-size="120" '

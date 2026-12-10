@@ -269,18 +269,24 @@ export default function VectorCanvas() {
               color: "#000000",
             }
           : null;
-        const colourLayers: Shape[] = (result.layers ?? []).map((layer, index) => ({
-          id: `color-${index}`,
-          name: `${layer.color} · ${layer.shapes} shapes`,
-          method: "colour",
-          points: layer.rings,
-          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${layer.defs ? `<defs>${layer.defs}</defs>` : ""}<path d="${layer.path_data}" fill="${layer.fill || layer.color}" fill-rule="evenodd"/></svg>`,
-          visible: true,
-          locked: false,
-          dx: 0,
-          dy: 0,
-          color: layer.color,
-        }));
+        const colourLayers: Shape[] = (result.layers ?? []).map((layer, index) => {
+          const defs = layer.defs ? `<defs>${layer.defs}</defs>` : "";
+          const paint =
+            layer.element ||
+            `<path d="${layer.path_data}" fill="${layer.fill || layer.color}" fill-rule="evenodd"/>`;
+          return {
+            id: `color-${index}`,
+            name: `${layer.color} · ${layer.shapes} shapes`,
+            method: "colour",
+            points: layer.rings,
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${defs}${paint}</svg>`,
+            visible: true,
+            locked: false,
+            dx: 0,
+            dy: 0,
+            color: layer.color,
+          };
+        });
         layers = background ? [background, ...colourLayers] : colourLayers;
       } else if (renderMode === "filled") {
         layers = [

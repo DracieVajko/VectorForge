@@ -311,23 +311,32 @@ def _paint_shape(
     height: int,
     scale: float,
     paint,
+    opacity: float = 1.0,
 ) -> None:
+    def paint_mask(destination: Image.Image) -> Image.Image:
+        if opacity >= 0.999:
+            return mask
+        level = max(0, min(255, round(opacity * 255)))
+        return mask.convert("L").point(lambda value: level if value else 0)
+
     if fill.startswith("url("):
         definition = definitions.get(fill[5:-1])
         if definition is not None:
             result = _gradient_field(definition, bbox, width, height, scale)
             if result is not None:
                 field, left, top = result
-                crop = mask.crop((left, top, left + field.width, top + field.height))
+                crop = paint_mask(mask).crop(
+                    (left, top, left + field.width, top + field.height)
+                )
                 canvas.paste(field, (left, top), crop)
                 return
         if definition and definition["stops"]:
             colour = definition["stops"][len(definition["stops"]) // 2][1]
-            canvas.paste(paint(colour), mask=mask)
+            canvas.paste(paint(colour), mask=paint_mask(mask))
         return
     colour = parse_colour(fill)
     if colour is not None:
-        canvas.paste(paint(colour), mask=mask)
+        canvas.paste(paint(colour), mask=paint_mask(mask))
 
 
 def rasterize(
@@ -408,7 +417,22 @@ def rasterize(
             mask = mask.convert("L").filter(ImageFilter.MaxFilter(2 * radius + 1)).convert("1")
 
         if fill != "none" and bbox is not None:
-            _paint_shape(canvas, mask, fill, bbox, definitions, width, height, scale, paint)
+            try:
+                opacity = float(attrs.get("fill-opacity", 1.0) or 1.0)
+            except ValueError:
+                opacity = 1.0
+            _paint_shape(
+                canvas,
+                mask,
+                fill,
+                bbox,
+                definitions,
+                width,
+                height,
+                scale,
+                paint,
+                opacity=max(0.0, min(1.0, opacity)),
+            )
     return canvas
 
 

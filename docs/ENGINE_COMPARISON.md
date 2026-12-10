@@ -78,6 +78,12 @@ background. Region gradients improved the gradient-heavy samples instead:
   editable gradient paths with MAE 1.18 instead of eight flat facets at 3.22,
   which is also why `akviyu` fell to 3.16. `colors=0` switches the palette to an
   adaptive size derived from colour diversity and edge density.
+- Full objects: single-ring layers that fit a native circle, ellipse or polygon
+  are emitted as those SVG elements rather than flattened paths. Two overlapping
+  circles whose visible A/B/overlap regions satisfy `A∪O`, `B∪O` full-circle
+  fits and `A∩B = O` are rebuilt as two full circles, the top one with the solved
+  `fill-opacity`; the synthetic scene renders at 0.82 MAE. Three-way blends with
+  non-linear modes still fall back to facets.
 - The worst remaining samples (`IMG_9038`, `IMG_9039`, `bababba5`) are dense
   engraving-style artwork, where a 16-colour palette cannot represent the fine
   grey structure. A larger palette helps; the API exposes the choice. With the

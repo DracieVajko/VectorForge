@@ -17,18 +17,22 @@ transforms, so Illustrator, Affinity, Inkscape and Blender all edit it freely.
 
 from __future__ import annotations
 
+import math
+import xml.etree.ElementTree as ET
 from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
+from app.benchmark.metrics import boundary_pixels, kasa_circle
 from app.engines.masktrace import segments_flat, stitch
-from app.engines.regions import shape_to_path
+from app.engines.regions import IDENTITY, shape_to_path
 from app.engines.vectorize import VectorizeError, reconstruct_contours
 from app.formats.image import load_image, preprocess_color
+from app.formats.paths import circle_to_path
 
 
 class ColorTraceError(Exception):
@@ -44,6 +48,7 @@ class ColorLayer:
     path_data: str = ""
     fill: str = ""
     defs: str = ""
+    element: str = ""
 
 
 @dataclass
@@ -899,6 +904,270 @@ def _region_gradients(
     return parts, "".join(definitions), layers, gradient_mask if found else None, shape_count
 
 
+def _mask_iou(left: Image.Image, right: Image.Image) -> float:
+    intersection = ImageChops.logical_and(left, right).histogram()[255]
+    union = ImageChops.logical_or(left, right).histogram()[255]
+    return intersection / union if union else 1.0
+
+
+def _fit_full_circle(mask: Image.Image) -> tuple[float, float, float] | None:
+    """Fit a circle to a filled mask whose boundary should be one full circle."""
+    width, height = mask.size
+    raw = mask.convert("L").tobytes()
+    points = boundary_pixels(raw, width, height)
+    if len(points) < 40:
+        return None
+    try:
+        centre_x, centre_y, radius = kasa_circle(points)
+    except ValueError:
+        return None
+    if radius < 8:
+        return None
+    residual = sum(
+        abs(math.hypot(x - centre_x, y - centre_y) - radius) for x, y in points
+    ) / len(points)
+    if residual > max(1.5, 0.03 * radius):
+        return None
+    angles = sorted(math.atan2(y - centre_y, x - centre_x) for x, y in points)
+    gaps = [
+        (angles[(index + 1) % len(angles)] - angles[index]) % (2 * math.pi)
+        for index in range(len(angles))
+    ]
+    if max(gaps, default=0.0) > 0.7:
+        return None
+    area = sum(1 for value in raw if value)
+    expected = math.pi * radius * radius
+    if expected <= 0 or abs(area - expected) / expected > 0.12:
+        return None
+    return centre_x, centre_y, radius
+
+
+def _blend_alpha(
+    bottom: tuple[int, int, int],
+    top_visible: tuple[int, int, int],
+    overlap: tuple[int, int, int],
+    background: tuple[int, int, int],
+) -> tuple[float, tuple[int, int, int], float] | None:
+    """Solve the top paint and alpha from its visible and overlap colours.
+
+    The top circle is seen over two backdrops: the opaque bottom circle in the
+    overlap and the page background outside it. Subtracting the two equations
+    gives alpha without knowing the top paint; the paint then follows.
+    """
+    ratios = []
+    for channel in range(3):
+        denominator = background[channel] - bottom[channel]
+        if abs(denominator) > 25:
+            ratios.append(
+                1.0 - (top_visible[channel] - overlap[channel]) / denominator
+            )
+    if not ratios:
+        return None
+    ratios.sort()
+    alpha = ratios[len(ratios) // 2]
+    if not 0.08 <= alpha <= 0.92:
+        return None
+    top: list[float] = []
+    for channel in range(3):
+        value = (top_visible[channel] - (1 - alpha) * background[channel]) / alpha
+        if value < -1 or value > 256:
+            return None
+        top.append(min(255.0, max(0.0, value)))
+    residual = max(
+        abs(
+            alpha * top[channel]
+            + (1 - alpha) * bottom[channel]
+            - overlap[channel]
+        )
+        for channel in range(3)
+    )
+    if residual > 20:
+        return None
+    return alpha, (round(top[0]), round(top[1]), round(top[2])), residual
+
+
+def _overlap_blends(
+    processed: Image.Image,
+    quantized: Image.Image,
+    palette: Sequence[tuple[int, int, int]],
+    counts: dict[int, int],
+    background: set[int],
+    width: int,
+    height: int,
+    scale_x: float,
+    scale_y: float,
+    area_floor: float,
+) -> tuple[list[str], str, list[ColorLayer], bytearray | None, int]:
+    """Recognise two overlapping full circles whose intersection is a blend.
+
+    The visible artwork has three colours: A only, B only and the overlap O.
+    If A+O and B+O are both full circles and A intersects B exactly in O, the
+    original objects were two circles with alpha compositing. Emit both as
+    full native circles; B gets a mask that is alpha inside A and opaque
+    outside, which reproduces the blend without clipping either object.
+    """
+    minimum = max(area_floor, 0.004 * width * height)
+    candidates = [
+        index
+        for index in sorted(counts, key=lambda item: -counts[item])
+        if index not in background and counts[index] >= minimum
+    ][:7]
+    if len(candidates) < 3:
+        return [], "", [], None, 0
+
+    data = quantized.tobytes()
+    background_rgb = _border_colour(processed) or (255, 255, 255)
+    tables = {
+        index: bytes(1 if value == index else 0 for value in range(256))
+        for index in candidates
+    }
+    masks: dict[int, bytearray] = {
+        index: bytearray(data.translate(tables[index])) for index in candidates
+    }
+    smalls: dict[int, Image.Image] = {}
+    fulls: dict[int, Image.Image] = {}
+    means: dict[int, tuple[int, int, int]] = {}
+    boxes: dict[int, tuple[int, int, int, int] | None] = {}
+    level = bytes(255 if value else 0 for value in range(256))
+    for index, flat in masks.items():
+        image = Image.frombytes("L", (width, height), bytes(flat).translate(level))
+        small = image.resize((256, 256), Image.Resampling.NEAREST).convert("1")
+        smalls[index] = small
+        fulls[index] = image
+        means[index] = tuple(round(value) for value in ImageStat.Stat(processed, mask=image).mean)
+        boxes[index] = small.getbbox()
+
+    def touches(first: int, second: int) -> bool:
+        left_a, right_a = boxes.get(first), boxes.get(second)
+        if left_a is None or right_a is None:
+            return False
+        return not (
+            left_a[2] <= right_a[0]
+            or right_a[2] <= left_a[0]
+            or left_a[3] <= right_a[1]
+            or right_a[3] <= left_a[1]
+        )
+
+    best: dict | None = None
+    for first in candidates:
+        for second in candidates:
+            if second <= first:
+                continue
+            for overlap in candidates:
+                if overlap in (first, second):
+                    continue
+                if not touches(first, overlap) or not touches(second, overlap):
+                    continue
+                union_first = ImageChops.logical_or(smalls[first], smalls[overlap])
+                union_second = ImageChops.logical_or(smalls[second], smalls[overlap])
+                union_first_raw = union_first
+                union_second_raw = union_second
+                union_first = (
+                    union_first.convert("L")
+                    .filter(ImageFilter.MaxFilter(3))
+                    .convert("1")
+                )
+                union_second = (
+                    union_second.convert("L")
+                    .filter(ImageFilter.MaxFilter(3))
+                    .convert("1")
+                )
+                circle_first = _fit_full_circle(union_first)
+                circle_second = _fit_full_circle(union_second)
+                circle_second = _fit_full_circle(union_second)
+                if circle_first is None or circle_second is None:
+                    continue
+                intersection = ImageChops.logical_and(union_first_raw, union_second_raw)
+                score_iou = _mask_iou(intersection, smalls[overlap])
+                if score_iou < 0.88:
+                    continue
+                alpha_first = _blend_alpha(
+                    means[first], means[second], means[overlap], background_rgb
+                )
+                alpha_second = _blend_alpha(
+                    means[second], means[first], means[overlap], background_rgb
+                )
+                choices = []
+                if alpha_first is not None:
+                    choices.append(
+                        (alpha_first[2], second, first, alpha_first[0], alpha_first[1])
+                    )
+                if alpha_second is not None:
+                    choices.append(
+                        (alpha_second[2], first, second, alpha_second[0], alpha_second[1])
+                    )
+                if not choices:
+                    continue
+                residual, top, bottom, alpha, top_paint = min(
+                    choices, key=lambda item: item[0]
+                )
+                score = counts[overlap] * score_iou - residual * 100.0
+                if best is None or score > best["score"]:
+                    best = {
+                        "score": score,
+                        "first": first,
+                        "second": second,
+                        "overlap": overlap,
+                        "top": top,
+                        "bottom": bottom,
+                        "alpha": alpha,
+                        "top_paint": top_paint,
+                        "circle_top": circle_first if top == first else circle_second,
+                        "circle_bottom": circle_first if bottom == first else circle_second,
+                    }
+
+    if best is None:
+        return [], "", [], None, 0
+
+    factor_x = (width / 256.0) * scale_x
+    factor_y = (height / 256.0) * scale_y
+    factor = (factor_x + factor_y) / 2.0
+    bottom_x, bottom_y, bottom_r = best["circle_bottom"]
+    top_x, top_y, top_r = best["circle_top"]
+    bottom_x *= factor_x
+    bottom_y *= factor_y
+    bottom_r *= factor
+    top_x *= factor_x
+    top_y *= factor_y
+    top_r *= factor
+    alpha = float(best["alpha"])
+    bottom_index, top_index = int(best["bottom"]), int(best["top"])
+    bottom_colour = _hex(means[bottom_index])
+    top_colour = _hex(tuple(best["top_paint"]))
+    bottom_element = (
+        f'<circle cx="{bottom_x:g}" cy="{bottom_y:g}" r="{bottom_r:g}" fill="{bottom_colour}" />'
+    )
+    top_element = (
+        f'<circle cx="{top_x:g}" cy="{top_y:g}" r="{top_r:g}" fill="{top_colour}" '
+        f'fill-opacity="{alpha:.3f}" />'
+    )
+    overlap_mask_int = 0
+    for index in (best["first"], best["second"], best["overlap"]):
+        overlap_mask_int |= int.from_bytes(masks[index], "big")
+    overlap_mask = overlap_mask_int.to_bytes(width * height, "big")
+    layers = [
+        ColorLayer(
+            color=bottom_colour,
+            pixels=counts[bottom_index],
+            rings=1,
+            shapes=1,
+            path_data=circle_to_path(bottom_x, bottom_y, bottom_r, IDENTITY),
+            fill=bottom_colour,
+            element=bottom_element,
+        ),
+        ColorLayer(
+            color=top_colour,
+            pixels=counts[top_index],
+            rings=1,
+            shapes=1,
+            path_data=circle_to_path(top_x, top_y, top_r, IDENTITY),
+            fill=top_colour,
+            element=top_element,
+        ),
+    ]
+    return [bottom_element, top_element], "", layers, overlap_mask, 2
+
+
 def _adaptive_palette_size(image: Image.Image) -> int:
     """Palette size from colour diversity and edge density.
 
@@ -1135,7 +1404,15 @@ def _background_markup(
     if len(fit_samples) > 2500:
         stride = len(fit_samples) // 2500
         fit_samples = fit_samples[::stride]
-    best_radial: tuple[float, float, float] | None = None
+    best_radial: tuple[float, float, float, float] | None = None
+    flat_error = (
+        sum(
+            (sample[channel] - mean_rgb[channel - 2]) ** 2
+            for sample in fit_samples
+            for channel in (2, 3, 4)
+        )
+        / (len(fit_samples) * 3.0)
+    )
     for fx in (0.15, 0.3, 0.5, 0.7, 0.85):
         for fy in (0.15, 0.3, 0.5, 0.7, 0.85):
             centre_x, centre_y = width * fx, height * fy
@@ -1160,17 +1437,24 @@ def _background_markup(
                 ramp.append((float(last[0]), float(last[1]), float(last[2])))
             if not _ramp_is_monotonic(ramp):
                 continue
-            if best_radial is None or score < best_radial[0]:
-                best_radial = (score, centre_x, centre_y)
+            radial_error = 0.0
+            for sample, projection in zip(fit_samples, projections, strict=True):
+                position = min(4, int(projection / max(high, 1e-9) * 5.0))
+                for channel in (2, 3, 4):
+                    radial_error += (sample[channel] - ramp[position][channel - 2]) ** 2
+            radial_error /= len(fit_samples) * 3.0
+            if radial_error >= flat_error * 0.9:
+                continue
+            if best_radial is None or radial_error < best_radial[0]:
+                best_radial = (radial_error, centre_x, centre_y, score)
 
     average_variance = variance / (len(samples) * 3.0)
     if (
         best_radial is not None
         and average_variance >= 6.0
-        and best_radial[0] < 0.25
-        and (best_linear is None or best_radial[0] < best_linear[0] * 0.8)
+        and best_radial[3] < 0.25
     ):
-        score, centre_x, centre_y = best_radial
+        _error, centre_x, centre_y, score = best_radial
         projections = [
             ((sample[0] - centre_x) ** 2 + (sample[1] - centre_y) ** 2) ** 0.5
             for sample in samples
@@ -1195,15 +1479,32 @@ def _background_markup(
                 f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
             )
         if _ramp_is_monotonic(ramp):
-            radius = max(high, 1e-9) * max(scale_x, scale_y)
-            return (
-                '<defs><radialGradient id="vf-background" gradientUnits="userSpaceOnUse" '
-                f'cx="{centre_x * scale_x:g}" cy="{centre_y * scale_y:g}" r="{radius:g}">'
-                + "".join(stops)
-                + '</radialGradient></defs>'
-                + f'<rect width="{output_width:g}" height="{output_height:g}" '
-                f'fill="url(#vf-background)" />'
+            flat_error = sum(
+                (sample[channel] - mean_rgb[channel - 2]) ** 2
+                for sample in samples
+                for channel in (2, 3, 4)
+            ) / (len(samples) * 3.0)
+            radial_error = 0.0
+            for sample, projection in zip(samples, projections, strict=True):
+                position = min(4, int(projection / max(high, 1e-9) * 5.0))
+                for channel in (2, 3, 4):
+                    radial_error += (sample[channel] - ramp[position][channel - 2]) ** 2
+            radial_error /= len(samples) * 3.0
+            linear_error = (
+                best_linear[0] * variance / (len(samples) * 3.0)
+                if best_linear is not None
+                else float("inf")
             )
+            if radial_error < flat_error * 0.9 and radial_error < linear_error * 0.95:
+                radius = max(high, 1e-9) * max(scale_x, scale_y)
+                return (
+                    '<defs><radialGradient id="vf-background" gradientUnits="userSpaceOnUse" '
+                    f'cx="{centre_x * scale_x:g}" cy="{centre_y * scale_y:g}" r="{radius:g}">'
+                    + "".join(stops)
+                    + '</radialGradient></defs>'
+                    + f'<rect width="{output_width:g}" height="{output_height:g}" '
+                    f'fill="url(#vf-background)" />'
+                )
 
     gradient = _linear_gradient(
         samples,
@@ -1422,6 +1723,11 @@ def trace_colors(
     gradient_layers: list[ColorLayer] = []
     gradient_mask: bytearray | None = None
     gradient_shapes = 0
+    overlap_parts: list[str] = []
+    overlap_defs = ""
+    overlap_layers: list[ColorLayer] = []
+    overlap_mask: bytearray | None = None
+    overlap_shapes = 0
     if gradients:
         artwork = _foreground_gradient(
             processed, quantized, background_indices, width, height
@@ -1507,6 +1813,25 @@ def trace_colors(
             )
         )
 
+    (
+        overlap_parts,
+        overlap_defs,
+        overlap_layers,
+        overlap_mask,
+        overlap_shapes,
+    ) = _overlap_blends(
+        processed,
+        quantized,
+        palette,
+        counts,
+        background_indices,
+        width,
+        height,
+        scale_x,
+        scale_y,
+        area_floor,
+    )
+
     requests: list[list[list[float]]] = []
     owners: list[tuple[int, float]] = []
     per_layer: dict[int, int] = {}
@@ -1516,8 +1841,12 @@ def trace_colors(
     background_int = int.from_bytes(background_pixels, "big")
     all_bits = (1 << (8 * len(row_data))) - 1
     keep_layers = all_bits ^ background_int
-    if gradient_mask is not None:
-        keep_layers &= all_bits ^ int.from_bytes(gradient_mask, "big")
+    excluded_int = 0
+    for exclusion in (gradient_mask, overlap_mask):
+        if exclusion is not None:
+            excluded_int |= int.from_bytes(exclusion, "big")
+    if excluded_int:
+        keep_layers &= all_bits ^ excluded_int
     layer_tables = {
         index: bytes(1 if value == index else 0 for value in range(256))
         for index in order
@@ -1553,7 +1882,7 @@ def trace_colors(
             kept += 1
         per_layer[index] = kept
 
-    if not requests and not gradient_parts:
+    if not requests and not gradient_parts and not overlap_parts:
         raise ColorTraceError(
             "no shapes found; try lowering min_area or raising the colour count"
         )
@@ -1581,7 +1910,21 @@ def trace_colors(
         rgb = palette[index] if index < len(palette) else (0, 0, 0)
         colour = _hex((rgb[0], rgb[1], rgb[2]))
         merged = " ".join(data_parts)
-        parts.append(f'<path d="{merged}" fill="{colour}" fill-rule="evenodd" />')
+        element = ""
+        if len(shapes) == 1:
+            try:
+                root = ET.fromstring(shapes[0])
+            except ET.ParseError:
+                root = None
+            if root is not None:
+                tag = root.tag.rsplit("}", 1)[-1]
+                if tag in ("circle", "ellipse", "polygon"):
+                    root.set("fill", colour)
+                    element = ET.tostring(root, encoding="unicode")
+        if element:
+            parts.append(element)
+        else:
+            parts.append(f'<path d="{merged}" fill="{colour}" fill-rule="evenodd" />')
         layers.append(
             ColorLayer(
                 color=colour,
@@ -1590,16 +1933,19 @@ def trace_colors(
                 shapes=len(shapes),
                 path_data=merged,
                 fill=colour,
+                element=element,
             )
         )
         total_shapes += len(shapes)
 
+    combined_defs = gradient_defs + overlap_defs
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{original_width}" '
         f'height="{original_height}" viewBox="0 0 {original_width} {original_height}">'
         + background_markup
-        + (f"<defs>{gradient_defs}</defs>" if gradient_defs else "")
+        + (f"<defs>{combined_defs}</defs>" if combined_defs else "")
         + "".join(gradient_parts)
+        + "".join(overlap_parts)
         + "".join(parts)
         + text_markup
         + "</svg>"
@@ -1608,7 +1954,7 @@ def trace_colors(
         svg=svg,
         width=original_width,
         height=original_height,
-        layers=gradient_layers + layers,
-        total_shapes=gradient_shapes + total_shapes,
+        layers=gradient_layers + overlap_layers + layers,
+        total_shapes=gradient_shapes + overlap_shapes + total_shapes,
         background=background_markup,
     )

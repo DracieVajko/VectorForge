@@ -319,6 +319,19 @@ class TestColoursAreReal:
         assert red.defs == ""
         assert "<rect" in result.background
 
+    def test_single_circle_is_exported_as_a_native_circle(self, tmp_path: Path) -> None:
+        path = tmp_path / "circle.png"
+        image = Image.new("RGB", (200, 200), (255, 255, 255))
+        ImageDraw.Draw(image).ellipse([50, 50, 150, 150], fill=(200, 30, 30))
+        image.save(path)
+
+        result = trace_colors(path, colors=4, max_side=200)
+
+        assert "<circle" in result.svg
+        red = next(layer for layer in result.layers if int(layer.color[1:3], 16) > 150)
+        assert red.element.startswith("<circle")
+        assert 'fill="#' in red.element
+
     def test_transparent_flat_background_is_cut_out(self, tmp_path: Path) -> None:
         path = tmp_path / "cutout.png"
         image = Image.new("RGB", (120, 120), (255, 255, 255))
@@ -504,3 +517,26 @@ class TestRegionGradients:
         flat.save(flat_path)
         result = trace_colors(flat_path, colors=0, max_side=120)
         assert result.layers
+
+
+@requires_cli
+class TestOverlapBlending:
+    def _blended_circles(self, path: Path) -> None:
+        base = Image.new("RGBA", (400, 400), (255, 255, 255, 255))
+        ImageDraw.Draw(base).ellipse([50, 90, 270, 310], fill=(220, 30, 40, 255))
+        top = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+        ImageDraw.Draw(top).ellipse([130, 90, 350, 310], fill=(30, 60, 220, 128))
+        Image.alpha_composite(base, top).convert("RGB").save(path)
+
+    def test_two_alpha_circles_become_two_full_objects(self, tmp_path: Path) -> None:
+        path = tmp_path / "blend.png"
+        self._blended_circles(path)
+
+        result = trace_colors(path, colors=8, max_side=400)
+
+        assert result.total_shapes == 2
+        assert result.svg.count("<circle") == 2
+        assert result.svg.count("fill-opacity") == 1
+        assert "0.50" in result.svg
+        assert all(layer.element.startswith("<circle") for layer in result.layers)
+        assert len(result.layers) == 2

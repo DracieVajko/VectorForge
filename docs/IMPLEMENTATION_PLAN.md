@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 546 backend tests, 31 UI tests, 20 verification
+Status at the time of writing: 548 backend tests, 31 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -257,7 +257,24 @@ recorded while their feature is in progress. Current baseline: gate mean IoU
 0.981, MAE 0.43, Edge F1 0.994, topology 1.00, worst circle error 1.4 px.
 Wired into `scripts/debug_all.py` as suite "benchmark v2". The gradient scene
 uses a gradient-aware rasterizer; the tracked two-region scene measures 1.18
-MAE with two gradient paths (eight flat facets: 3.22).
+MAE with two gradient paths (eight flat facets: 3.22). Single-ring layers that
+fit a native circle/ellipse/polygon are emitted as those elements, not paths;
+the tracked two-circle alpha scene measures 0.82 MAE with two full `<circle>`
+objects and one `fill-opacity`.
+
+### P2.5 Editable geometric objects and overlap blending
+
+**Implemented (phase A+B).** A single-ring layer whose native reconstruction is
+a circle, ellipse or polygon is emitted as that element (with the layer fill)
+instead of a flattened path, so Illustrator/Inkscape keep a real primitive.
+`_overlap_blends` recognises two overlapping opaque/alpha circles: the visible
+A-only, B-only and overlap colours are checked against `A∪O` and `B∪O` full
+circles (3 px seam dilation), `A∩B` must equal O (IoU >= 0.88), and the top
+paint/alpha are solved from the visible and overlap colours over the page
+background. The result is two full `<circle>` elements, the top one with
+`fill-opacity`; the synthetic two-circle scene measures 0.82 MAE with two
+objects. Three-plus overlapping shapes with non-linear blend modes (the `lv7qf`
+sample) still fall back to flat facets; that is the next phase.
 
 ## P3 - learning and ecosystem
 

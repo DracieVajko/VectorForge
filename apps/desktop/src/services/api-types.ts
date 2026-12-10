@@ -458,6 +458,11 @@ export interface components {
              * @default
              */
             defs: string;
+            /**
+             * Element
+             * @default
+             */
+            element: string;
         };
         /** EngineInfo */
         EngineInfo: {

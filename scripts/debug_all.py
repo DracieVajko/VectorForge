@@ -24,6 +24,8 @@ SUITES: list[tuple[str, list[str], Path]] = [
     ("analyze samples", ["../scripts/analyze_samples.py"], ROOT / "backend"),
     ("verify pipeline", ["../scripts/verify_pipeline.py"], ROOT / "backend"),
     ("svg quality", ["../scripts/check_svg_quality.py"], ROOT / "backend"),
+    ("csp smoke", ["../scripts/csp_smoke.py"], ROOT / "backend"),
+    ("csp window", ["../scripts/csp_window_smoke.py"], ROOT / "backend"),
     ("svg roundtrip", ["../scripts/check_svg_roundtrip.py"], ROOT / "backend"),
     ("reconstruct samples", ["../scripts/reconstruct_samples.py"], ROOT / "backend"),
     ("export all formats", ["../scripts/export_all_formats.py"], ROOT / "backend"),

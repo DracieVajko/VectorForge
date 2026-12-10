@@ -201,11 +201,14 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
 
 
 def _bake_path_data(data: str, transform: Transform) -> str:
-    """Apply a matrix to absolute SVG path data (M/L/C/Q/Z)."""
+    """Apply a matrix to absolute SVG path data (M/L/C/Q/A/Z)."""
+    from app.formats.paths import arc_to_cubics
+
     tokens = _PATH_TOKEN.findall(data)
     out: list[str] = []
     index = 0
     command = ""
+    current: Point = (0.0, 0.0)
     while index < len(tokens):
         token = tokens[index]
         if token.isalpha():
@@ -214,6 +217,27 @@ def _bake_path_data(data: str, transform: Transform) -> str:
             out.append(command)
             if command == "Z":
                 continue
+        if command == "A":
+            if index + 6 >= len(tokens):
+                break
+            try:
+                rx, ry, rotation, large, sweep, x, y = (
+                    float(tokens[index + offset]) for offset in range(7)
+                )
+            except ValueError:
+                index += 1
+                continue
+            index += 7
+            cubics = arc_to_cubics(
+                current[0], current[1], rx, ry, rotation, bool(large), bool(sweep), x, y
+            )
+            out.pop()  # the "A" letter is replaced by C commands
+            for control1, control2, end in cubics:
+                baked = [apply_transform(transform, p) for p in (control1, control2, end)]
+                out.append("C")
+                out.extend(f"{_n(px)} {_n(py)}" for px, py in baked)
+            current = (x, y)
+            continue
         pairs = {"M": 1, "L": 1, "C": 3, "Q": 2}.get(command, 1)
         for _ in range(pairs):
             if index + 1 >= len(tokens):
@@ -226,6 +250,7 @@ def _bake_path_data(data: str, transform: Transform) -> str:
             bx, by = apply_transform(transform, (x, y))
             out.append(f"{_n(bx)} {_n(by)}")
             index += 2
+            current = (x, y)
     return " ".join(out)
 
 def flatten_with_transforms(

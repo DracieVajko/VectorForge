@@ -220,6 +220,27 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
                 f"{flip(c1[0], c1[1])} {flip(c2[0], c2[1])} {flip(qx, qy)} c"
             )
             current = (qx, qy)
+        elif command == "A":
+            # Elliptical arc: PDF has no arc operator, so emit cubics.
+            from app.formats.paths import arc_to_cubics
+
+            rx, ry, rotation, large, sweep, x, y = numbers(7)
+            for control1, control2, end in arc_to_cubics(
+                current[0],
+                current[1],
+                rx,
+                ry,
+                rotation,
+                bool(large),
+                bool(sweep),
+                x,
+                y,
+            ):
+                operations.append(
+                    f"{flip(control1[0], control1[1])} {flip(control2[0], control2[1])} "
+                    f"{flip(end[0], end[1])} c"
+                )
+            current = (x, y)
         elif command == "Z":
             operations.append("h")
             current = start

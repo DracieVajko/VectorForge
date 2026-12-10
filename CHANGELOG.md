@@ -21,6 +21,7 @@ All notable changes to this project are documented here. Format based on Keep a 
   (desktop smoke test still required). The shell waits for a real `/health`
   response and logs sidecar stdout/stderr under the app data directory.
 - All runtime paths are centralised in `app/paths.py`: temp uploads, logs, models and projects live under one app data folder, and Tesseract is found without editing PATH (`VECTORFORGE_TESSERACT` overrides it).
+- Arc path commands (`A`) are now exported: an endpoint arc is converted to cubic Béziers in `formats/paths.py` and used by the PDF/EPS operator builder and the transform baker, instead of failing PDF export after a successful import.
 - Multi-file model manifests: `ModelFile(path, url, sha256, size_bytes)` entries are downloaded, resumed and verified as a unit; single-file manifests still work. A bad checksum in any file leaves no installed model.
 - Real font matching is visual, not width-only: candidate fonts are shortlisted by advance width and re-ranked by rendered glyph overlap with the OCR crop; `font_family` on the reconstruct request overrides the match with an exact installed family. Tesseract is discovered from common install locations without PATH edits.
 - Settings survive a restart via versioned `localStorage`, validated against

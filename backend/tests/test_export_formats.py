@@ -83,6 +83,20 @@ class TestBaking:
             6.0,
         ]
 
+    def test_arc_is_converted_to_cubics(self) -> None:
+        from app.formats.paths import arc_to_cubics
+
+        cubics = arc_to_cubics(0.0, 0.0, 50.0, 50.0, 0.0, False, True, 100.0, 0.0)
+        assert cubics
+        assert cubics[-1][2] == pytest.approx((100.0, 0.0), abs=1e-6)
+
+    def test_pdf_export_accepts_an_arc(self) -> None:
+        from app.export.pdf import path_to_pdf_ops
+
+        ops = path_to_pdf_ops("M 0 0 A 50 50 0 0 1 100 0", 100)
+        assert any(op.endswith(" c") for op in ops)
+        assert not any("A" in op for op in ops)
+
     def test_circle_becomes_four_cubics(self) -> None:
         path = circle_to_path(0.0, 0.0, 10.0, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         assert path.startswith("M 10 0")
@@ -313,7 +327,7 @@ class TestPdfOps:
 
     def test_unsupported_command_raises(self) -> None:
         with pytest.raises(PdfError):
-            path_to_pdf_ops("M 0 0 A 1 1 0 0 1 5 5", 100.0)
+            path_to_pdf_ops("M 0 0 X 1 1", 100.0)
 
 
 class TestPdfExport:

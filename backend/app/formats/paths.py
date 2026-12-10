@@ -172,11 +172,117 @@ def path_numbers(data: str) -> list[float]:
     return values
 
 
+def arc_to_cubics(
+    x0: float,
+    y0: float,
+    rx: float,
+    ry: float,
+    rotation_deg: float,
+    large_arc: bool,
+    sweep: bool,
+    x: float,
+    y: float,
+) -> list[tuple[tuple[float, float], tuple[float, float], tuple[float, float]]]:
+    """SVG endpoint arc as cubic Béziers: (control1, control2, end) triples.
+
+    Implements the SVG 1.1 appendix F.6 conversion (endpoint to center
+    parameterization) and splits the sweep into segments of at most 90
+    degrees. Degenerate radii fall back to a straight line, as the spec says.
+    """
+    import math
+
+    if (x0, y0) == (x, y):
+        return []
+    rx, ry = abs(rx), abs(ry)
+    if rx < 1e-12 or ry < 1e-12:
+        return [((x0, y0), (x, y), (x, y))]
+
+    phi = math.radians(rotation_deg % 360.0)
+    cos_phi, sin_phi = math.cos(phi), math.sin(phi)
+
+    dx2, dy2 = (x0 - x) / 2.0, (y0 - y) / 2.0
+    x1p = cos_phi * dx2 + sin_phi * dy2
+    y1p = -sin_phi * dx2 + cos_phi * dy2
+
+    # Scale up radii too small to span the endpoints.
+    lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+    if lam > 1.0:
+        scale = math.sqrt(lam)
+        rx *= scale
+        ry *= scale
+
+    numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p
+    denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+    factor = math.sqrt(max(0.0, numerator / denominator)) if denominator else 0.0
+    if large_arc == sweep:
+        factor = -factor
+    cxp = factor * rx * y1p / ry
+    cyp = -factor * ry * x1p / rx
+
+    cx = cos_phi * cxp - sin_phi * cyp + (x0 + x) / 2.0
+    cy = sin_phi * cxp + cos_phi * cyp + (y0 + y) / 2.0
+
+    def angle(ux: float, uy: float, vx: float, vy: float) -> float:
+        dot = ux * vx + uy * vy
+        norm = math.hypot(ux, uy) * math.hypot(vx, vy)
+        value = max(-1.0, min(1.0, dot / norm)) if norm else 0.0
+        result = math.acos(value)
+        return -result if ux * vy - uy * vx < 0 else result
+
+    theta1 = angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry)
+    delta = angle(
+        (x1p - cxp) / rx,
+        (y1p - cyp) / ry,
+        (-x1p - cxp) / rx,
+        (-y1p - cyp) / ry,
+    )
+    if not sweep and delta > 0:
+        delta -= 2.0 * math.pi
+    elif sweep and delta < 0:
+        delta += 2.0 * math.pi
+
+    segments = max(1, math.ceil(abs(delta) / (math.pi / 2.0)))
+    step = delta / segments
+    kappa = 4.0 / 3.0 * math.tan(step / 4.0)
+
+    def point(t: float) -> tuple[float, float]:
+        cos_t, sin_t = math.cos(t), math.sin(t)
+        return (
+            cx + rx * cos_t * cos_phi - ry * sin_t * sin_phi,
+            cy + rx * cos_t * sin_phi + ry * sin_t * cos_phi,
+        )
+
+    def derivative(t: float) -> tuple[float, float]:
+        cos_t, sin_t = math.cos(t), math.sin(t)
+        return (
+            -rx * sin_t * cos_phi - ry * cos_t * sin_phi,
+            -rx * sin_t * sin_phi + ry * cos_t * cos_phi,
+        )
+
+    cubics = []
+    t = theta1
+    for _ in range(segments):
+        p0 = point(t)
+        p3 = point(t + step)
+        d0 = derivative(t)
+        d1 = derivative(t + step)
+        cubics.append(
+            (
+                (p0[0] + kappa * d0[0], p0[1] + kappa * d0[1]),
+                (p3[0] - kappa * d1[0], p3[1] - kappa * d1[1]),
+                p3,
+            )
+        )
+        t += step
+    return cubics
+
+
 __all__ = [
     "KAPPA",
     "Point",
     "Transform",
     "apply_transform",
+    "arc_to_cubics",
     "circle_to_path",
     "commands_to_path",
     "ellipse_to_path",

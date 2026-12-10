@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import SidecarConfig
+from app.config import SidecarConfig
 from app.engines.vectorize import find_cli_executable
 from app.main import create_app
 

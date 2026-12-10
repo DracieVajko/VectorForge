@@ -28,7 +28,7 @@ def check(name: str, fn) -> None:
 
 
 print("== 1. document persistence ==")
-from app.core.projects import ProjectStore  # noqa: E402
+from app.projects.store import ProjectStore  # noqa: E402
 from app.formats.document import ProjectDocument, VectorObject  # noqa: E402
 from app.formats.vfd import read_vfd, write_vfd  # noqa: E402
 

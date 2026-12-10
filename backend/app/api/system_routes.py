@@ -18,7 +18,7 @@ from app.api.schemas import (
     ProvidersResponse,
     WorkflowValidationResponse,
 )
-from app.core.config import SidecarConfig
+from app.config import SidecarConfig
 from app.core.registry import registry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.models.catalog import ModelCatalog

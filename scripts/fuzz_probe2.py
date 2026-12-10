@@ -361,7 +361,7 @@ check("null fallback normalised", routing_null_fallback)
 print("== 7. HTTP API ==")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core.config import SidecarConfig  # noqa: E402
+from app.config import SidecarConfig  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 TOKEN = "probe-token-0123456789"

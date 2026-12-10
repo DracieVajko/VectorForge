@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from app.core.projects import (
+from app.formats.document import ProjectDocument, VectorObject
+from app.projects.store import (
     InvalidProjectIdError,
     ProjectNotFoundError,
     ProjectStorageError,
@@ -14,7 +15,6 @@ from app.core.projects import (
     ProjectValidationError,
     validate_project_id,
 )
-from app.formats.document import ProjectDocument, VectorObject
 
 
 class TestProjectStore:

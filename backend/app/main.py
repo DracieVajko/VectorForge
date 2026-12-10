@@ -25,10 +25,10 @@ from app.api.ocr_routes import register_ocr_routes
 from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
 from app.api.system_routes import register_system_routes
-from app.core.config import SidecarConfig
-from app.core.projects import ProjectStore
+from app.config import SidecarConfig
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.manager import ModelManager
+from app.projects.store import ProjectStore
 from app.providers.routing import RoutingError, RoutingTable
 
 

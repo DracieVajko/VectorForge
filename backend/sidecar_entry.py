@@ -19,7 +19,7 @@ import sys
 def main() -> int:
     import uvicorn
 
-    from app.core.config import SidecarConfig
+    from app.config import SidecarConfig
     from app.main import create_app
 
     config = SidecarConfig.from_env()

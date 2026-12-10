@@ -219,6 +219,26 @@ class TestHardware:
         assert profile.ram_gb >= 0.0
         assert any(runtime.name == "cuda" for runtime in profile.runtimes)
 
+    def test_static_detection_is_cached(self, monkeypatch) -> None:
+        from app.models import hardware
+
+        calls = {"gpus": 0, "runtimes": 0}
+        hardware.clear_hardware_cache()
+        monkeypatch.setattr(
+            hardware, "_detect_gpus", lambda: calls.__setitem__("gpus", calls["gpus"] + 1) or ()
+        )
+        monkeypatch.setattr(
+            hardware,
+            "detect_runtimes",
+            lambda: calls.__setitem__("runtimes", calls["runtimes"] + 1) or (),
+        )
+        try:
+            hardware.detect_hardware()
+            hardware.detect_hardware()
+            assert calls == {"gpus": 1, "runtimes": 1}
+        finally:
+            hardware.clear_hardware_cache()
+
     def test_runtime_discovery_uses_real_tools(self) -> None:
         from app.models.hardware import detect_runtimes
 

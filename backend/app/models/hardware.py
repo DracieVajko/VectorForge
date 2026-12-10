@@ -14,7 +14,8 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 
 from app.models.catalog import ModelManifest
@@ -205,8 +206,26 @@ def detect_runtimes(
     return tuple(runtimes)
 
 
+@lru_cache(maxsize=1)
+def _hardware_without_storage() -> HardwareProfile:
+    """CPU, RAM, GPUs and runtimes: expensive (subprocesses), stable per process."""
+    return HardwareProfile(
+        cpu=platform.processor() or platform.machine() or "unknown",
+        cores=os.cpu_count() or 1,
+        ram_gb=_total_ram_gb(),
+        gpus=_detect_gpus(),
+        npu=False,  # detection arrives with the runtime backends (Phase 3)
+        runtimes=detect_runtimes(),
+    )
+
+
 def detect_hardware(storage_path: str | Path | None = None) -> HardwareProfile:
-    """Detect the local hardware profile (never raises)."""
+    """Detect the local hardware profile (never raises).
+
+    The static parts are cached: probing PowerShell, nvidia-smi, rocm-smi and
+    the runtime packages on every /hardware or /models request was seconds of
+    latency. Free disk space is cheap and still measured each call.
+    """
     free = 0.0
     try:
         target = Path(storage_path) if storage_path else Path.home()
@@ -216,15 +235,13 @@ def detect_hardware(storage_path: str | Path | None = None) -> HardwareProfile:
     except OSError:
         pass
 
-    return HardwareProfile(
-        cpu=platform.processor() or platform.machine() or "unknown",
-        cores=os.cpu_count() or 1,
-        ram_gb=_total_ram_gb(),
-        gpus=_detect_gpus(),
-        npu=False,  # detection arrives with the runtime backends (Phase 3)
-        storage_free_gb=free,
-        runtimes=detect_runtimes(),
-    )
+    base = _hardware_without_storage()
+    return replace(base, storage_free_gb=free)
+
+
+def clear_hardware_cache() -> None:
+    """Drop the cached profile (after a driver install or in tests)."""
+    _hardware_without_storage.cache_clear()
 
 
 def compatible_models(

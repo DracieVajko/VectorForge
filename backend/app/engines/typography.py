@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 class FontError(Exception):
@@ -102,12 +103,57 @@ def score_font(font_path: str | Path, region: FontRegion) -> float:
     return abs(expected - region.width) / region.width
 
 
+def text_mask(crop: Image.Image) -> Image.Image:
+    """Binary text mask from a cropped OCR region, whichever polarity it has."""
+    gray = ImageOps.autocontrast(crop.convert("L"))
+    width, height = gray.size
+    corners = [
+        gray.getpixel((x, y))
+        for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))
+    ]
+    light_background = sum(corners) / len(corners) >= 128
+    return gray.point(lambda value: 255 if (value < 128) == light_background else 0)
+
+
+def visual_font_score(font_path: str | Path, text: str, crop: Image.Image) -> float:
+    """1 - IoU between the OCR glyph mask and this font rendered at the same size.
+
+    Width alone picks decorative fonts that happen to have the same advance.
+    Comparing the actual glyph shapes against the pixels is the local,
+    offline way to identify a real font; lower is better.
+    """
+    target = text_mask(crop)
+    if not target.getbbox() or not text.strip():
+        return 1.0
+    size = max(8, round(crop.height * 1.25))
+    try:
+        font = ImageFont.truetype(str(font_path), size)
+    except (OSError, ValueError):
+        return 1.0
+    probe = Image.new("L", (max(1, crop.width * 2), max(1, crop.height * 3)), 0)
+    ImageDraw.Draw(probe).text((0, 0), text, font=font, fill=255)
+    box = probe.getbbox()
+    if not box:
+        return 1.0
+    rendered = probe.crop(box).resize(crop.size).point(lambda value: 255 if value >= 96 else 0)
+    rendered_pixels = list(rendered.getdata())
+    target_pixels = list(target.getdata())
+    intersection = sum(1 for a, b in zip(rendered_pixels, target_pixels) if a and b)
+    union = sum(1 for a, b in zip(rendered_pixels, target_pixels) if a or b)
+    return 1.0 - intersection / union if union else 1.0
+
+
 def rank_fonts(
-    region: FontRegion, font_paths: Iterable[str | Path]
+    region: FontRegion,
+    font_paths: Iterable[str | Path],
+    crop: Image.Image | None = None,
 ) -> list[tuple[Path, float]]:
     """Rank candidate fonts for an observed text region, best first.
 
-    Unreadable fonts are skipped, never guessed at.
+    A width prefilter keeps the cheapest 24 candidates; when a pixel crop is
+    supplied, the shortlist is re-ranked by rendered glyph overlap so the
+    result is a real font match rather than a width coincidence. Unreadable
+    fonts are skipped, never guessed at.
     """
     scored: list[tuple[Path, float]] = []
     for font_path in font_paths:
@@ -116,7 +162,18 @@ def rank_fonts(
         except FontError:
             continue
     scored.sort(key=lambda item: item[1])
-    return scored
+    if crop is None:
+        return scored
+
+    visual: list[tuple[Path, float]] = []
+    for path, width_score in scored[:24]:
+        try:
+            match = visual_font_score(path, region.text, crop)
+        except (FontError, OSError, ValueError):
+            match = 1.0
+        visual.append((path, 0.75 * match + 0.25 * width_score))
+    visual.sort(key=lambda item: item[1])
+    return visual
 
 FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc"})
 

@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 483 backend tests, 27 UI tests, 19 verification
+Status at the time of writing: 485 backend tests, 27 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -201,9 +201,13 @@ history.
 - Keep Tesseract as fallback; add PaddleOCR and a VLM (Qwen-VL class) through
   the provider layer.
 - Separate text detection, text content, geometry, font matching and semantic
-  role. Never replace brand lettering with a similar font automatically; make
-  it a user choice with a preview.
-- Expose language selection in the OCR request.
+  role. **Local real-font matching is in place**: Tesseract is found without
+  PATH edits, candidate fonts are shortlisted by width and re-ranked by the IoU
+  of their rendered glyphs against the OCR crop, and `font_family` overrides
+  the match when the exact face is known. Never replace brand lettering with a
+  similar font automatically; make it a user choice with a preview.
+- Expose language selection in the OCR request. **Open**.
+- Recognise text on curves/circles, not only horizontal rows. **Open**.
 
 ### P2.3 Workflow jobs
 

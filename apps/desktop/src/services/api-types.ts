@@ -737,6 +737,11 @@ export interface components {
              */
             min_color_share: number;
             /**
+             * Font Family
+             * @description installed font family to use for OCR text replacement instead of visual matching
+             */
+            font_family?: string | null;
+            /**
              * Fill
              * @description Merge shapes into one compound path with even-odd holes and fill it
              * @default false

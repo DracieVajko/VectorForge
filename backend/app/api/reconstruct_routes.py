@@ -44,6 +44,7 @@ def register_reconstruct_routes(app: FastAPI) -> None:
                     smoothing=payload.smoothing,
                     ocr_text=payload.ocr_text,
                     min_color_share=payload.min_color_share,
+                    font_family=payload.font_family,
                 )
                 return ReconstructResponse(
                     svg=colour_result.svg,

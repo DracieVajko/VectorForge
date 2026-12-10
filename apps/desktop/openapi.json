@@ -1744,6 +1744,18 @@
             "description": "rare colour entries below this share are folded into a nearby colour",
             "default": 0.002
           },
+          "font_family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Family",
+            "description": "installed font family to use for OCR text replacement instead of visual matching"
+          },
           "fill": {
             "type": "boolean",
             "title": "Fill",

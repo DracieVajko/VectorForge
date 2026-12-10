@@ -109,6 +109,7 @@ export default function VectorCanvas() {
   const [transparent, setTransparent] = useState(false);
   const [gradients, setGradients] = useState(true);
   const [ocrText, setOcrText] = useState(false);
+  const [fontFamily, setFontFamily] = useState("");
   const [smoothing, setSmoothing] = useState(50);
   const [exporting, setExporting] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -249,6 +250,7 @@ export default function VectorCanvas() {
         gradients,
         smoothing: smoothing / 100,
         ocr_text: ocrText,
+        font_family: fontFamily || undefined,
       });
 
       let layers: Shape[];
@@ -437,6 +439,15 @@ export default function VectorCanvas() {
               <input type="checkbox" checked={ocrText} onChange={(e) => setOcrText(e.target.checked)} className="accent-[var(--vf-accent)]" />
               text → font
             </label>
+            {ocrText && (
+              <input
+                value={fontFamily}
+                onChange={(e) => setFontFamily(e.target.value)}
+                placeholder="font family (auto)"
+                title="Override the font matcher with an exact installed family name"
+                className="w-32 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs"
+              />
+            )}
           </>
         )}
 

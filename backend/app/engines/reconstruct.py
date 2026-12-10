@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
 from app.engines.vectorize import VectorizeError, reconstruct_contours
-from app.formats.image import ImageError, image_info
+from app.formats.image import ImageError, image_info, load_image
 from app.paths import temp_dir as app_temp_dir
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -192,11 +192,15 @@ def reconstruct_base64(
     return reconstruct_bytes(decode_base64_image(payload), options)
 
 
-def _text_replacements(path: Path) -> tuple[list[tuple[int, int, int, int]], str]:
+def _text_replacements(
+    path: Path, font_family: str | None = None
+) -> tuple[list[tuple[int, int, int, int]], str]:
     """Find small ordinary text and turn it into real font elements.
 
     Returns the boxes to blank before tracing and the SVG ``<text>`` markup
     that replaces them. Custom or large lettering is left to the tracer.
+    ``font_family`` skips the (best-effort) visual font match when the caller
+    knows the real face.
     """
     from xml.sax.saxutils import escape
 
@@ -216,26 +220,37 @@ def _text_replacements(path: Path) -> tuple[list[tuple[int, int, int, int]], str
     if not regions:
         return [], ""
     fonts = system_font_paths()
-    if not fonts:
+    if not fonts and not font_family:
         return [], ""
-    image_height = image_info(path).height
+    with load_image(path) as image:
+        image_height = image.height
+        crops: list = []
+        for region in regions:
+            left = max(0, region.x)
+            top = max(0, region.y)
+            right = min(image.width, region.x + region.width)
+            bottom = min(image.height, region.y + region.height)
+            crops.append(image.crop((left, top, right, bottom)) if right > left and bottom > top else None)
 
     boxes: list[tuple[int, int, int, int]] = []
     markup: list[str] = []
-    for region in regions:
+    for region, crop in zip(regions, crops, strict=False):
         if not is_plain_text(region, image_height):
             continue
         observed = FontRegion(
             text=region.text, width=float(region.width), height=float(region.height)
         )
-        ranked = rank_fonts(observed, fonts)
-        if not ranked:
-            continue
-        font_path, _score = ranked[0]
-        try:
-            family = read_font_info(font_path).family
-        except FontError:
-            family = font_path.stem
+        if font_family:
+            family = font_family
+        else:
+            ranked = rank_fonts(observed, fonts, crop=crop)
+            if not ranked:
+                continue
+            font_path, _score = ranked[0]
+            try:
+                family = read_font_info(font_path).family
+            except FontError:
+                family = font_path.stem
         size = max(6.0, region.height * 1.15)
         baseline = region.y + region.height * 0.9
         boxes.append((region.x, region.y, region.width, region.height))
@@ -263,6 +278,7 @@ def reconstruct_color_bytes(
     smoothing: float | None = None,
     ocr_text: bool = False,
     min_color_share: float = 0.002,
+    font_family: str | None = None,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
@@ -289,7 +305,9 @@ def reconstruct_color_bytes(
             if "cannot read image" in message:
                 message = "the uploaded file is not a readable PNG, JPEG or WEBP image"
             raise ReconstructionError(message) from exc
-        erase_regions, text_markup = _text_replacements(path) if ocr_text else ([], "")
+        erase_regions, text_markup = (
+            _text_replacements(path, font_family) if ocr_text else ([], "")
+        )
         try:
             return trace_colors(
                 path,

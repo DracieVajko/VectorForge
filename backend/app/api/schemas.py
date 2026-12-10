@@ -265,6 +265,10 @@ class ReconstructRequest(BaseModel):
         le=0.5,
         description="rare colour entries below this share are folded into a nearby colour",
     )
+    font_family: str | None = Field(
+        default=None,
+        description="installed font family to use for OCR text replacement instead of visual matching",
+    )
     fill: bool = Field(
         default=False,
         description="Merge shapes into one compound path with even-odd holes and fill it",

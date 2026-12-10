@@ -24,14 +24,15 @@ def make_font(
     path: Path,
     family: str = "Test Sans",
     advances: dict[str, int] | None = None,
+    glyph_width: int = 500,
 ) -> Path:
     """Create a minimal valid TTF with known glyph advances."""
     advances = advances or {"space": 500, "A": 600, "B": 700}
     pen = TTGlyphPen(None)
     pen.moveTo((0, 0))
     pen.lineTo((0, 700))
-    pen.lineTo((500, 700))
-    pen.lineTo((500, 0))
+    pen.lineTo((glyph_width, 700))
+    pen.lineTo((glyph_width, 0))
     pen.closePath()
     glyph = pen.glyph()
 
@@ -87,6 +88,20 @@ class TestMatching:
         # height 1000 -> size 1000 px -> "AB" = 1300 px wide
         region = FontRegion(text="AB", width=1300.0, height=1000.0)
         assert score_font(font_path, region) == pytest.approx(0.0)
+
+    def test_visual_match_prefers_the_rendered_font(self, tmp_path: Path) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        correct = make_font(tmp_path / "wide.ttf", "Wide Sans", glyph_width=500)
+        wrong = make_font(tmp_path / "narrow.ttf", "Narrow Sans", glyph_width=120)
+        image = Image.new("RGB", (240, 120), "white")
+        ImageDraw.Draw(image).text(
+            (5, 5), "AB", font=ImageFont.truetype(str(correct), 100), fill="black"
+        )
+        region = FontRegion(text="AB", width=240.0, height=120.0)
+
+        ranked = rank_fonts(region, [wrong, correct], crop=image)
+        assert ranked[0][0] == correct
 
     def test_wrong_width_scores_positive(self, font_path: Path) -> None:
         region = FontRegion(text="AB", width=2600.0, height=1000.0)

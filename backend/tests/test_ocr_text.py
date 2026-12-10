@@ -52,7 +52,10 @@ def test_erased_region_is_not_traced_and_text_markup_is_kept(tmp_path: Path) -> 
 def test_ocr_text_option_appends_text_instead_of_tracing(monkeypatch) -> None:
     monkeypatch.setattr(
         "app.engines.reconstruct._text_replacements",
-        lambda path: ([(80, 80, 20, 20)], '<text x="80" y="95">HI</text>'),
+        lambda path, font_family=None: (
+            [(80, 80, 20, 20)],
+            '<text x="80" y="95">HI</text>',
+        ),
     )
     result = reconstruct_color_bytes(_png(_two_squares()), max_side=160, ocr_text=True)
     assert '<text x="80" y="95">HI</text>' in result.svg

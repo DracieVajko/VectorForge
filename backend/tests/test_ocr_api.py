@@ -113,6 +113,30 @@ def test_non_image_payload_is_422_not_500(monkeypatch, tmp_path) -> None:
     assert response.status_code == 422
 
 
+def test_font_override_is_used_in_text_markup(monkeypatch, tmp_path: Path) -> None:
+    from PIL import Image
+
+    from app.engines import reconstruct as engine
+    from app.engines.ocr import TextRegion
+
+    class FakeOcr:
+        def is_available(self) -> bool:
+            return True
+
+        def recognize(self, image_path: str | Path) -> list[TextRegion]:
+            return [TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=0.9)]
+
+    monkeypatch.setattr("app.engines.ocr.TesseractOcr", FakeOcr)
+    image_path = tmp_path / "text.png"
+    Image.new("RGB", (120, 60), "white").save(image_path)
+
+    boxes, markup = engine._text_replacements(image_path, "My Exact Font")
+
+    assert len(boxes) == 1
+    assert 'font-family="My Exact Font"' in markup
+    assert ">HELLO</text>" in markup
+
+
 @pytest.mark.skipif(not TesseractOcr().is_available(), reason="Tesseract not installed")
 def test_real_tesseract_reads_the_sample_tagline(tmp_path) -> None:
     sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "Gemini_Generated_Image_lhj5xelhj5xelhj5.jpeg"

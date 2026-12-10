@@ -482,6 +482,13 @@ export interface components {
             relationships?: components["schemas"]["ProjectRelationshipOut"][];
             /** Constraints */
             constraints?: components["schemas"]["ProjectConstraintOut"][];
+            /**
+             * Annotations
+             * @default []
+             */
+            annotations?: {
+                [key: string]: unknown;
+            }[];
         } & {
             [key: string]: unknown;
         };

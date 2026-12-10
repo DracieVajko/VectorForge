@@ -124,19 +124,65 @@ interface SettingsState {
   reset: (id: string) => void;
 }
 
-const initialValues = Object.fromEntries(SETTINGS.map((s) => [s.id, s.defaultValue]));
+const STORAGE_KEY = "vectorforge.settings.v1";
+const LEVELS: SettingsLevel[] = ["basic", "advanced", "expert"];
+const defaults = Object.fromEntries(SETTINGS.map((s) => [s.id, s.defaultValue]));
+
+function readPersisted(): { level?: unknown; values?: unknown } {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as { level?: unknown; values?: unknown }) : {};
+  } catch {
+    return {};
+  }
+}
+
+function validatedValues(raw: unknown): Record<string, SettingValue> {
+  const values = { ...defaults };
+  if (!raw || typeof raw !== "object") return values;
+  for (const definition of SETTINGS) {
+    const candidate = (raw as Record<string, unknown>)[definition.id];
+    if (typeof candidate === typeof definition.defaultValue) {
+      values[definition.id] = candidate as SettingValue;
+    }
+  }
+  return values;
+}
+
+function persist(level: SettingsLevel, values: Record<string, SettingValue>): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, level, values }));
+  } catch {
+    // Private browsing or a full quota must not break the settings dialog.
+  }
+}
+
+const persisted = readPersisted();
+const initialLevel: SettingsLevel = LEVELS.includes(persisted.level as SettingsLevel)
+  ? (persisted.level as SettingsLevel)
+  : "basic";
+const initialValues = validatedValues(persisted.values);
 
 export const useSettings = create<SettingsState>((set) => ({
-  level: "basic",
+  level: initialLevel,
   values: initialValues,
-  setLevel: (level) => set({ level }),
+  setLevel: (level) =>
+    set((state) => {
+      persist(level, state.values);
+      return { level };
+    }),
   setValue: (id, value) =>
-    set((state) => ({ values: { ...state.values, [id]: value } })),
+    set((state) => {
+      const values = { ...state.values, [id]: value };
+      persist(state.level, values);
+      return { values };
+    }),
   reset: (id) =>
     set((state) => {
-      const def = SETTINGS.find((s) => s.id === id);
-      return def
-        ? { values: { ...state.values, [id]: def.defaultValue } }
-        : { values: state.values };
+      const definition = SETTINGS.find((s) => s.id === id);
+      if (!definition) return { values: state.values };
+      const values = { ...state.values, [id]: definition.defaultValue };
+      persist(state.level, values);
+      return { values };
     }),
 }));

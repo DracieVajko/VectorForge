@@ -18,8 +18,12 @@ All notable changes to this project are documented here. Format based on Keep a 
   path validation and Install/Remove buttons in the dialog.
 - Sidecar hardening: request bodies above 32 MB get HTTP 413 before base64
   decoding, and the Tauri shell now declares a strict Content Security Policy
-  (desktop smoke test still required).
-- Desktop UI tests: Vitest + Testing Library (jsdom) with 24 tests for the sidecar client, dialog, status bar, scene composition, geometry bounds, store colour edits and model actions. `npm test` is part of the 19-suite verification and of the CI frontend job.
+  (desktop smoke test still required). The shell waits for a real `/health`
+  response and logs sidecar stdout/stderr to a local file.
+- Settings survive a restart via versioned `localStorage`, validated against
+  the settings schema; annotations now round-trip through `ProjectDocument`,
+  the project API and `.vfd`.
+- Desktop UI tests: Vitest + Testing Library (jsdom) with 27 tests for the sidecar client, dialog, status bar, scene composition, geometry bounds, store colour edits, model actions and settings persistence. `npm test` is part of the 19-suite verification and of the CI frontend job.
 - Primitive safety: circle/ellipse fits must enclose at least 90% of the fitted area and leave no large angular gap, so a thin interrupted arc no longer becomes a filled disc (fixed a 28.6 -> 9.6 MAE case).
 - Spatial background: a scanline flood fill masks background pixels through smooth colour steps and stops at sharp edges; enclosed counters remain drawable and background-coloured shadows no longer punch holes.
 - Fidelity harness now reports Edge F1 and Leak beside MAE; corpus mean MAE 6.14, Edge F1 0.948 and 0% leak (vtracer 4.87 / 0.986 / 4.73%). Two-tone line art is quantized with twice the palette entries before merging (otl2h MAE 9.56 -> 2.53 with the same two layers). Colour traces default to `design_passes=false`, which removed the cracks that the mono snap opened between layers (`a pr` F1 0.742 -> 0.921). Corner splitting is measured on the dense contour, so right and acute corners stay hard while rounded arcs stay smooth.

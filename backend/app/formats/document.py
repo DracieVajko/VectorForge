@@ -282,6 +282,7 @@ class ProjectDocument:
     objects: dict[str, VectorObject] = field(default_factory=dict)
     relationships: dict[str, Relationship] = field(default_factory=dict)
     constraints: dict[str, ConstraintRecord] = field(default_factory=dict)
+    annotations: list[AnnotationRecord] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
 
     def add_object(self, obj: VectorObject) -> None:
@@ -323,6 +324,12 @@ class ProjectDocument:
                     problems.append(
                         f"constraint {con.constraint_id!r}: object {object_id!r} does not exist"
                     )
+        for annotation in self.annotations:
+            if annotation.object_id not in self.objects:
+                problems.append(
+                    f"annotation {annotation.annotation_id!r}: object "
+                    f"{annotation.object_id!r} does not exist"
+                )
         return problems
 
     def to_dict(self) -> dict[str, Any]:
@@ -333,6 +340,7 @@ class ProjectDocument:
             "objects": [o.to_dict() for o in self.objects.values()],
             "relationships": [r.to_dict() for r in self.relationships.values()],
             "constraints": [c.to_dict() for c in self.constraints.values()],
+            "annotations": [a.to_dict() for a in self.annotations],
         }
 
     @classmethod
@@ -358,4 +366,8 @@ class ProjectDocument:
             if con.constraint_id in document.constraints:
                 raise DocumentError(f"duplicate constraint id: {con.constraint_id!r}")
             document.constraints[con.constraint_id] = con
+        for raw in _collection(data, "annotations"):
+            document.annotations.append(
+                AnnotationRecord.from_dict(_entry(raw, "annotation"))
+            )
         return document

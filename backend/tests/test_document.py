@@ -159,6 +159,25 @@ class TestValidation:
 
 
 class TestAnnotations:
+    def test_document_roundtrip_keeps_annotations(self) -> None:
+        document = ProjectDocument(project_id="p")
+        document.add_object(VectorObject(object_id="obj-1", type="primitive"))
+        document.annotations.append(
+            AnnotationRecord(annotation_id="ann-1", object_id="obj-1", action="move")
+        )
+        assert document.validate() == []
+
+        restored = ProjectDocument.from_dict(document.to_dict())
+        assert [a.annotation_id for a in restored.annotations] == ["ann-1"]
+        assert restored.annotations[0].action == "move"
+
+    def test_annotation_must_reference_an_existing_object(self) -> None:
+        document = ProjectDocument(project_id="p")
+        document.annotations.append(
+            AnnotationRecord(annotation_id="ann-1", object_id="ghost", action="move")
+        )
+        assert any("ghost" in problem for problem in document.validate())
+
     def test_jsonl_roundtrip(self) -> None:
         records = [
             AnnotationRecord(

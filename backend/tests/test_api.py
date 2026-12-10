@@ -289,6 +289,36 @@ class TestProjectsApi:
         assert stored["objects"][0]["object_id"] == "o1"
         assert stored["objects"][0]["future_field"] == {"nested": True}
 
+    def test_document_contract_keeps_annotation_history(self, tmp_path: Path) -> None:
+        client = self.make_project_client(tmp_path)
+        project_id = client.post(
+            "/api/v1/projects", headers=AUTH, json={"name": "Annotations"}
+        ).json()["project_id"]
+        document = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        document["objects"].append(
+            {"object_id": "o1", "type": "primitive", "geometry": {"type": "circle", "r": 2}}
+        )
+        document["annotations"] = [
+            {
+                "annotation_id": "ann-1",
+                "object_id": "o1",
+                "action": "move",
+                "previous_value": None,
+                "new_value": [3, 4],
+                "timestamp": "now",
+                "source_stage": "annotation",
+                "note": "",
+                "training_eligible": True,
+            }
+        ]
+        assert (
+            client.put(f"/api/v1/projects/{project_id}", headers=AUTH, json=document).status_code
+            == 200
+        )
+        stored = client.get(f"/api/v1/projects/{project_id}", headers=AUTH).json()
+        assert stored["annotations"][0]["annotation_id"] == "ann-1"
+        assert stored["annotations"][0]["training_eligible"] is True
+
     def test_missing_project_returns_404(self, tmp_path: Path) -> None:
         client = self.make_project_client(tmp_path)
         assert client.get("/api/v1/projects/prj-missing", headers=AUTH).status_code == 404

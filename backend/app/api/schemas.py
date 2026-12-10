@@ -188,6 +188,7 @@ class ProjectDocumentOut(BaseModel):
     objects: list[ProjectObjectOut] = Field(default_factory=list)
     relationships: list[ProjectRelationshipOut] = Field(default_factory=list)
     constraints: list[ProjectConstraintOut] = Field(default_factory=list)
+    annotations: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ExportFormatOut(BaseModel):

@@ -9,7 +9,8 @@
 //! NOTE: this file cannot be compiled on machines without MSVC build tools
 //! (see docs/superpowers/plans); CI verifies it on GitHub runners.
 
-use std::io;
+use std::fs::OpenOptions;
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -127,16 +128,37 @@ fn session_token() -> String {
     format!("{:016x}{:016x}", first.finish(), second.finish())
 }
 
-fn wait_for_port(port: u16, timeout: Duration) -> bool {
+fn health_response_is_ok(response: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(response);
+    text.starts_with("HTTP/1.1 200") && text.contains("\"status\":\"ok\"")
+}
+
+/// Wait for a real `/health` answer, not just an open TCP port.
+fn wait_for_health(port: u16, timeout: Duration) -> bool {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() {
-            return true;
+        if let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+            let request = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+            if stream.write_all(request).is_ok() {
+                let mut response = [0u8; 1024];
+                if let Ok(count) = stream.read(&mut response) {
+                    if health_response_is_ok(&response[..count]) {
+                        return true;
+                    }
+                }
+            }
         }
         std::thread::sleep(Duration::from_millis(150));
     }
     false
+}
+
+/// Sidecar diagnostics go to one append-only file instead of `/dev/null`.
+fn sidecar_log() -> Option<std::fs::File> {
+    let path = std::env::temp_dir().join("vectorforge-sidecar.log");
+    OpenOptions::new().create(true).append(true).open(path).ok()
 }
 
 /// Locate the bundled sidecar and geometry CLI beside the desktop binary.
@@ -194,9 +216,18 @@ pub fn start_sidecar() -> Option<SidecarHandle> {
     command
         .env("VECTORFORGE_HOST", "127.0.0.1")
         .env("VECTORFORGE_PORT", &port_arg)
-        .env("VECTORFORGE_SESSION_TOKEN", &token)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .env("VECTORFORGE_SESSION_TOKEN", &token);
+    match sidecar_log() {
+        Some(file) => {
+            command.stdout(Stdio::from(file));
+            if let Some(error_file) = sidecar_log() {
+                command.stderr(Stdio::from(error_file));
+            }
+        }
+        None => {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
     configure_child(&mut command);
     let child = command.spawn().ok()?;
 
@@ -205,10 +236,24 @@ pub fn start_sidecar() -> Option<SidecarHandle> {
         port,
         token,
     };
-    if wait_for_port(port, STARTUP_TIMEOUT) {
+    if wait_for_health(port, STARTUP_TIMEOUT) {
         Some(handle)
     } else {
         handle.shutdown();
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::health_response_is_ok;
+
+    #[test]
+    fn health_probe_requires_a_successful_json_answer() {
+        assert!(health_response_is_ok(
+            b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\",\"service\":\"vectorforge-sidecar\"}"
+        ));
+        assert!(!health_response_is_ok(b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"degraded\"}"));
+        assert!(!health_response_is_ok(b"HTTP/1.1 503 Service Unavailable\r\n\r\n"));
     }
 }

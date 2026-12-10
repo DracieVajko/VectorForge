@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 470 backend tests, 24 UI tests, 19 verification
+Status at the time of writing: 473 backend tests, 27 UI tests, 19 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -24,8 +24,9 @@ review follow-up are marked **done**.
 - **P1.3 Model Center lifecycle** is wired: install/remove endpoints, model-id
   path validation and UI action buttons with pending/error state.
 - **P1.5 (partial)** request bodies over 32 MB get HTTP 413 before base64
-  decoding, and the desktop shell now has a strict CSP. The sidecar `/health`
-  check and log capture are still open; a desktop smoke run is required before
+  decoding, and the desktop shell now has a strict CSP. `sidecar.rs` verifies
+  `/health` before declaring the backend ready and writes stdout/stderr to a
+  local log. The sidecar log path and the CSP need a desktop smoke run before
   release.
 
 ## P0 - data integrity and export (do first)
@@ -168,10 +169,13 @@ missing sidecar log file.
 ### P1.6 Settings and annotations persistence
 
 - Persist the settings store (theme, smoothing, colour count, recent files)
-  through `localStorage` with a versioned schema.
+  through `localStorage` with a versioned schema. **Done**: versioned values
+  are validated against the settings schema on load, unknown ids are ignored.
 - Add `annotations` to `ProjectDocument` and save/load them with `.vfd`; the
-  annotation editor currently keeps them in Zustand only.
-- Add a schema migration hook for future `.vfd` versions.
+  annotation editor currently keeps them in Zustand only. **Backend done**:
+  annotations round-trip through `to_dict`/`from_dict`, the project API and
+  `.vfd`; the UI still needs to push its annotation store into the project.
+- Add a schema migration hook for future `.vfd` versions. **Open**.
 
 **Acceptance.** Restart restores settings; a save/load cycle keeps annotation
 history.

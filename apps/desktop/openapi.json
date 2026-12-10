@@ -1311,6 +1311,14 @@
             },
             "type": "array",
             "title": "Constraints"
+          },
+          "annotations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Annotations"
           }
         },
         "additionalProperties": true,

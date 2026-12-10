@@ -30,12 +30,12 @@ reports:
 | akviyu | 7.58 | 2.28 | 0.917 | 0.996 | 0% | 0% |
 | lhj5xelh | 3.79 | 2.65 | 0.980 | 0.995 | 0% | 0% |
 | lv7qfblv | 2.24 | 1.47 | 0.815 | 0.971 | 0% | 0% |
-| otl2hpot | 9.56 | 3.77 | 0.849 | 0.999 | 0% | 0% |
+| otl2hpot | 2.60 | 3.77 | 0.995 | 0.999 | 0% | 0% |
 | rnlk3nrn | 4.93 | 3.13 | 0.973 | 0.987 | 0% | 0% |
 | slpn51sl | 1.73 | 1.69 | 0.985 | 0.997 | 0% | 0% |
 | IMG_9038 | 19.28 | 14.92 | 0.954 | 0.967 | 0% | 0% |
 | IMG_9039 | 20.67 | 14.52 | 0.932 | 0.979 | 0% | 0% |
-| **mean** | **7.53** | **4.87** | **0.918** | **0.986** | **0%** | **4.73%** |
+| **mean** | **7.00** | **4.87** | **0.929** | **0.986** | **0%** | **4.73%** |
 
 (vtracer run with its defaults; VectorForge with 16 palette colours, gradient
 detection and the spatial background mask. Each VectorForge row is one
@@ -56,23 +56,36 @@ detection and the spatial background mask. Each VectorForge row is one
 - `otl2hpot` used to be the worst sample (MAE 28.6). A 270-degree inner ring was
   fitted as a filled circle, painting over the whole plate. The primitive guard
   (a circle must enclose most of its fitted area and have no large angular gap)
-  plus the spatial background mask brought it to 9.56 and 0.849 F1.
+  plus the spatial background mask brought it to 9.56, and the line-art palette
+  boost (two neutral colours, light paper dominant) brought it to 2.60 - better
+  than vtracer's 3.77 with the same two output layers.
+- The worst remaining samples (`IMG_9038`, `IMG_9039`, `bababba5`) are dense
+  engraving-style artwork, where a 16-colour palette cannot represent the fine
+  grey structure. They improve with more colours (24 colours: `bababba5`
+  13.72 -> 12.30, `IMG_9039` 20.67 -> 19.65) at the cost of more layers; the
+  API exposes the choice.
 - The remaining gap on `a pr`/`lv7qfblv` is colour facets, not hairline cracks:
   a same-colour stroke experiment moved F1 from 0.742 to 0.744 only. Closing it
   needs per-region gradients or a larger palette, not a thicker stroke.
 
 ## Follow-ups this suggests
 
-1. Line-art mode: for images whose palette is essentially two colours with
-   thin strokes, keep more small rings (lower merge, no layer consolidation).
-2. Judge illustration-quality cases with this metric before/after each change;
+1. Line-art mode: implemented as the two-tone palette boost (dark ink on light
+   paper, two neutral colours >= 98%). `otl2h` now beats vtracer on MAE with the
+   same two layers.
+2. Illustration detail: per-region gradients or an adaptive palette for
+   gradient-rich artwork (`a pr`, `lv7qfblv`, `bababba5`). A larger palette
+   helps (24 colours: `a pr` 2.96 -> 1.85 MAE) at the cost of more layers.
+3. Centerline tracing for thin strokes (AutoTrace-style), the remaining model
+   gap versus outline tracing on hairline art.
+4. Judge illustration-quality cases with this metric before/after each change;
    the mono IoU suite alone cannot see colour loss.
 
 ## Survey of existing engines (December 2026)
 
 | Engine | Approach | What is worth borrowing |
 |---|---|---|
-| Potrace (GPL, C) | 1-bit bitmap -> optimal polygon -> Bézier with corner detection | `alphamax` corner control: a single 0..1.334 knob decides how eagerly corners become curves. We have corner splitting at 60 degrees but no user control. |
+| Potrace (GPL, C) | 1-bit bitmap -> optimal polygon -> Bézier with corner detection | `alphamax` corner control: ported as `corner_threshold`, a cosine threshold driven by the `smoothing` knob (25/60/140 degrees). |
 | AutoTrace (GPL, C) | Outline **and centerline** tracing | Centerline tracing for line art and handwriting: follow the middle of a stroke instead of outlining it. This is the right model for thin ink, where our outline trace produces fat blobs. |
 | VTracer (MIT, Rust) | Colour clustering + stacked or cut-out layers | Stacked vs cut-out as an explicit choice; `watershed` edge-aware clustering; adaptive black/white thresholding for uneven scans. |
 | Vecto (Rust) | Shared boundaries, geometry-first | Abutting regions with shared edges, so neighbouring fills cannot leave cracks. |

@@ -13,7 +13,7 @@ All notable changes to this project are documented here. Format based on Keep a 
 - Potrace-style corner control: `corner_threshold` is the cosine of the accepted turn angle (25 degrees at smoothing 0, 60 at 0.5, 140 at 1), exposed through the native CLI and the reconstruction API.
 - Primitive safety: circle/ellipse fits must enclose at least 90% of the fitted area and leave no large angular gap, so a thin interrupted arc no longer becomes a filled disc (fixed a 28.6 -> 9.6 MAE case).
 - Spatial background: a scanline flood fill masks background pixels through smooth colour steps and stops at sharp edges; enclosed counters remain drawable and background-coloured shadows no longer punch holes.
-- Fidelity harness now reports Edge F1 and Leak beside MAE; corpus mean MAE 7.53, Edge F1 0.918 and 0% leak (vtracer 4.87 / 0.986 / 4.73%).
+- Fidelity harness now reports Edge F1 and Leak beside MAE; corpus mean MAE 7.00, Edge F1 0.929 and 0% leak (vtracer 4.87 / 0.986 / 4.73%). Two-tone line art is quantized with twice the palette entries before merging (otl2h MAE 9.56 -> 2.60 with the same two layers).
 - Review hardening: shared `ExportError` base (`PdfError`/`EpsError`), typed project document in OpenAPI and the TS client with unknown fields preserved, shape validation for catalog/routing/model index JSON, `ProviderError` for transport failures, `VfdFormatError` for unreadable archives, split project validation/storage errors, and image validation on `/api/v1/ocr` (422 instead of 500).
 
 - Initial project scaffold (Phase 0): monorepo layout, documentation pack v0.1.0, Python sidecar skeleton, Rust geometry core skeleton, React desktop UI skeleton, VFD format module and tests.

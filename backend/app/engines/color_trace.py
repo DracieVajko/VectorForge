@@ -53,6 +53,36 @@ class ColorTraceResult:
     total_shapes: int = 0
 
 
+def _is_line_art(quantized: Image.Image) -> bool:
+    """True for dark ink on light paper: two neutral colours, light dominant.
+
+    Such an image sits almost entirely on a paper colour and an ink colour.
+    A 16-entry palette spends too many entries on anti-aliasing greys and the
+    traced ink boundary gets chunky; a finer palette before the merge steps
+    fixes it without adding output layers.
+
+    The light-dominant test matters: a dark logo background with white text
+    also has two dominant colours, but re-quantizing it splits the smooth dark
+    gradient into speckles.
+    """
+    colours = quantized.getcolors() or []
+    if len(colours) < 2:
+        return False
+    total = quantized.width * quantized.height
+    top = sorted(colours, reverse=True)[:2]
+    if sum(count for count, _ in top) < 0.98 * total:
+        return False
+    palette = quantized.getpalette() or []
+    luminances: list[float] = []
+    for _count, index in top:
+        red, green, blue = palette[index * 3 : index * 3 + 3]
+        if max(red, green, blue) - min(red, green, blue) > 20:
+            return False  # coloured artwork, not ink on paper
+        luminances.append(0.2126 * red + 0.7152 * green + 0.0722 * blue)
+    paper, ink = luminances
+    return paper >= 190.0 and ink <= 90.0
+
+
 def _hex(rgb: tuple[int, int, int]) -> str:
     return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
 
@@ -1059,6 +1089,10 @@ def trace_colors(
     # accents). MEDIANCUT spends the palette on the dominant background and
     # averaged white text into the surrounding glow (measured: #fbfcfc -> #6c8284).
     quantized = processed.quantize(colors=colors, method=quantize)
+    if colors < 64 and _is_line_art(quantized):
+        # Dark ink on light paper: quantize finer, then let the merge steps
+        # collapse the anti-aliasing greys back to the ink and paper colours.
+        quantized = processed.quantize(colors=min(64, colors * 2), method=quantize)
     quantized, palette, _merged_counts = _merge_palette(quantized, merge_distance)
     quantized, _similar_counts = _merge_similar_colors(quantized, palette)
     quantized, counts = _merge_rare_colors(

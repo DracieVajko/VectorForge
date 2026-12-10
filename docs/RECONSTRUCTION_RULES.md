@@ -53,6 +53,7 @@ These passes only run in mono/filled mode. Colour layers pass
 | Rule | Behaviour | Test |
 |---|---|---|
 | Max-coverage quantization | Keeps rare high-contrast colours. Median cut assigned white wordmarks to `#6c8284` (measured); max coverage gives `#fbfcfc`. | `test_reconstruction_produces_coloured_layers` |
+| Two-tone line art | When two neutral colours cover at least 98% of the image and the dominant one is light (paper, luminance >= 190/255), quantize with twice the palette entries before merging. 16 entries spent too much of the palette on anti-aliasing greys and the ink boundary got chunky; `otl2h` MAE 9.56 -> 2.60 with the same two output layers. A dark logo background with white text is excluded (re-quantizing split its gradient into speckles). | `test_line_art_detection`, `test_dark_logo_background_is_not_line_art` |
 | Perceptual merging | OkLab distance <= 0.09 with a 30-degree hue guard. Merges `#089a31`/`#12b430`; keeps navy and olive apart. | `test_near_identical_greens_are_merged`, `test_dark_navy_and_olive_are_kept_apart` |
 | Rare-shade folding | Entries below 0.2% are reassigned to the nearest hue-compatible real colour. Anti-aliasing fringes stop becoming layers. | covered by trace tests |
 | Mask cleanup | A 3x3 rank filter keeps pixels with at least four foreground neighbours: 1 px seams vanish, 2 px glyph strokes survive. | `test_one_pixel_line_is_cleaned_but_a_three_pixel_stroke_survives` |

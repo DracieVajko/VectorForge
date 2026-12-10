@@ -376,6 +376,31 @@ class TestLowContrastFallback:
 
 
 class TestSpatialBackground:
+    def test_line_art_detection(self) -> None:
+        from app.engines.color_trace import _is_line_art
+
+        paper = Image.new("P", (10, 10), 0)
+        paper.putpalette([255, 255, 255, 0, 0, 0] + [0] * 762)
+        paper.putpixel((0, 0), 1)
+        paper.putpixel((1, 0), 1)
+        assert _is_line_art(paper)
+
+        coloured = Image.new("P", (10, 10), 0)
+        coloured.putpalette([255, 255, 255, 0, 0, 0, 200, 0, 0] + [0] * 759)
+        for x in range(4):
+            coloured.putpixel((x, 0), 1)
+        for x in range(4, 8):
+            coloured.putpixel((x, 0), 2)
+        assert not _is_line_art(coloured)
+
+    def test_dark_logo_background_is_not_line_art(self) -> None:
+        from app.engines.color_trace import _is_line_art
+
+        dark = Image.new("P", (10, 10), 0)
+        dark.putpalette([10, 20, 30, 255, 255, 255] + [0] * 762)
+        dark.putpixel((0, 0), 1)
+        assert not _is_line_art(dark)
+
     def test_enclosed_counter_stays_foreground(self) -> None:
         from app.engines.color_trace import _background_mask
 

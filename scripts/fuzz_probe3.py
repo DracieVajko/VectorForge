@@ -9,28 +9,17 @@ import json
 import sys
 import tempfile
 import time
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
-
+from fuzz_common import check, report
 
 print("== 1. document persistence ==")
-from app.projects.store import ProjectStore  # noqa: E402
-from app.formats.document import ProjectDocument, VectorObject  # noqa: E402
-from app.formats.vfd import read_vfd, write_vfd  # noqa: E402
+from app.formats.document import ProjectDocument, VectorObject
+from app.formats.vfd import read_vfd, write_vfd
+from app.projects.store import ProjectStore
 
 
 def unicode_project_roundtrip(tmp: Path) -> None:
@@ -112,8 +101,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
     check("asset named manifest.json in a subdirectory", lambda: vfd_asset_named_like_manifest(Path(tmpdir)))
 
 print("== 2. encoding ==")
-from app.export.svg_export import export_svg  # noqa: E402
-from app.formats.svg import parse_svg  # noqa: E402
+from app.export.svg_export import export_svg
+from app.formats.svg import parse_svg
 
 
 def emoji_text() -> None:
@@ -193,7 +182,7 @@ def wide_document() -> None:
 check("2000 objects export quickly", wide_document)
 
 print("== 4. numeric extremes ==")
-from app.export.bake import bake_geometry  # noqa: E402
+from app.export.bake import bake_geometry
 
 
 def extreme_transform() -> None:
@@ -215,7 +204,7 @@ def zero_scale_transform() -> None:
 check("zero scale transform", zero_scale_transform)
 
 print("== 5. concurrent exports ==")
-import threading  # noqa: E402
+import threading
 
 
 def parallel_exports() -> None:
@@ -250,7 +239,7 @@ def parallel_exports() -> None:
 check("parallel exports are deterministic", parallel_exports)
 
 print("== 6. CLI determinism ==")
-from app.engines.vectorize import find_cli_executable, reconstruct_contours  # noqa: E402
+from app.engines.vectorize import find_cli_executable, reconstruct_contours
 
 
 def cli_deterministic() -> None:
@@ -308,10 +297,4 @@ def document_with_non_json_values() -> None:
 
 check("non-serialisable provenance detected", document_with_non_json_values)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

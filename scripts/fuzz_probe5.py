@@ -6,26 +6,15 @@ Run: backend/.venv/Scripts/python scripts/fuzz_probe5.py
 from __future__ import annotations
 
 import sys
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
-
+from fuzz_common import check, report
 
 print("== 1. SVG sanitizer bypass attempts ==")
-from app.formats.svg import SvgError, parse_svg  # noqa: E402
+from app.formats.svg import SvgError, parse_svg
 
 DANGEROUS = [
     ('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "script"),
@@ -81,11 +70,10 @@ def sanitizer_rejects_huge_document() -> None:
 check("element count limit enforced", sanitizer_rejects_huge_document)
 
 print("== 2. brand manual ==")
-from app.documentation.manual import (  # noqa: E402
+from app.documentation.manual import (
     BrandManualInput,
     ColorSwatch,
     ManualError,
-    TypographyEntry,
     build_manual_html,
     construction_grid,
     svg_bounding_box,
@@ -153,10 +141,7 @@ def manual_with_many_colors() -> None:
 check("manual with 60 colours", manual_with_many_colors)
 
 print("== 3. typography ==")
-from fontTools.fontBuilder import FontBuilder  # noqa: E402
-from fontTools.pens.ttGlyphPen import TTGlyphPen  # noqa: E402
-
-from app.engines.typography import (  # noqa: E402
+from app.engines.typography import (
     FontError,
     FontRegion,
     rank_fonts,
@@ -164,6 +149,8 @@ from app.engines.typography import (  # noqa: E402
     score_font,
     text_advance,
 )
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 
 def build_font(path: Path, advances: dict[str, int]) -> Path:
@@ -188,7 +175,7 @@ def build_font(path: Path, advances: dict[str, int]) -> Path:
     return path
 
 
-import tempfile  # noqa: E402
+import tempfile
 
 
 def typography_extremes() -> None:
@@ -223,7 +210,7 @@ def typography_missing_font() -> None:
 check("missing font raises FontError", typography_missing_font)
 
 print("== 4. OCR ==")
-from app.engines.ocr import OcrEngine, OcrError, TesseractOcr, parse_tesseract_tsv  # noqa: E402
+from app.engines.ocr import OcrEngine, OcrError, TesseractOcr, parse_tesseract_tsv
 
 
 def ocr_tsv_wrong_columns() -> None:
@@ -283,10 +270,4 @@ def ocr_protocol() -> None:
 
 check("OCR adapter satisfies protocol", ocr_protocol)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

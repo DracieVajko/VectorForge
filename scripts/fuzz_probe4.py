@@ -9,29 +9,16 @@ import math
 import random
 import subprocess
 import sys
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engines.vectorize import (  # noqa: E402
-    VectorizeError,
+from app.engines.vectorize import (
     find_cli_executable,
     reconstruct_contours,
 )
-
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
-
+from fuzz_common import check, report
 
 exe = find_cli_executable()
 if exe is None:
@@ -227,10 +214,4 @@ def cli_returns_error_code_on_bad_json() -> None:
 
 check("CLI rejects an array root", cli_returns_error_code_on_bad_json)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

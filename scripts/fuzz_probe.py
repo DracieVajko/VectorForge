@@ -8,31 +8,20 @@ from __future__ import annotations
 
 import math
 import sys
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.export.bake import bake_geometry, geometry_bounds  # noqa: E402
-from app.export.eps import export_eps  # noqa: E402
-from app.export.pdf import export_pdf, path_to_pdf_ops  # noqa: E402
-from app.export.svg_export import export_svg, svg_bounding_box  # noqa: E402
-from app.formats.document import ProjectDocument, VectorObject  # noqa: E402
-from app.formats.svg import parse_svg  # noqa: E402
-from app.formats.svg_import import document_from_svg, parse_path_commands  # noqa: E402
-from app.formats.transforms import parse_transform  # noqa: E402
-
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
+from app.export.bake import bake_geometry, geometry_bounds
+from app.export.eps import export_eps
+from app.export.pdf import export_pdf, path_to_pdf_ops
+from app.export.svg_export import export_svg, svg_bounding_box
+from app.formats.document import ProjectDocument, VectorObject
+from app.formats.svg import parse_svg
+from app.formats.svg_import import document_from_svg, parse_path_commands
+from app.formats.transforms import parse_transform
+from fuzz_common import check, report
 
 
 def doc(*objects: VectorObject) -> ProjectDocument:
@@ -150,10 +139,7 @@ check("polygon with string coordinates", bake_polygon_with_strings)
 
 def bake_polygon_malformed_points() -> None:
     # A point with only one coordinate must not crash.
-    try:
-        bake_geometry({"type": "polygon", "points": [[1], [2, 3]]}, (1, 0, 0, 1, 0, 0))
-    except (IndexError, TypeError):
-        raise
+    bake_geometry({"type": "polygon", "points": [[1], [2, 3]]}, (1, 0, 0, 1, 0, 0))
 
 
 check("polygon with short points", bake_polygon_malformed_points)
@@ -292,10 +278,4 @@ def infinity_does_not_crash() -> None:
 
 check("Infinity handled", infinity_does_not_crash)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

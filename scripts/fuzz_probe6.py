@@ -7,23 +7,12 @@ from __future__ import annotations
 
 import json
 import sys
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
-
+from fuzz_common import check, report
 
 print("== 1. shared schemas are valid JSON ==")
 
@@ -109,7 +98,6 @@ def openapi_typescript_is_current() -> None:
 check("openapi.json is up to date", openapi_typescript_is_current)
 
 print("== 3. settings schema ==")
-from app.api.schemas import ExportFormatsResponse  # noqa: E402
 
 
 def settings_file_is_consistent() -> None:
@@ -232,10 +220,4 @@ def no_secrets_committed() -> None:
 
 check("no secret files are tracked", no_secrets_committed)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

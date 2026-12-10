@@ -5,36 +5,20 @@ Run: backend/.venv/Scripts/python scripts/fuzz_probe2.py
 
 from __future__ import annotations
 
-import io
-import json
-import math
 import subprocess
 import sys
 import tempfile
-import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from PIL import Image  # noqa: E402
-
-problems: list[str] = []
-
-
-def check(name: str, fn) -> None:
-    try:
-        fn()
-    except Exception as exc:  # noqa: BLE001 - a probe failing is the point
-        problems.append(f"{name}: {type(exc).__name__}: {exc}")
-        print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
-        traceback.print_exc(limit=2)
-
+from fuzz_common import check, report
+from PIL import Image
 
 print("== 1. contour extraction edge cases ==")
-from app.engines.contour import (  # noqa: E402
+from app.engines.contour import (
     binary_mask,
-    contours_from_image,
     extract_contours,
     simplify_contour,
 )
@@ -86,8 +70,7 @@ def threshold_bounds() -> None:
 check("threshold outside 0..255 rejected", threshold_bounds)
 
 print("== 2. image import ==")
-from app.formats.image import (  # noqa: E402
-    ImageError,
+from app.formats.image import (
     dominant_colors,
     image_info,
     load_image,
@@ -138,7 +121,7 @@ def palette_image() -> None:
 check("palette image colors", palette_image)
 
 print("== 3. native CLI ==")
-from app.engines.vectorize import find_cli_executable  # noqa: E402
+from app.engines.vectorize import find_cli_executable
 
 exe = find_cli_executable()
 
@@ -188,12 +171,11 @@ else:
     check("CLI ignores unknown options", cli_unknown_option)
 
 print("== 4. workflow engine ==")
-import asyncio  # noqa: E402
+import asyncio
 
-from app.core.cancellation import CancellationToken  # noqa: E402
-from app.core.engine import EngineContext, EngineResult  # noqa: E402
-from app.core.workflow import (  # noqa: E402
-    NodeStatus,
+from app.core.cancellation import CancellationToken
+from app.core.engine import EngineContext, EngineResult
+from app.core.workflow import (
     RunStatus,
     WorkflowEngine,
     WorkflowValidationError,
@@ -281,8 +263,8 @@ def cancelled_before_start() -> None:
 check("pre-cancelled run does nothing", cancelled_before_start)
 
 print("== 5. model manager ==")
-from app.models.catalog import ModelCatalog, ModelManifest  # noqa: E402
-from app.models.manager import ModelError, ModelManager  # noqa: E402
+from app.models.catalog import ModelCatalog, ModelManifest
+from app.models.manager import ModelError, ModelManager
 
 
 def corrupt_index(tmp: Path) -> None:
@@ -336,7 +318,7 @@ def duplicate_ids_rejected() -> None:
 check("duplicate model ids tolerated", duplicate_ids_rejected)
 
 print("== 6. provider routing ==")
-from app.providers.routing import RoutingError, RoutingTable  # noqa: E402
+from app.providers.routing import RoutingError, RoutingTable
 
 
 def routing_empty_config() -> None:
@@ -359,10 +341,9 @@ def routing_null_fallback() -> None:
 check("null fallback normalised", routing_null_fallback)
 
 print("== 7. HTTP API ==")
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.config import SidecarConfig  # noqa: E402
-from app.main import create_app  # noqa: E402
+from app.config import SidecarConfig
+from app.main import create_app
+from fastapi.testclient import TestClient
 
 TOKEN = "probe-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -434,10 +415,4 @@ def unknown_query_params_ignored() -> None:
 
 check("unknown query params ignored", unknown_query_params_ignored)
 
-print()
-if problems:
-    print(f"{len(problems)} PROBLEM(S) FOUND")
-    for problem in problems:
-        print(f"  - {problem}")
-    raise SystemExit(1)
-print("No problems found in this round.")
+report()

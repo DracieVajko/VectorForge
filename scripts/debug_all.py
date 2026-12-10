@@ -7,6 +7,7 @@ Usage: backend/.venv/Scripts/python scripts/debug_all.py
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -36,6 +37,7 @@ SUITES: list[tuple[str, list[str], Path]] = [
     ("fuzz round 5", ["../scripts/fuzz_probe5.py"], ROOT / "backend"),
     ("fuzz round 6", ["../scripts/fuzz_probe6.py"], ROOT / "backend"),
     ("blender import", ["../scripts/blender_verify.py"], ROOT / "backend"),
+    ("ui tests", ["npm", "test"], ROOT / "apps" / "desktop"),
 ]
 
 
@@ -49,6 +51,8 @@ def main() -> int:
             command = [str(PYTHON), "-m", "pytest", "-q"]
         elif args[0] == "-m":
             command = [str(PYTHON), "-m", *args[1:]]
+        elif args[0] == "npm":
+            command = ["npm.cmd" if os.name == "nt" else "npm", *args[1:]]
         else:
             command = [str(PYTHON), *args]
         process = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)

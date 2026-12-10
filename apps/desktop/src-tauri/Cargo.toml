@@ -3,7 +3,7 @@ name = "vectorforge-desktop"
 version = "0.1.0"
 description = "VectorForge desktop shell (Tauri 2)"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.92"
 
 [lib]
 name = "vectorforge_desktop_lib"
@@ -14,7 +14,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]

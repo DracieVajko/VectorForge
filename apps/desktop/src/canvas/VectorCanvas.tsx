@@ -108,6 +108,7 @@ export default function VectorCanvas() {
   const [colorCount, setColorCount] = useState(16);
   const [transparent, setTransparent] = useState(false);
   const [gradients, setGradients] = useState(true);
+  const [centerline, setCenterline] = useState(false);
   const [ocrText, setOcrText] = useState(false);
   const [fontFamily, setFontFamily] = useState("");
   const [smoothing, setSmoothing] = useState(50);
@@ -248,6 +249,8 @@ export default function VectorCanvas() {
         max_side: 2048,
         transparent_background: transparent,
         gradients,
+        centerline,
+        centerline_max_width: 0.04,
         smoothing: smoothing / 100,
         ocr_text: ocrText,
         font_family: fontFamily || undefined,
@@ -446,6 +449,10 @@ export default function VectorCanvas() {
             <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Fit a real linear/radial gradient for the background">
               <input type="checkbox" checked={gradients} onChange={(e) => setGradients(e.target.checked)} className="accent-[var(--vf-accent)]" />
               gradients
+            </label>
+            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Trace thin strokes as stroked centerlines instead of fat filled ribbons">
+              <input type="checkbox" checked={centerline} onChange={(e) => setCenterline(e.target.checked)} className="accent-[var(--vf-accent)]" />
+              centerline
             </label>
             <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Replace small ordinary text with the closest installed font instead of tracing it">
               <input type="checkbox" checked={ocrText} onChange={(e) => setOcrText(e.target.checked)} className="accent-[var(--vf-accent)]" />

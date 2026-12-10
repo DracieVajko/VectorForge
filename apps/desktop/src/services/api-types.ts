@@ -1104,6 +1104,18 @@ export interface components {
              */
             gradients: boolean;
             /**
+             * Centerline
+             * @description trace thin layers as stroked centerlines instead of filled outlines
+             * @default false
+             */
+            centerline: boolean;
+            /**
+             * Centerline Max Width
+             * @description maximum estimated stroke width as a fraction of the longest side
+             * @default 0.04
+             */
+            centerline_max_width: number;
+            /**
              * Denoise
              * @description median filter size, 0 disables
              * @default 3

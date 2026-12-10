@@ -41,6 +41,8 @@ def register_reconstruct_routes(app: FastAPI) -> None:
                     corner_threshold=payload.corner_threshold,
                     transparent=payload.transparent_background,
                     gradients=payload.gradients,
+                    centerline=payload.centerline,
+                    centerline_max_width=payload.centerline_max_width,
                     smoothing=payload.smoothing,
                     ocr_text=payload.ocr_text,
                     min_color_share=payload.min_color_share,

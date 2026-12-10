@@ -412,9 +412,34 @@ def rasterize(
             continue
 
         stroke_width = float(attrs.get("stroke-width", 0) or 0) * scale
-        if tag in ("path", "polygon") and parse_colour(attrs.get("stroke", "none")) and stroke_width > 0:
-            radius = max(1, round(stroke_width / 2))
-            mask = mask.convert("L").filter(ImageFilter.MaxFilter(2 * radius + 1)).convert("1")
+        stroke_colour = parse_colour(attrs.get("stroke", "none"))
+        if tag in ("path", "polygon") and stroke_colour is not None and stroke_width > 0:
+            drawer = ImageDraw.Draw(canvas)
+            stroke_paint = paint(stroke_colour)
+            line_width = max(1, round(stroke_width))
+            round_caps = attrs.get("stroke-linecap") == "round"
+            for polyline in polylines:
+                scaled = (
+                    list(polyline)
+                    if tag == "polygon"
+                    else [(x * scale, y * scale) for x, y in polyline]
+                )
+                if len(scaled) >= 2:
+                    drawer.line(
+                        scaled, fill=stroke_paint, width=line_width, joint="curve"
+                    )
+                if round_caps:
+                    radius = stroke_width / 2
+                    for point in (scaled[0], scaled[-1]):
+                        drawer.ellipse(
+                            [
+                                point[0] - radius,
+                                point[1] - radius,
+                                point[0] + radius,
+                                point[1] + radius,
+                            ],
+                            fill=stroke_paint,
+                        )
 
         if fill != "none" and bbox is not None:
             try:

@@ -297,6 +297,8 @@ def reconstruct_color_bytes(
     corner_threshold: float = 0.766044,
     transparent: bool = False,
     gradients: bool = True,
+    centerline: bool = False,
+    centerline_max_width: float = 0.04,
     smoothing: float | None = None,
     ocr_text: bool = False,
     min_color_share: float = 0.002,
@@ -342,6 +344,8 @@ def reconstruct_color_bytes(
                 denoise=denoise,
                 transparent=transparent,
                 gradients=gradients,
+                centerline=centerline,
+                centerline_max_width=centerline_max_width,
                 native_options={
                     "tolerance": tolerance,
                     "corner_threshold": corner_threshold,

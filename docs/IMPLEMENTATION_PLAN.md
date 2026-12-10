@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 548 backend tests, 31 UI tests, 20 verification
+Status at the time of writing: 553 backend tests, 31 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -260,7 +260,8 @@ uses a gradient-aware rasterizer; the tracked two-region scene measures 1.18
 MAE with two gradient paths (eight flat facets: 3.22). Single-ring layers that
 fit a native circle/ellipse/polygon are emitted as those elements, not paths;
 the tracked two-circle alpha scene measures 0.82 MAE with two full `<circle>`
-objects and one `fill-opacity`.
+objects and one `fill-opacity`. With `centerline=true` the thin-stroke scene
+becomes one stroked path at 0.84 MAE / 0.992 Edge F1 (outline: 1.29 / 0.932).
 
 ### P2.5 Editable geometric objects and overlap blending
 
@@ -275,6 +276,17 @@ background. The result is two full `<circle>` elements, the top one with
 `fill-opacity`; the synthetic two-circle scene measures 0.82 MAE with two
 objects. Three-plus overlapping shapes with non-linear blend modes (the `lv7qf`
 sample) still fall back to flat facets; that is the next phase.
+
+### P2.6 Centerline tracing for thin strokes
+
+**Implemented.** `app/engines/centerline.py` thins an ink mask with Zhang-Suen,
+walks the 8-connected skeleton with a straightest-neighbour rule (so diagonal
+staircases do not split a line), joins collinear fragments, prunes backtracking
+spurs and simplifies with RDP. `trace_colors(centerline=True)` uses stroked
+paths only for layers whose estimated width is below `centerline_max_width`
+(fraction of the original longest side) and leaves solid shapes as fills. The
+desktop has a centerline toggle. Benchmark thin-stroke scene: one stroked path,
+MAE 0.84, Edge F1 0.992 (filled outline: 1.29 / 0.932).
 
 ## P3 - learning and ecosystem
 

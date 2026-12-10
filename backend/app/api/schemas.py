@@ -257,6 +257,16 @@ class ReconstructRequest(BaseModel):
         default=True,
         description="paint a fitted gradient background instead of one flat colour",
     )
+    centerline: bool = Field(
+        default=False,
+        description="trace thin layers as stroked centerlines instead of filled outlines",
+    )
+    centerline_max_width: float = Field(
+        default=0.04,
+        ge=0.001,
+        le=0.5,
+        description="maximum estimated stroke width as a fraction of the longest side",
+    )
     denoise: int = Field(default=3, ge=0, le=9, description="median filter size, 0 disables")
     smoothing: float | None = Field(
         default=None,

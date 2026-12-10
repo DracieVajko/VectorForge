@@ -21,7 +21,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +86,7 @@ class Scene:
     blend_circle: tuple[Shape, float] | None = None
     text: str | None = None
     symmetric: bool = False
+    options: dict[str, object] = field(default_factory=dict)
 
 
 def star(
@@ -207,6 +208,7 @@ SCENES: tuple[Scene, ...] = (
             thick_line(250, 760, 774, 260, 6),
         ),
         gate=False,
+        options={"centerline": True},
     ),
     Scene("text", (), gate=False, text="VECTOR"),
     Scene(
@@ -552,7 +554,7 @@ def evaluate(scene: Scene) -> dict[str, object]:
     svg_path.write_text(source_svg(scene), encoding="utf-8")
 
     started = time.perf_counter()
-    result = trace_colors(png_path, colors=16, max_side=SIZE)
+    result = trace_colors(png_path, colors=16, max_side=SIZE, **scene.options)
     elapsed = time.perf_counter() - started
     traced_path = OUT / f"{scene.name}-traced.svg"
     traced_path.write_text(result.svg, encoding="utf-8")

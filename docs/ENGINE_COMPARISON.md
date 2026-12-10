@@ -84,6 +84,11 @@ background. Region gradients improved the gradient-heavy samples instead:
   fits and `A∩B = O` are rebuilt as two full circles, the top one with the solved
   `fill-opacity`; the synthetic scene renders at 0.82 MAE. Three-way blends with
   non-linear modes still fall back to facets.
+- Centerline: thin layers (estimated width below `centerline_max_width`) are
+  Zhang-Suen thinned, walked with a straightest-neighbour rule, merged and
+  simplified into stroked paths. The benchmark thin-stroke scene drops from
+  1.29 MAE / 0.932 Edge F1 (filled outline) to 0.84 / 0.992 with one stroked
+  object instead of a ribbon.
 - The worst remaining samples (`IMG_9038`, `IMG_9039`, `bababba5`) are dense
   engraving-style artwork, where a 16-colour palette cannot represent the fine
   grey structure. A larger palette helps; the API exposes the choice. With the

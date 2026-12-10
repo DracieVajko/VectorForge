@@ -85,6 +85,8 @@ class ColorTraceEngine(_PathEngine):
                 "smoothing": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "default": None},
                 "transparent": {"type": "boolean", "default": False},
                 "gradients": {"type": "boolean", "default": True},
+                "centerline": {"type": "boolean", "default": False},
+                "centerline_max_width": {"type": "number", "minimum": 0.001, "maximum": 0.5, "default": 0.04},
             },
         }
 
@@ -97,6 +99,8 @@ class ColorTraceEngine(_PathEngine):
             smoothing=params.get("smoothing"),
             transparent=bool(params.get("transparent", False)),
             gradients=bool(params.get("gradients", True)),
+            centerline=bool(params.get("centerline", False)),
+            centerline_max_width=float(params.get("centerline_max_width", 0.04)),
         )
         return EngineResult(
             success=True,

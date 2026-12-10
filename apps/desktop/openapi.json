@@ -2368,6 +2368,20 @@
             "description": "paint a fitted gradient background instead of one flat colour",
             "default": true
           },
+          "centerline": {
+            "type": "boolean",
+            "title": "Centerline",
+            "description": "trace thin layers as stroked centerlines instead of filled outlines",
+            "default": false
+          },
+          "centerline_max_width": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.001,
+            "title": "Centerline Max Width",
+            "description": "maximum estimated stroke width as a fraction of the longest side",
+            "default": 0.04
+          },
           "denoise": {
             "type": "integer",
             "maximum": 9.0,

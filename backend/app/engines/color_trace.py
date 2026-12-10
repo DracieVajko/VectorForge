@@ -1598,6 +1598,8 @@ def trace_colors(
     background: str | None = None,
     transparent: bool = False,
     gradients: bool = True,
+    centerline: bool = False,
+    centerline_max_width: float = 0.04,
     quantize_method: str = "maxcoverage",
     clean_masks: bool = True,
     native_options: dict | None = None,
@@ -1612,6 +1614,8 @@ def trace_colors(
     """
     if colors != 0 and (colors < 2 or colors > 64):
         raise ColorTraceError("colors must be 0 (auto) or between 2 and 64")
+    if not 0 < centerline_max_width <= 0.5:
+        raise ColorTraceError("centerline_max_width must be in (0, 0.5]")
     if not native_options:
         # Colour layers are fragments of one artwork: snapping a fragment
         # opens a crack between fills. Direct callers get the production
@@ -1851,6 +1855,10 @@ def trace_colors(
         index: bytes(1 if value == index else 0 for value in range(256))
         for index in order
     }
+    level_table = bytes(255 if value else 0 for value in range(256))
+    centerline_parts: list[str] = []
+    centerline_layers: list[ColorLayer] = []
+    centerline_shapes = 0
 
     for index in order:
         translated = row_data.translate(layer_tables[index])
@@ -1866,6 +1874,47 @@ def trace_colors(
         box = _bbox(flat, width, height)
         if box is None:
             continue
+        if centerline and counts.get(index, 0) <= 0.15 * width * height:
+            from app.engines.centerline import path_markup, stroke_paths
+
+            mask_image = Image.frombytes(
+                "L", (width, height), bytes(flat).translate(level_table)
+            )
+            strokes = stroke_paths(
+                mask_image, tolerance=max(0.75, simplify_tolerance)
+            )
+            width_out = (
+                strokes.width * (scale_x + scale_y) / 2 if strokes is not None else 0.0
+            )
+            if (
+                strokes is not None
+                and 0 < width_out
+                <= centerline_max_width * max(original_width, original_height)
+            ):
+                rgb = palette[index] if index < len(palette) else (0, 0, 0)
+                colour = _hex((rgb[0], rgb[1], rgb[2]))
+                data = path_markup(strokes.paths, scale_x, scale_y)
+                if data:
+                    element = (
+                        f'<path d="{data}" fill="none" stroke="{colour}" '
+                        f'stroke-width="{width_out:.2f}" stroke-linecap="round" '
+                        f'stroke-linejoin="round" />'
+                    )
+                    centerline_parts.append(element)
+                    centerline_layers.append(
+                        ColorLayer(
+                            color=colour,
+                            pixels=counts.get(index, 0),
+                            rings=0,
+                            shapes=len(strokes.paths),
+                            path_data=data,
+                            fill="none",
+                            element=element,
+                        )
+                    )
+                    centerline_shapes += len(strokes.paths)
+                    per_layer[index] = 0
+                    continue
         rings = stitch(segments_flat(flat, width, height, box))
         areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
         large = [i for i, area in enumerate(areas) if area >= area_floor]
@@ -1882,7 +1931,7 @@ def trace_colors(
             kept += 1
         per_layer[index] = kept
 
-    if not requests and not gradient_parts and not overlap_parts:
+    if not requests and not gradient_parts and not overlap_parts and not centerline_parts:
         raise ColorTraceError(
             "no shapes found; try lowering min_area or raising the colour count"
         )
@@ -1946,6 +1995,7 @@ def trace_colors(
         + (f"<defs>{combined_defs}</defs>" if combined_defs else "")
         + "".join(gradient_parts)
         + "".join(overlap_parts)
+        + "".join(centerline_parts)
         + "".join(parts)
         + text_markup
         + "</svg>"
@@ -1954,7 +2004,7 @@ def trace_colors(
         svg=svg,
         width=original_width,
         height=original_height,
-        layers=gradient_layers + overlap_layers + layers,
-        total_shapes=gradient_shapes + overlap_shapes + total_shapes,
+        layers=gradient_layers + overlap_layers + centerline_layers + layers,
+        total_shapes=gradient_shapes + overlap_shapes + centerline_shapes + total_shapes,
         background=background_markup,
     )

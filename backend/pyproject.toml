@@ -1,6 +1,7 @@
 [project]
 name = "vectorforge-sidecar"
 version = "0.1.0"
+license = { text = "MIT" }
 description = "VectorForge Python sidecar: orchestration, engines, providers and project formats"
 requires-python = ">=3.12"
 dependencies = [

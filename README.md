@@ -145,4 +145,6 @@ version:
 
 ## License
 
-TBD after dependency and ownership review (see `docs/14_SECURITY_PRIVACY_AND_LICENSING.md`).
+MIT (see [`LICENSE`](LICENSE)). Model weights are never bundled and keep their
+own upstream licenses, recorded in each catalog manifest; downloaded content is
+not covered by the project license.

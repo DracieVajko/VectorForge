@@ -1,3 +1,6 @@
 [workspace]
 members = ["geometry-core", "svg-core", "cli"]
 resolver = "2"
+
+[workspace.package]
+license = "MIT"

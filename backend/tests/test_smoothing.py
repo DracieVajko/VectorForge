@@ -33,7 +33,7 @@ class TestSmoothingMapping:
         assert tuned["simplify_tolerance"] == 0.0
         assert tuned["bezier_error"] == pytest.approx(1.25)
         assert tuned["tolerance"] == pytest.approx(0.75)
-        assert tuned["corner_threshold"] == pytest.approx(0.5)
+        assert tuned["corner_threshold"] == pytest.approx(0.766044, abs=1e-6)
 
     def test_values_are_clamped(self) -> None:
         assert smoothing_options(-1.0) == smoothing_options(0.0)
@@ -77,7 +77,7 @@ class TestSmoothingWiring:
         reconstruct_bytes(_noisy_disk(), ReconstructionOptions(smoothing=1.0))
         assert captured["bezier_error"] == pytest.approx(2.05)
         assert captured["tolerance"] == pytest.approx(1.1)
-        assert captured["corner_threshold"] == pytest.approx(-0.766044, abs=1e-6)
+        assert captured["corner_threshold"] == pytest.approx(-0.5, abs=1e-6)
 
     def test_explicit_corner_threshold_reaches_the_native_options(self, monkeypatch) -> None:
         captured: dict[str, object] = {}

@@ -677,8 +677,8 @@ export interface components {
             bezier_error: number;
             /**
              * Corner Threshold
-             * @description cosine threshold for corner splitting; lower values smooth turns, higher values keep every corner
-             * @default 0.5
+             * @description cosine threshold for corner splitting; 0.766 keeps turns above 40 degrees hard (right angles and acute corners), lower values smooth them
+             * @default 0.766044
              */
             corner_threshold: number;
             /**

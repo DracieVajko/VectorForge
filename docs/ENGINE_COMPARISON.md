@@ -23,19 +23,19 @@ reports:
 | sample | ours MAE | vtracer MAE | ours Edge F1 | vtracer Edge F1 | ours Leak | vtracer Leak |
 |---|---:|---:|---:|---:|---:|---:|
 | 2a5794a4 | 2.79 | 1.53 | 0.994 | 1.000 | 0% | 0% |
-| a pr | 2.96 | 2.03 | 0.742 | 0.992 | 0% | 0% |
-| bababba5 | 13.72 | 7.61 | 0.919 | 0.984 | 0% | 0% |
+| a pr | 1.90 | 2.03 | 0.921 | 0.992 | 0% | 0% |
+| bababba5 | 11.51 | 7.61 | 0.957 | 0.984 | 0% | 0% |
 | e72d857c | 3.75 | 4.72 | 0.913 | 0.968 | 0% | 61.47% |
-| 8awvc8awv | 4.95 | 2.98 | 0.955 | 0.987 | 0% | 0% |
-| akviyu | 7.58 | 2.28 | 0.917 | 0.996 | 0% | 0% |
-| lhj5xelh | 3.79 | 2.65 | 0.980 | 0.995 | 0% | 0% |
-| lv7qfblv | 2.24 | 1.47 | 0.815 | 0.971 | 0% | 0% |
-| otl2hpot | 2.60 | 3.77 | 0.995 | 0.999 | 0% | 0% |
-| rnlk3nrn | 4.93 | 3.13 | 0.973 | 0.987 | 0% | 0% |
-| slpn51sl | 1.73 | 1.69 | 0.985 | 0.997 | 0% | 0% |
-| IMG_9038 | 19.28 | 14.92 | 0.954 | 0.967 | 0% | 0% |
-| IMG_9039 | 20.67 | 14.52 | 0.932 | 0.979 | 0% | 0% |
-| **mean** | **7.00** | **4.87** | **0.929** | **0.986** | **0%** | **4.73%** |
+| 8awvc8awv | 3.94 | 2.98 | 0.963 | 0.987 | 0% | 0% |
+| akviyu | 7.59 | 2.28 | 0.917 | 0.996 | 0% | 0% |
+| lhj5xelh | 3.66 | 2.65 | 0.970 | 0.995 | 0% | 0% |
+| lv7qfblv | 2.24 | 1.47 | 0.819 | 0.971 | 0% | 0% |
+| otl2hpot | 2.53 | 3.77 | 0.996 | 0.999 | 0% | 0% |
+| rnlk3nrn | 4.93 | 3.13 | 0.978 | 0.987 | 0% | 0% |
+| slpn51sl | 1.57 | 1.69 | 0.985 | 0.997 | 0% | 0% |
+| IMG_9038 | 19.54 | 14.92 | 0.948 | 0.967 | 0% | 0% |
+| IMG_9039 | 13.94 | 14.52 | 0.962 | 0.979 | 0% | 0% |
+| **mean** | **6.14** | **4.87** | **0.948** | **0.986** | **0%** | **4.73%** |
 
 (vtracer run with its defaults; VectorForge with 16 palette colours, gradient
 detection and the spatial background mask. Each VectorForge row is one
@@ -46,27 +46,28 @@ detection and the spatial background mask. Each VectorForge row is one
 - Both engines land in the same fidelity class on most samples, while
   VectorForge emits one to three orders of magnitude fewer path elements. That
   is the product goal: editable logo geometry, not a photo-tracing cloud.
-- vtracer wins clearly on intricate line-art illustrations (`otl2hpot`,
-  `bababba5`) and on gradient-rich illustrations (`a pr`, `lv7qfblv`): it keeps
-  hundreds of small strokes and many more colour facets. Our 16-colour layer
-  budget deliberately trades that for a small editable file.
+- vtracer still wins on the intricate engraving illustration (`bababba5`) and
+  on the strongest gradient facets (`lv7qfblv`): it keeps hundreds of small
+  strokes and many more colour facets. Our 16-colour layer budget deliberately
+  trades that for a small editable file.
 - VectorForge never leaks: every opaque source pixel stays covered. vtracer
   leaves 61% of `e72d857c` transparent because it treats that artwork as a
   cut-out - visually fine on white, wrong on any other background.
 - `otl2hpot` used to be the worst sample (MAE 28.6). A 270-degree inner ring was
   fitted as a filled circle, painting over the whole plate. The primitive guard
   (a circle must enclose most of its fitted area and have no large angular gap)
-  plus the spatial background mask brought it to 9.56, and the line-art palette
-  boost (two neutral colours, light paper dominant) brought it to 2.60 - better
-  than vtracer's 3.77 with the same two output layers.
+  plus the spatial background mask brought it to 9.56, the line-art palette
+  boost (two neutral colours, light paper dominant) to 2.60, and the dense
+  contour corner classifier to 2.53 - better than vtracer's 3.77 with the same
+  two output layers.
+- `a pr` now beats vtracer on MAE (1.90 vs 2.03). The previous gap was not a
+  tracing limitation: direct engine calls used the mono design-intent pass,
+  which snapped colour layers independently and opened cracks between fills.
+  Colour traces now default to `design_passes=false`; `a pr` Edge F1 went
+  0.742 -> 0.921 and `IMG_9039` MAE 20.67 -> 13.94 from that fix alone.
 - The worst remaining samples (`IMG_9038`, `IMG_9039`, `bababba5`) are dense
   engraving-style artwork, where a 16-colour palette cannot represent the fine
-  grey structure. They improve with more colours (24 colours: `bababba5`
-  13.72 -> 12.30, `IMG_9039` 20.67 -> 19.65) at the cost of more layers; the
-  API exposes the choice.
-- The remaining gap on `a pr`/`lv7qfblv` is colour facets, not hairline cracks:
-  a same-colour stroke experiment moved F1 from 0.742 to 0.744 only. Closing it
-  needs per-region gradients or a larger palette, not a thicker stroke.
+  grey structure. A larger palette helps; the API exposes the choice.
 
 ## Follow-ups this suggests
 

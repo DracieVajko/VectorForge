@@ -245,6 +245,85 @@ fn corner_indices(points: &[Point], corner_threshold: f64) -> Vec<usize> {
     corners
 }
 
+/// Turn angle at a dense contour point (zero at the endpoints).
+fn dense_turn(points: &[Point], index: usize) -> f64 {
+    if index == 0 || index + 1 >= points.len() {
+        return 0.0;
+    }
+    let incoming = normalize(sub(points[index], points[index - 1]));
+    let outgoing = normalize(sub(points[index + 1], points[index]));
+    match (incoming, outgoing) {
+        (Some(a), Some(b)) => dot(a, b).clamp(-1.0, 1.0).acos(),
+        _ => 0.0,
+    }
+}
+
+/// Total turn within `window` dense points of `center`.
+fn turn_sum(points: &[Point], center: usize, window: usize) -> f64 {
+    let start = center.saturating_sub(window).max(1);
+    let end = (center + window).min(points.len().saturating_sub(2));
+    (start..=end).map(|index| dense_turn(points, index)).sum()
+}
+
+/// Sharp corners measured on the dense contour, as simplified vertex indices.
+///
+/// The simplified polyline alone cannot tell a right angle from a rounded
+/// corner: both arrive as a few vertices with moderate turns. On the dense
+/// contour a sharp corner concentrates most of its turn within a handful of
+/// pixels, while a rounded corner spreads the same turn over a much longer
+/// arc. `min_turn` is the total turn (radians) that must sit inside
+/// `tight_window` points, and at least 60% of the wider `turn_sum` must be
+/// there too, so an arc that happens to cross a kept vertex is not split.
+///
+/// `simplified_indices[i]` is the dense index of simplified vertex `i`.
+pub fn dense_corner_indices(
+    dense: &[Point],
+    simplified_indices: &[usize],
+    min_turn: f64,
+    tight_window: usize,
+) -> Vec<usize> {
+    const WIDE_WINDOW: usize = 10;
+    if simplified_indices.len() < 3 || dense.len() < 3 {
+        return Vec::new();
+    }
+
+    let mut scores = vec![0.0; simplified_indices.len()];
+    for position in 1..simplified_indices.len() - 1 {
+        let center = simplified_indices[position];
+        let tight = turn_sum(dense, center, tight_window);
+        let wide = turn_sum(dense, center, WIDE_WINDOW);
+        let concentrated = wide < 1e-9 || tight >= 0.6 * wide;
+        if tight >= min_turn && concentrated {
+            scores[position] = tight;
+        }
+    }
+
+    // Non-maximum suppression: one physical corner should split once, even if
+    // two neighbouring simplified vertices both see it through their windows.
+    let mut corners = Vec::new();
+    let mut position = 1;
+    while position + 1 < simplified_indices.len() {
+        let score = scores[position];
+        if score <= 0.0 {
+            position += 1;
+            continue;
+        }
+        let mut best = position;
+        let mut best_score = score;
+        let mut next = position + 1;
+        while next + 1 < simplified_indices.len() && scores[next] > 0.0 {
+            if scores[next] > best_score {
+                best = next;
+                best_score = scores[next];
+            }
+            next += 1;
+        }
+        corners.push(best);
+        position = next;
+    }
+    corners
+}
+
 fn fit_run(
     points: &[Point],
     max_error_tolerance: f64,
@@ -291,23 +370,7 @@ fn fit_run(
     }
 }
 
-/// Fit a sequence of cubic Béziers to a polyline within `max_error`.
-///
-/// Uses the historical 60-degree corner threshold. Callers that expose a
-/// smoothing control use [`fit_bezier_with_corners`] instead.
-pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier> {
-    fit_bezier_with_corners(points, max_error_tolerance, 0.5)
-}
-
-/// Fit Bézier curves with an explicit corner threshold.
-///
-/// See [`corner_indices`] for the meaning of `corner_threshold`.
-pub fn fit_bezier_with_corners(
-    points: &[Point],
-    max_error_tolerance: f64,
-    corner_threshold: f64,
-) -> Vec<CubicBezier> {
-    // Remove consecutive duplicates: they break tangents and parameterization.
+fn deduplicate(points: &[Point]) -> Vec<Point> {
     let mut cleaned: Vec<Point> = Vec::with_capacity(points.len());
     for &p in points {
         if cleaned
@@ -317,29 +380,17 @@ pub fn fit_bezier_with_corners(
             cleaned.push(p);
         }
     }
-    if cleaned.len() < 2 {
-        return Vec::new();
-    }
+    cleaned
+}
 
+fn fit_runs(cleaned: &[Point], max_error_tolerance: f64, corners: &[usize]) -> Vec<CubicBezier> {
     let mut curves = Vec::new();
-    let corners = corner_indices(&cleaned, corner_threshold);
-    if corners.is_empty() {
-        let start_tangent = normalize(sub(cleaned[1], cleaned[0])).unwrap_or(Point::new(1.0, 0.0));
-        let end_tangent = normalize(sub(cleaned[cleaned.len() - 2], cleaned[cleaned.len() - 1]))
-            .unwrap_or(Point::new(-1.0, 0.0));
-        fit_run(
-            &cleaned,
-            max_error_tolerance,
-            start_tangent,
-            end_tangent,
-            &mut curves,
-        );
+    if cleaned.len() < 2 {
         return curves;
     }
-
     let mut start = 0;
-    for corner in corners {
-        if corner > start {
+    for &corner in corners {
+        if corner > start && corner < cleaned.len() {
             let run = &cleaned[start..=corner];
             let start_tangent = normalize(sub(run[1], run[0])).unwrap_or(Point::new(1.0, 0.0));
             let end_tangent = normalize(sub(run[run.len() - 2], run[run.len() - 1]))
@@ -367,8 +418,52 @@ pub fn fit_bezier_with_corners(
             &mut curves,
         );
     }
-
     curves
+}
+
+/// Fit a sequence of cubic Béziers to a polyline within `max_error`.
+///
+/// Uses the historical 60-degree corner threshold. Callers that expose a
+/// smoothing control use [`fit_bezier_with_corners`] instead.
+pub fn fit_bezier(points: &[Point], max_error_tolerance: f64) -> Vec<CubicBezier> {
+    fit_bezier_with_corners(points, max_error_tolerance, 0.5)
+}
+
+/// Fit Bézier curves split at explicit corner positions.
+///
+/// `corner_indices` index into `points`; callers pass a deduplicated polyline
+/// (the Douglas-Peucker output).
+pub fn fit_bezier_with_corner_indices(
+    points: &[Point],
+    max_error_tolerance: f64,
+    corner_indices: &[usize],
+) -> Vec<CubicBezier> {
+    let cleaned = deduplicate(points);
+    if cleaned.len() < 2 {
+        return Vec::new();
+    }
+    let corners: Vec<usize> = corner_indices
+        .iter()
+        .copied()
+        .filter(|&index| index > 0 && index + 1 < cleaned.len())
+        .collect();
+    fit_runs(&cleaned, max_error_tolerance, &corners)
+}
+
+/// Fit Bézier curves with an explicit corner threshold.
+///
+/// See [`corner_indices`] for the meaning of `corner_threshold`.
+pub fn fit_bezier_with_corners(
+    points: &[Point],
+    max_error_tolerance: f64,
+    corner_threshold: f64,
+) -> Vec<CubicBezier> {
+    let cleaned = deduplicate(points);
+    if cleaned.len() < 2 {
+        return Vec::new();
+    }
+    let corners = corner_indices(&cleaned, corner_threshold);
+    fit_runs(&cleaned, max_error_tolerance, &corners)
 }
 
 #[cfg(test)]
@@ -428,6 +523,69 @@ mod tests {
             .collect();
         assert_eq!(corner_indices(&points, 0.5), vec![5]);
         assert!(corner_indices(&points, -0.7).is_empty());
+    }
+
+    #[test]
+    fn dense_corner_detects_a_right_angle() {
+        use crate::simplify::douglas_peucker_indices;
+
+        let mut dense = Vec::new();
+        for i in 0..=60 {
+            dense.push(Point::new(i as f64, 0.0));
+        }
+        for i in 1..=60 {
+            dense.push(Point::new(60.0, i as f64));
+        }
+        let kept = douglas_peucker_indices(&dense, 0.75);
+        let corners = dense_corner_indices(&dense, &kept, 40_f64.to_radians(), 4);
+        assert_eq!(corners.len(), 1);
+        let apex = dense[kept[corners[0]]];
+        assert!(
+            apex.distance_to(Point::new(60.0, 0.0)) < 1.5,
+            "apex at {apex:?}"
+        );
+    }
+
+    #[test]
+    fn dense_corner_detects_an_acute_corner() {
+        use crate::simplify::douglas_peucker_indices;
+
+        let angle = 50_f64.to_radians();
+        let mut dense = Vec::new();
+        for i in 0..=60 {
+            dense.push(Point::new(i as f64, 0.0));
+        }
+        for i in 1..=60 {
+            dense.push(Point::new(
+                60.0 + i as f64 * angle.cos(),
+                i as f64 * angle.sin(),
+            ));
+        }
+        let kept = douglas_peucker_indices(&dense, 0.75);
+        let corners = dense_corner_indices(&dense, &kept, 40_f64.to_radians(), 4);
+        assert_eq!(corners.len(), 1);
+        let apex = dense[kept[corners[0]]];
+        assert!(
+            apex.distance_to(Point::new(60.0, 0.0)) < 1.5,
+            "apex at {apex:?}"
+        );
+    }
+
+    #[test]
+    fn dense_corner_ignores_a_rounded_arc() {
+        use crate::simplify::douglas_peucker_indices;
+
+        // A quarter circle: the total turn is 90 degrees but only a few
+        // degrees sit inside any four-point window, so it stays smooth.
+        let dense: Vec<Point> = (0..=200)
+            .map(|i| {
+                let t = i as f64 / 200.0 * std::f64::consts::FRAC_PI_2;
+                Point::new(60.0 * t.cos(), 60.0 * t.sin())
+            })
+            .collect();
+        let kept = douglas_peucker_indices(&dense, 0.75);
+        let corners = dense_corner_indices(&dense, &kept, 40_f64.to_radians(), 4);
+        assert!(corners.is_empty(), "rounded arc got corners at {corners:?}");
     }
 
     #[test]

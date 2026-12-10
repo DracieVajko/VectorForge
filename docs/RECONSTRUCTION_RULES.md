@@ -15,7 +15,7 @@ checked quickly.
 | Scale-aware polygon tolerance | Polygon simplification uses `max(tolerance, 0.5% of the diagonal)`. A noisy hand-drawn triangle snaps to three corners instead of falling through to bulging curves. | `noisy_triangle_snaps_to_three_corners` |
 | Staircase removal | Douglas-Peucker runs at `0.75 * tolerance` before curve fitting; a quarter-pixel threshold kept every pixel jaggy. | `messy_wave_fits_within_tolerance` |
 | Straight runs stay straight | A run within `bezier_error` of its chord is emitted as a cubic whose handles lie on the chord. Letter stems stop wobbling. | `noisy_straight_run_is_fitted_exactly_straight` |
-| Corner splitting | The fitter splits at turns sharper than the corner threshold (60 degrees by default). Fitting across a corner swung a control handle outside the glyph and turned `D` into `O`. | `letter_d_corner_does_not_loop` |
+| Corner splitting | The fitter splits at sharp turns measured on the dense contour (40 degrees within ±4 points by default), and leaves rounded turns to the curve fit. Fitting across a corner swung a control handle outside the glyph and turned `D` into `O`. | `letter_d_corner_does_not_loop`, `dense_corner_detects_a_right_angle`, `dense_corner_detects_an_acute_corner`, `dense_corner_ignores_a_rounded_arc` |
 | Handle cap | Bézier handles are capped at 2x the chord. A 2 px closing segment could otherwise grow a 200 px spike on a 44 px letter. | `short_closing_segment_does_not_spike` |
 | Baked ellipses | Axis-aligned ellipses stay native `<ellipse>`; rotated ones become a path with baked coordinates. No `transform` reaches an export. | `rotated_ellipse_has_baked_coordinates_not_a_transform` |
 
@@ -88,16 +88,24 @@ slider.
 
 | Value | Palette merge | Speckle floor | Rare colour | Point simplify | Bezier error | Native tolerance | Corner threshold |
 |---|---|---|---|---|---|---|---|
-| 0.0 | 2 | 2e-6 | 0.001 | 0 | 0.45 | 0.40 | 0.906 (25°) |
-| 0.5 | 12 | 1e-5 | 0.002 | 0 | 1.25 | 0.75 | 0.500 (60°) |
-| 1.0 | 22 | 1.8e-5 | 0.003 | 2.0 | 2.05 | 1.10 | -0.766 (140°) |
+| 0.0 | 2 | 2e-6 | 0.001 | 0 | 0.45 | 0.40 | 0.940 (20°) |
+| 0.5 | 12 | 1e-5 | 0.002 | 0 | 1.25 | 0.75 | 0.766 (40°) |
+| 1.0 | 22 | 1.8e-5 | 0.003 | 2.0 | 2.05 | 1.10 | -0.500 (120°) |
 
-The corner threshold is the Potrace `alphamax` idea in cosine form: a vertex
-whose incoming and outgoing directions dot to less than the threshold splits
-the Bézier fit and keeps a hard corner. Lower values only split near reversals,
-so turns become smooth curves. `0.5` (60°) is the historical default and the
-midpoint still produces byte-identical output. The API also accepts
+The corner threshold is the Potrace `alphamax` idea in cosine form. The
+decision is made on the **dense** contour: a sharp corner concentrates its turn
+within a few pixels, while a rounded corner spreads the same turn along the arc.
+A kept vertex becomes a hard split when at least the threshold of turn sits in
+a ±4-point window and most of the wider turn is there too, so a right angle or
+an acute 45° corner stays hard and a rounded corner stays smooth. Lower values
+only split at sharper turns. `0.5` (40°) is the default; the API also accepts
 `corner_threshold` directly (`-1..1`) for callers that do not use `smoothing`.
+
+Colour tracing runs with `design_passes=false`: each colour layer is a fragment
+of one artwork, and snapping a fragment's centre opens a crack between fills.
+Direct engine callers now get that production default too; the earlier research
+harness accidentally ran the mono design pass and measured the cracks as error
+(`a pr` MAE 2.96 -> 1.90, Edge F1 0.742 -> 0.921 after the fix).
 
 Measured on the sample corpus: ECO LAB drops from 39.6 KB of SVG at 0 to
 22.1 KB at 1 with the same five colour layers; NOVA goes from 40 shapes to 32.

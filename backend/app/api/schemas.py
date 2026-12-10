@@ -224,12 +224,12 @@ class ReconstructRequest(BaseModel):
     fit_curves: bool = True
     bezier_error: float = Field(default=1.25, ge=0.01)
     corner_threshold: float = Field(
-        default=0.5,
+        default=0.766044,
         ge=-1.0,
         le=1.0,
         description=(
-            "cosine threshold for corner splitting; lower values smooth turns, "
-            "higher values keep every corner"
+            "cosine threshold for corner splitting; 0.766 keeps turns above 40 "
+            "degrees hard (right angles and acute corners), lower values smooth them"
         ),
     )
     merge_distance: int = Field(

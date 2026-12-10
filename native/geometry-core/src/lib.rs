@@ -54,11 +54,16 @@ pub mod ellipse;
 pub mod primitives;
 pub mod simplify;
 pub mod symmetry;
-pub use bezier::{fit_bezier, fit_bezier_with_corners, CubicBezier};
+pub use bezier::{
+    dense_corner_indices, fit_bezier, fit_bezier_with_corner_indices, fit_bezier_with_corners,
+    CubicBezier,
+};
 pub use constraints::{solve, Constraint, SolveReport};
 pub use ellipse::{ellipse_rms_error, fit_ellipse, Ellipse};
 pub use primitives::{detect_primitive, fit_circle, fit_line, Line, Primitive};
-pub use simplify::{detect_polygon, douglas_peucker, is_closed, perimeter, polygon_area};
+pub use simplify::{
+    detect_polygon, douglas_peucker, douglas_peucker_indices, is_closed, perimeter, polygon_area,
+};
 pub use symmetry::{best_mirror_axis, reflect, MirrorAxis, SymmetryResult};
 
 impl Bounds {

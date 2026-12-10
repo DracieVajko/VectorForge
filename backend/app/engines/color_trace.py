@@ -1062,6 +1062,11 @@ def trace_colors(
     """
     if colors < 2 or colors > 64:
         raise ColorTraceError("colors must be between 2 and 64")
+    if not native_options:
+        # Colour layers are fragments of one artwork: snapping a fragment
+        # opens a crack between fills. Direct callers get the production
+        # behaviour instead of the mono-oriented CLI default.
+        native_options = {"design_passes": False}
     methods = {
         "mediancut": Image.Quantize.MEDIANCUT,
         "maxcoverage": Image.Quantize.MAXCOVERAGE,
@@ -1193,7 +1198,7 @@ def trace_colors(
                 if union_requests:
                     try:
                         union_batch = reconstruct_contours(
-                            union_requests, options=native_options or {}
+                            union_requests, options=native_options
                         )
                     except VectorizeError as exc:
                         raise ColorTraceError(str(exc)) from exc
@@ -1288,7 +1293,7 @@ def trace_colors(
         )
 
     try:
-        batch = reconstruct_contours(requests, options=native_options or {})
+        batch = reconstruct_contours(requests, options=native_options)
     except VectorizeError as exc:
         raise ColorTraceError(str(exc)) from exc
 

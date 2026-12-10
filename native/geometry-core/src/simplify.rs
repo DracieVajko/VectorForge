@@ -22,8 +22,19 @@ fn squared_distance_to_segment(p: Point, a: Point, b: Point) -> f64 {
 /// Douglas-Peucker simplification. Iterative (explicit stack) so very long
 /// contours cannot overflow the call stack.
 pub fn douglas_peucker(points: &[Point], tolerance: f64) -> Vec<Point> {
+    douglas_peucker_indices(points, tolerance)
+        .into_iter()
+        .map(|index| points[index])
+        .collect()
+}
+
+/// Douglas-Peucker simplification that returns the kept **original indices**.
+///
+/// Corner detection needs to map simplified vertices back onto the dense
+/// contour, so a sharp turn can be told apart from a rounded arc.
+pub fn douglas_peucker_indices(points: &[Point], tolerance: f64) -> Vec<usize> {
     if points.len() <= 2 {
-        return points.to_vec();
+        return (0..points.len()).collect();
     }
     let last = points.len() - 1;
     let mut keep = vec![false; points.len()];
@@ -48,11 +59,10 @@ pub fn douglas_peucker(points: &[Point], tolerance: f64) -> Vec<Point> {
         }
     }
 
-    points
-        .iter()
-        .zip(keep)
-        .filter(|(_, keep)| *keep)
-        .map(|(p, _)| *p)
+    keep.iter()
+        .enumerate()
+        .filter(|(_, kept)| **kept)
+        .map(|(index, _)| index)
         .collect()
 }
 

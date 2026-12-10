@@ -35,9 +35,10 @@ def smoothing_options(smoothing: float) -> dict[str, float]:
     and fits looser Bézier curves. Values outside 0..1 are clamped.
     """
     t = min(1.0, max(0.0, float(smoothing)))
-    # Potrace-style alphamax: 25 degrees at 0 (keep every corner), 60 degrees
-    # at 0.5 (the historical default) and 140 degrees at 1 (smooth turns).
-    angle = 25.0 + 70.0 * t if t <= 0.5 else 60.0 + 160.0 * (t - 0.5)
+    # Potrace-style alphamax: 20 degrees at 0 (keep every sharp turn), 40
+    # degrees at 0.5 (right angles and acute corners stay hard) and 120 at 1
+    # (only near reversals split, everything else is smooth).
+    angle = 20.0 + 40.0 * t if t <= 0.5 else 40.0 + 160.0 * (t - 0.5)
     return {
         "merge_distance": round(2 + 20 * t),
         "min_area_ratio": 0.00001 * (0.2 + 1.6 * t),
@@ -56,12 +57,12 @@ class ReconstructionOptions:
     auto_invert: bool = True
     max_side: int = 2048
     min_area: float = 20.0
-    simplify_tolerance: float = 0.5
+    simplify_tolerance: float = 0.0
     tolerance: float = 0.75
     polygon_max_vertices: int = 12
     fit_curves: bool = True
     bezier_error: float = 1.25
-    corner_threshold: float = 0.5
+    corner_threshold: float = 0.766044
     fill: bool = False
     fill_color: str = "#111111"
     # 0..1 convenience knob; when set it overrides simplify_tolerance,
@@ -250,7 +251,7 @@ def reconstruct_color_bytes(
     merge_distance: int = 12,
     denoise: int = 3,
     tolerance: float = 0.75,
-    corner_threshold: float = 0.5,
+    corner_threshold: float = 0.766044,
     transparent: bool = False,
     gradients: bool = True,
     smoothing: float | None = None,

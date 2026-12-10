@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 538 backend tests, 31 UI tests, 20 verification
+Status at the time of writing: 544 backend tests, 31 UI tests, 20 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 
@@ -209,7 +209,15 @@ history.
   the match when the exact face is known. Never replace brand lettering with a
   similar font automatically; make it a user choice with a preview.
 - Expose language selection in the OCR request. **Open**.
-- Recognise text on curves/circles, not only horizontal rows. **Open**.
+- Recognise text on curves/circles, not only horizontal rows. **Implemented.**
+  `app/engines/curved_text.py` finds letter-like connected components, fits a
+  circle through their centres (with a chord-bow test that rejects straight
+  words), unwraps the annulus into a horizontal strip, reads it with Tesseract,
+  ranks the real font (100-face visual shortlist) and emits one rotated
+  `<text>` per glyph in that font, weight and ink colour. Straight text keeps
+  the existing horizontal path and is explicitly excluded from the curved
+  detector. Font metrics are cached per face, so six OCR regions rank in ~7 s
+  instead of ~38 s.
 
 ### P2.3 Workflow jobs
 

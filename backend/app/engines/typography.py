@@ -10,12 +10,12 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 
 class FontError(Exception):
@@ -31,6 +31,7 @@ class FontInfo:
     units_per_em: int
     ascender: int
     descender: int
+    advances: dict[int, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,27 @@ class FontRegion:
     height: float
 
 
+def font_style_attributes(font_path: str | Path | None) -> str:
+    """SVG presentation attributes for a font's weight and slant.
+
+    The family name alone loses the face: ``Arial Bold`` reports family
+    ``Arial``, so without ``font-weight`` the replacement text renders in the
+    regular weight. Only real metadata is used; unknown styles add nothing.
+    """
+    if font_path is None:
+        return ""
+    try:
+        subfamily = read_font_info(font_path).subfamily.casefold()
+    except FontError:
+        return ""
+    attributes: list[str] = []
+    if "bold" in subfamily or "black" in subfamily or "heavy" in subfamily:
+        attributes.append('font-weight="bold"')
+    if "italic" in subfamily or "oblique" in subfamily:
+        attributes.append('font-style="italic"')
+    return (" " + " ".join(attributes)) if attributes else ""
+
+
 @lru_cache(maxsize=4096)
 def read_font_info(font_path: str | Path) -> FontInfo:
     try:
@@ -51,14 +73,30 @@ def read_font_info(font_path: str | Path) -> FontInfo:
             def name(name_id: int) -> str:
                 return name_table.getDebugName(name_id) or ""
 
+            units_per_em = font["head"].unitsPerEm
+            # Read printable-ASCII advances once per font. Ranking opens every
+            # installed face; decompiling its cmap per candidate text was the
+            # difference between ~1 s and ~40 s for six OCR regions.
+            advances: dict[int, float] = {}
+            try:
+                cmap = font.getBestCmap()
+                metrics = font["hmtx"].metrics
+                for code in range(32, 127):
+                    glyph = cmap.get(code)
+                    if glyph in metrics:
+                        advances[code] = metrics[glyph][0] / units_per_em
+            except Exception:  # noqa: BLE001 - metrics are best effort
+                advances = {}
+
             return FontInfo(
                 family=name(1),
                 subfamily=name(2),
                 full_name=name(4),
                 postscript_name=name(6),
-                units_per_em=font["head"].unitsPerEm,
+                units_per_em=units_per_em,
                 ascender=font["hhea"].ascent,
                 descender=font["hhea"].descent,
+                advances=advances,
             )
     except FontError:
         raise
@@ -68,21 +106,18 @@ def read_font_info(font_path: str | Path) -> FontInfo:
 
 def text_advance(font_path: str | Path, text: str, size_px: float) -> float:
     """Advance width of `text` rendered at `size_px` (sum of glyph advances)."""
-    try:
-        with TTFont(str(font_path), lazy=True) as font:
-            cmap = font.getBestCmap()
-            metrics = font["hmtx"]
-            units_per_em = font["head"].unitsPerEm
-            total = 0
-            for character in text:
-                glyph = cmap.get(ord(character))
-                if glyph is not None and glyph in metrics.metrics:
-                    total += metrics[glyph][0]
-    except FontError:
-        raise
-    except Exception as exc:
-        raise FontError(f"cannot read metrics of {str(font_path)!r}: {exc}") from exc
-    return total * size_px / units_per_em
+    return sum(glyph_advances(font_path, text, size_px))
+
+
+def glyph_advances(font_path: str | Path, text: str, size_px: float) -> list[float]:
+    """Per-character advance widths at `size_px`.
+
+    Curved text places every glyph on its own tangent, so it needs the advance
+    of each character rather than the total. Characters without a glyph in the
+    font contribute zero, matching the historical ``text_advance`` contract.
+    """
+    info = read_font_info(font_path)
+    return [info.advances.get(ord(character), 0.0) * size_px for character in text]
 
 
 def score_font(font_path: str | Path, region: FontRegion) -> float:
@@ -135,11 +170,15 @@ def visual_font_score(font_path: str | Path, text: str, crop: Image.Image) -> fl
     box = probe.getbbox()
     if not box:
         return 1.0
-    rendered = probe.crop(box).resize(crop.size).point(lambda value: 255 if value >= 96 else 0)
-    rendered_pixels = list(rendered.getdata())
-    target_pixels = list(target.getdata())
-    intersection = sum(1 for a, b in zip(rendered_pixels, target_pixels) if a and b)
-    union = sum(1 for a, b in zip(rendered_pixels, target_pixels) if a or b)
+    rendered = (
+        probe.crop(box)
+        .resize(crop.size)
+        .point(lambda value: 255 if value >= 96 else 0)
+        .convert("1", dither=Image.Dither.NONE)
+    )
+    target = text_mask(crop).convert("1", dither=Image.Dither.NONE)
+    intersection = ImageChops.logical_and(rendered, target).histogram()[255]
+    union = ImageChops.logical_or(rendered, target).histogram()[255]
     return 1.0 - intersection / union if union else 1.0
 
 
@@ -147,12 +186,16 @@ def rank_fonts(
     region: FontRegion,
     font_paths: Iterable[str | Path],
     crop: Image.Image | None = None,
+    *,
+    shortlist: int = 24,
 ) -> list[tuple[Path, float]]:
     """Rank candidate fonts for an observed text region, best first.
 
-    A width prefilter keeps the cheapest 24 candidates; when a pixel crop is
-    supplied, the shortlist is re-ranked by rendered glyph overlap so the
-    result is a real font match rather than a width coincidence. Unreadable
+    A width prefilter keeps the cheapest `shortlist` candidates; when a pixel
+    crop is supplied, the shortlist is re-ranked by rendered glyph overlap so
+    the result is a real font match rather than a width coincidence. Curved
+    text passes a larger shortlist because a short arc gives the width score
+    very little to separate decorative faces from the real one. Unreadable
     fonts are skipped, never guessed at.
     """
     scored: list[tuple[Path, float]] = []
@@ -166,7 +209,7 @@ def rank_fonts(
         return scored
 
     visual: list[tuple[Path, float]] = []
-    for path, width_score in scored[:24]:
+    for path, width_score in scored[: max(1, shortlist)]:
         try:
             match = visual_font_score(path, region.text, crop)
         except (FontError, OSError, ValueError):

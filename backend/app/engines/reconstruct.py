@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import math
 import tempfile
 from dataclasses import dataclass, replace
@@ -22,6 +23,8 @@ from app.paths import temp_dir as app_temp_dir
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.engines.color_trace import ColorTraceResult
+
+logger = logging.getLogger(__name__)
 
 
 class ReconstructionError(Exception):
@@ -208,6 +211,7 @@ def _text_replacements(
     from app.engines.typography import (
         FontError,
         FontRegion,
+        font_style_attributes,
         rank_fonts,
         read_font_info,
         system_font_paths,
@@ -217,8 +221,6 @@ def _text_replacements(
     if not engine.is_available():
         return [], ""
     regions = engine.recognize(path)
-    if not regions:
-        return [], ""
     fonts = system_font_paths()
     if not fonts and not font_family:
         return [], ""
@@ -231,17 +233,36 @@ def _text_replacements(
             right = min(image.width, region.x + region.width)
             bottom = min(image.height, region.y + region.height)
             crops.append(image.crop((left, top, right, bottom)) if right > left and bottom > top else None)
+        try:
+            from app.engines.curved_text import curved_markup, detect_curved_text
 
-    boxes: list[tuple[int, int, int, int]] = []
-    markup: list[str] = []
+            curved_runs = detect_curved_text(image, engine, fonts, font_family)
+        except Exception:
+            logger.warning("curved text detection failed", exc_info=True)
+            curved_runs = []
+
+    boxes: list[tuple[int, int, int, int]] = [run.box for run in curved_runs]
+    markup: list[str] = [curved_markup(run) for run in curved_runs]
+
+    def in_curved_box(region) -> bool:
+        centre_x = region.x + region.width / 2
+        centre_y = region.y + region.height / 2
+        for x, y, width, height in boxes[: len(curved_runs)]:
+            if x - 4 <= centre_x <= x + width + 4 and y - 4 <= centre_y <= y + height + 4:
+                return True
+        return False
+
     for region, crop in zip(regions, crops, strict=False):
         if not is_plain_text(region, image_height):
+            continue
+        if in_curved_box(region):
             continue
         observed = FontRegion(
             text=region.text, width=float(region.width), height=float(region.height)
         )
         if font_family:
             family = font_family
+            font_path = None
         else:
             ranked = rank_fonts(observed, fonts, crop=crop)
             if not ranked:
@@ -257,7 +278,8 @@ def _text_replacements(
         markup.append(
             f'<text x="{region.x}" y="{baseline:.1f}" '
             f'font-family="{escape(family, {chr(34): "&quot;"})}" '
-            f'font-size="{size:.1f}" fill="#111111">{escape(region.text)}</text>'
+            f'font-size="{size:.1f}"{font_style_attributes(font_path)} '
+            f'fill="#111111">{escape(region.text)}</text>'
         )
     return boxes, "".join(markup)
 

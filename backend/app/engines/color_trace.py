@@ -133,6 +133,49 @@ def _simplify(ring: list[tuple[float, float]], tolerance: float) -> list[tuple[f
     return simplify_contour(ring, tolerance) if tolerance > 0 else ring
 
 
+def _ring_requests(
+    rings: list[list[tuple[float, float]]],
+    scale_x: float,
+    scale_y: float,
+    area_floor: float,
+    simplify_tolerance: float,
+) -> list[tuple[list[list[float]], float]]:
+    """Keep, simplify and scale rings; returns (request, area) per kept ring.
+
+    Sliver, speck, containment and area filters are shared by the gradient
+    branch, the per-layer branch and the centerline fallback.
+    """
+    areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
+    large = [index for index, area in enumerate(areas) if area >= area_floor]
+    large_boxes = [_ring_bbox(rings[index]) for index in large]
+    kept: list[tuple[list[list[float]], float]] = []
+    for position, ring in enumerate(rings):
+        if not _keep_ring(ring, areas[position], area_floor, large_boxes):
+            continue
+        simplified = _simplify(ring, simplify_tolerance)
+        if len(simplified) < 3:
+            continue
+        kept.append(
+            ([[x * scale_x, y * scale_y] for x, y in simplified], areas[position])
+        )
+    return kept
+
+
+def _rebuild_indexed(
+    quantized: Image.Image,
+    mapping: dict[int, int],
+    palette: list[int] | None = None,
+) -> tuple[Image.Image, dict[int, int]]:
+    """Remap palette indices, rebuild the P image and recount."""
+    remapped = bytes(mapping[value] for value in quantized.tobytes())
+    merged = Image.frombytes("P", quantized.size, remapped)
+    merged.putpalette(palette if palette is not None else (quantized.getpalette() or []))
+    counts: dict[int, int] = {}
+    for value in remapped:
+        counts[value] = counts.get(value, 0) + 1
+    return merged, counts
+
+
 def _merge_palette(
     quantized: Image.Image, distance: int = 28
 ) -> tuple[Image.Image, list[tuple[int, int, int]], dict[int, int]]:
@@ -164,13 +207,12 @@ def _merge_palette(
             representatives.append(rgb)  # type: ignore[arg-type]
 
     # Remap the indexed image.
-    data = quantized.tobytes()
-    remapped = bytes(mapping.get(value, 0) for value in data)
-    merged = Image.frombytes("P", quantized.size, remapped)
     flat_palette: list[int] = []
     for rgb in representatives:
         flat_palette.extend(rgb)
-    merged.putpalette(flat_palette + [0] * (768 - len(flat_palette)))
+    merged, _new_counts = _rebuild_indexed(
+        quantized, mapping, flat_palette + [0] * (768 - len(flat_palette))
+    )
     return merged, representatives, counts
 
 
@@ -265,13 +307,7 @@ def _merge_similar_colors(
             mapping[index] = index
             representatives.append(index)
 
-    remapped = bytes(mapping[value] for value in data)
-    merged = Image.frombytes("P", quantized.size, remapped)
-    merged.putpalette(quantized.getpalette() or [])
-    new_counts: dict[int, int] = {}
-    for value in remapped:
-        new_counts[value] = new_counts.get(value, 0) + 1
-    return merged, new_counts
+    return _rebuild_indexed(quantized, mapping)
 
 
 def _merge_rare_colors(
@@ -335,13 +371,7 @@ def _merge_rare_colors(
         # is a real detail (white line on a dark plate) and keeps its layer.
         mapping[index] = nearest if distance <= max_merge_distance else index
 
-    remapped = bytes(mapping[value] for value in data)
-    merged = Image.frombytes("P", quantized.size, remapped)
-    merged.putpalette(quantized.getpalette() or [])
-    new_counts: dict[int, int] = {}
-    for value in remapped:
-        new_counts[value] = new_counts.get(value, 0) + 1
-    return merged, new_counts
+    return _rebuild_indexed(quantized, mapping)
 
 
 def _clean_mask(
@@ -749,17 +779,9 @@ def _paths_from_mask(
     if box is None:
         return [], 0
     rings = stitch(segments_flat(flat, width, height, box))
-    areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
-    large = [index for index, area in enumerate(areas) if area >= area_floor]
-    large_boxes = [_ring_bbox(rings[index]) for index in large]
-    requests: list[list[list[float]]] = []
-    for position, ring in enumerate(rings):
-        if not _keep_ring(ring, areas[position], area_floor, large_boxes):
-            continue
-        simplified = _simplify(ring, simplify_tolerance)
-        if len(simplified) < 3:
-            continue
-        requests.append([[x * scale_x, y * scale_y] for x, y in simplified])
+    requests = [request for request, _area in _ring_requests(
+        rings, scale_x, scale_y, area_floor, simplify_tolerance
+    )]
     if not requests:
         return [], 0
     try:
@@ -1747,21 +1769,12 @@ def trace_colors(
             box = _bbox(union, width, height)
             if box is not None:
                 rings = stitch(segments_flat(union, width, height, box))
-                areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
-                large = [i for i, area in enumerate(areas) if area >= area_floor]
-                large_boxes = [_ring_bbox(rings[i]) for i in large]
-                union_requests: list[list[list[float]]] = []
-                for position, ring in enumerate(rings):
-                    if not _keep_ring(
-                        ring, areas[position], area_floor, large_boxes
-                    ):
-                        continue
-                    simplified = _simplify(ring, simplify_tolerance)
-                    if len(simplified) < 3:
-                        continue
-                    union_requests.append(
-                        [[x * scale_x, y * scale_y] for x, y in simplified]
+                union_requests = [
+                    request
+                    for request, _area in _ring_requests(
+                        rings, scale_x, scale_y, area_floor, simplify_tolerance
                     )
+                ]
                 if union_requests:
                     try:
                         union_batch = reconstruct_contours(
@@ -1918,20 +1931,13 @@ def trace_colors(
                     per_layer[index] = 0
                     continue
         rings = stitch(segments_flat(flat, width, height, box))
-        areas = [_ring_area(ring) * scale_x * scale_y for ring in rings]
-        large = [i for i, area in enumerate(areas) if area >= area_floor]
-        large_boxes = [_ring_bbox(rings[i]) for i in large]
-        kept = 0
-        for position, ring in enumerate(rings):
-            if not _keep_ring(ring, areas[position], area_floor, large_boxes):
-                continue
-            simplified = _simplify(ring, simplify_tolerance)
-            if len(simplified) < 3:
-                continue
-            requests.append([[x * scale_x, y * scale_y] for x, y in simplified])
-            owners.append((index, areas[position]))
-            kept += 1
-        per_layer[index] = kept
+        kept_rings = _ring_requests(
+            rings, scale_x, scale_y, area_floor, simplify_tolerance
+        )
+        for request, area in kept_rings:
+            requests.append(request)
+            owners.append((index, area))
+        per_layer[index] = len(kept_rings)
 
     if not requests and not gradient_parts and not overlap_parts and not centerline_parts:
         raise ColorTraceError(

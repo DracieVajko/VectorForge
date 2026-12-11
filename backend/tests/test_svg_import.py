@@ -59,6 +59,11 @@ class TestPathParsing:
             parse_path_commands("10 10 L 20")
         with pytest.raises(SvgError):
             parse_path_commands("M 10")
+        # A command where a number is expected must not leak ValueError.
+        with pytest.raises(SvgError):
+            parse_path_commands("M 10 L 20 30")
+        with pytest.raises(SvgError):
+            parse_path_commands("M 0 0 C 1 2 3 4 5 Z")
 
     def test_numbers_after_close_are_rejected_instead_of_looping(self) -> None:
         from app.formats.svg import SvgError

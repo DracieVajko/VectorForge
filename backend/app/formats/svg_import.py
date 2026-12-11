@@ -137,7 +137,17 @@ def parse_path_commands(d: str) -> list[dict] | None:
         size = _COMMAND_SIZES[command.upper()]
         if size == 0:
             raise SvgError(f"invalid path data (arguments after {command!r}): {d!r}")
-        values = [float(t) for t in tokens[index : index + size]]
+        values = []
+        for token in tokens[index : index + size]:
+            if token.isalpha():
+                raise SvgError(
+                    f"invalid path data (command {token!r} where {command!r} "
+                    f"expects a number): {d!r}"
+                )
+            try:
+                values.append(float(token))
+            except ValueError as exc:
+                raise SvgError(f"invalid path data ({token!r} is not a number): {d!r}") from exc
         if len(values) != size:
             raise SvgError(f"invalid path data (incomplete command {command!r}): {d!r}")
         index += size

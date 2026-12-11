@@ -5,7 +5,7 @@ tree. The goal is to move from "the reconstruction pipeline works" to "the
 editable project workflow is trustworthy", then to the model and learning
 layers.
 
-Status at the time of writing: 563 backend tests, 35 UI tests, 22 verification
+Status at the time of writing: 571 backend tests, 35 UI tests, 22 verification
 suites, CI green on Windows/Linux/macOS. Items already finished during the
 review follow-up are marked **done**.
 

@@ -513,14 +513,27 @@ class JobManager:
                     return
                 if record.status is JobStatus.COMPLETED:
                     return
+                # Register the token before RUNNING becomes visible. Otherwise
+                # cancel() can run in the gap, find no token and let the worker
+                # start a new one.
+                token = CancellationToken()
+                self._tokens[job_id] = token
                 record.status = JobStatus.RUNNING
                 record.updated_at = _now()
                 self._persist(record)
                 self._append_event(record, {"type": "job_running"})
 
-            token = CancellationToken()
-            self._tokens[job_id] = token
             try:
+                with self._lock:
+                    record = self._records.get(job_id)
+                    if record is None:
+                        return
+                    if record.status is JobStatus.CANCELLING:
+                        record.status = JobStatus.CANCELLED
+                        record.updated_at = _now()
+                        self._persist(record)
+                        self._append_event(record, {"type": "job_cancelled"})
+                        return
                 asyncio.run(self._execute(job_id, token))
             except Exception as exc:
                 logger.exception("job %s crashed", job_id)
@@ -587,6 +600,18 @@ class JobManager:
             if record.status is JobStatus.QUEUED:
                 # The user approved or resumed while the paused run was still
                 # unwinding. The next generation owns the final state.
+                return
+            if record.status is JobStatus.CANCELLING:
+                # Cancel arrived while the run was finishing; the user's
+                # request wins over a late COMPLETED result.
+                record.status = JobStatus.CANCELLED
+                record.error = None
+                for state in record.nodes.values():
+                    if state.get("status") == NodeStatus.RUNNING.value:
+                        state["status"] = NodeStatus.CANCELLED.value
+                record.updated_at = _now()
+                self._persist(record)
+                self._append_event(record, {"type": "job_cancelled"})
                 return
             awaiting = [
                 node_id
@@ -671,7 +696,8 @@ class JobManager:
             elif event_type == "run_finished":
                 status = str(payload.get("status", ""))
                 if status == RunStatus.COMPLETED.value:
-                    record.status = JobStatus.COMPLETED
+                    if record.status is not JobStatus.CANCELLING:
+                        record.status = JobStatus.COMPLETED
                 elif status == RunStatus.CANCELLED.value:
                     record.status = JobStatus.CANCELLED
                     for state in record.nodes.values():

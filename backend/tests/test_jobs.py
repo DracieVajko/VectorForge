@@ -166,6 +166,44 @@ class TestJobs:
             engine.blocked.clear()
             manager.shutdown()
 
+    def test_running_job_registers_its_token_before_status_is_visible(self, tmp_path) -> None:
+        engine = JobEngine()
+        engine.blocked.add("a")
+        manager = make_manager(tmp_path, engine)
+        try:
+            job = manager.create(definition())
+            wait_for(lambda: manager.get(job.id).status is JobStatus.RUNNING)
+
+            token = manager._tokens.get(job.id)
+            assert token is not None, "RUNNING must never be visible without a token"
+            manager.cancel(job.id)
+            assert token.is_cancelled is True
+            wait_for(lambda: manager.get(job.id).status is JobStatus.CANCELLED)
+        finally:
+            engine.blocked.clear()
+            manager.shutdown()
+
+    def test_cancel_while_queued_prevents_execution(self, tmp_path) -> None:
+        engine = JobEngine()
+        engine.blocked.add("a")
+        manager = make_manager(tmp_path, engine)
+        try:
+            first = manager.create(definition())
+            wait_for(lambda: manager.get(first.id).status is JobStatus.RUNNING)
+            second = manager.create(definition())
+            assert manager.get(second.id).status is JobStatus.QUEUED
+
+            manager.cancel(second.id)
+            wait_for(lambda: manager.get(second.id).status is JobStatus.CANCELLED)
+
+            engine.blocked.clear()
+            manager.cancel(first.id)
+            wait_for(lambda: manager.get(first.id).status is JobStatus.CANCELLED)
+            assert engine.calls.count("a") == 1
+        finally:
+            engine.blocked.clear()
+            manager.shutdown()
+
     def test_resume_reruns_only_the_failed_node(self, tmp_path) -> None:
         engine = JobEngine()
         engine.failures["b"] = 1

@@ -8,7 +8,7 @@
 
 - **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
-- **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with gradients and background cutout, OCR text replacement, SVG/PDF/EPS export, annotation editor, projects, Model Center and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
+- **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
 - **Verification:** 559 backend tests, Rust unit tests, 35 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
@@ -78,7 +78,7 @@ set VECTORFORGE_SESSION_TOKEN=dev-token-change-me-0123456789
 VITE_SIDECAR_TOKEN=dev-token-change-me-0123456789
 ```
 
-Tests: `python -m pytest` (backend), `cargo test` (native), `npm run build` (desktop UI).
+Tests: `python -m pytest` (backend), `cargo test` (native), `npm test` and `npm run build` (desktop UI), `python scripts/debug_all.py` (all 22 suites).
 
 Desktop UI (Node 20+):
 
@@ -132,6 +132,22 @@ version:
   A flat background becomes a rect; a smooth one becomes a real linear or
   radial SVG gradient. A gradient wordmark can become one compound shape with
   one multi-stop gradient. The desktop UI exports SVG and 2x PNG with real alpha.
+- **Per-region gradients.** Each large connected foreground component gets its
+  own fitted linear ramp when the fit explains its colours; `colors=0` picks the
+  palette size from colour diversity and edge density. A two-gradient benchmark
+  scene goes from eight flat facets (MAE 3.22) to two gradient paths (1.18).
+- **Full objects and overlap.** Single-ring layers whose native fit is a circle,
+  ellipse or polygon are emitted as those elements, not paths. Two overlapping
+  circles whose visible regions satisfy full-circle fits are rebuilt as two
+  full circles with the solved `fill-opacity`; the synthetic scene renders at
+  0.82 MAE. Three-way non-linear blends still fall back to flat facets.
+- **Thin strokes are centerlines.** `centerline=true` thins the ink, walks the
+  skeleton, joins fragments and emits stroked paths; the benchmark scene drops
+  from 1.29 MAE / 0.932 Edge F1 (filled ribbon) to 0.84 / 0.992.
+- **Text on arcs.** Letter-like components are fitted to a circle, the annulus
+  is unwrapped and read with Tesseract, and one rotated `<text>` per glyph is
+  emitted in the matched installed font, weight and ink colour. Straight text
+  keeps the horizontal path.
 - **Native resolution.** Mono and colour trace up to 2048 px, which is what
   makes 20 px taglines legible.
 

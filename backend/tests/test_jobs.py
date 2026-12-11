@@ -190,6 +190,7 @@ class TestJobs:
         try:
             first = manager.create(definition())
             wait_for(lambda: manager.get(first.id).status is JobStatus.RUNNING)
+            wait_for(lambda: "a" in engine.calls)
             second = manager.create(definition())
             assert manager.get(second.id).status is JobStatus.QUEUED
 

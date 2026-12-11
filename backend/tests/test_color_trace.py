@@ -510,7 +510,7 @@ class TestRegionGradients:
                     fill=colours[(row + column) % len(colours)],
                 )
 
-        assert 8 <= _adaptive_palette_size(flat) <= 32
+        assert 12 <= _adaptive_palette_size(flat) <= 32
         assert _adaptive_palette_size(busy) > _adaptive_palette_size(flat)
 
         flat_path = tmp_path / "flat.png"

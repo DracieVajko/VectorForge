@@ -82,8 +82,17 @@ background. Region gradients improved the gradient-heavy samples instead:
   are emitted as those SVG elements rather than flattened paths. Two overlapping
   circles whose visible A/B/overlap regions satisfy `A∪O`, `B∪O` full-circle
   fits and `A∩B = O` are rebuilt as two full circles, the top one with the solved
-  `fill-opacity`; the synthetic scene renders at 0.82 MAE. Three-way blends with
-  non-linear modes still fall back to facets.
+  `fill-opacity`; the synthetic scene renders at 0.82 MAE.
+- Why `lv7qf` is not reconstructed as full objects yet: its colour regions were
+  measured as non-circular (Kåsa residuals 24-76 px against a 4-8 px limit, area
+  ratios 0.32-1.08), so the two-circle alpha model correctly refuses to apply.
+  Three-plus overlapping arbitrary shapes with non-linear blend modes remain
+  flat facets until a general (non-circle) object model exists.
+- Adaptive palette (`colors=0`): the size comes from colour diversity and edge
+  density with a floor of 12. On the 13-sample corpus a floor of 12 measured
+  F1 0.909 with 7,407 shapes against 0.906/7,484 at 8 and 0.904/7,582 at 16;
+  MAE was 5.44, 5.48 and 5.41. Dense engraving gains most (IMG_9038 22.24 ->
+  20.87 MAE, F1 0.929 -> 0.967).
 - Centerline: thin layers (estimated width below `centerline_max_width`) are
   Zhang-Suen thinned, walked with a straightest-neighbour rule, merged and
   simplified into stroked paths. The benchmark thin-stroke scene drops from

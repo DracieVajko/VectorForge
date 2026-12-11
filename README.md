@@ -9,7 +9,8 @@
 - **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
 - **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
-- **Verification:** 559 backend tests, Rust unit tests, 35 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
+- **Verification:** 563 backend tests, Rust unit tests, 35 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
+- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/check_upstream_models.py` to refresh their status.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
 

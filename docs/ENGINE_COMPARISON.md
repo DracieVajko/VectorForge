@@ -146,36 +146,54 @@ audio as one SVG document: `<path>` plus `<linearGradient>` for images,
 `<animateTransform>` for motion, `<text>` and stroke paths for calligraphy, and
 `<cosine>`/`<band>` coefficients decoded by JavaScript for audio.
 
-**Qwen-SVG is not runnable or licensable today.** As of 10 December 2026 the
-repository contains only two READMEs and a 23-page technical report: no weights, no
-inference or training code, no API, no parameter count, no benchmark tables and no
-`LICENSE` file (GitHub reports `license: null`, so default copyright applies). It
-cannot be integrated, evaluated on our corpus, or shipped. Monitor it for a
-checkpoint and an explicit licence.
+**Qwen-SVG is not runnable or licensable today.** Checked again on 11 December
+2026: the repository tree contains only two READMEs and the 23-page technical
+report. There are no weights, no inference or training code, no API, no parameter
+count, no benchmark tables, no releases and no `LICENSE` file (GitHub reports
+`license: null`). A Hugging Face search finds community Qwen SVG fine-tunes but no
+official Qwen-SVG checkpoint. It cannot be integrated, evaluated on our corpus or
+shipped. It is tracked in [`docs/UPSTREAM_WATCH.md`](UPSTREAM_WATCH.md).
 
 A search for a runnable equivalent surfaced **Unlimited-SVG** (Baidu ERNIE, 1 Dec
-2026), which is the actionable one:
+2026), which is the actionable one. Its [project page](https://unlimited-svg.github.io/)
+claims fine-grained perception, foreground/background separation, reasoning about
+hidden parts behind overlaps and layer-by-layer reconstruction with ~0.5B active
+parameters, 1,024 vision tokens for a 2048x2048 image and 10K+ SVG tokens at
+real-time speed. The technical report is still "coming soon"; the page shows
+qualitative cases, not benchmark tables. It **redraws** an image rather than
+tracing it faithfully, so shapes and lettering can differ or be omitted.
 
 | | Qwen-SVG | Unlimited-SVG |
 |---|---|---|
 | Task | prompt/image/audio -> SVG code | image -> SVG code (`<image> SVG:`) |
 | Weights | none | 3.34B stored, ~0.5B active per token (MoE) |
-| Download | none | 6.67 GB BF16 safetensors |
-| Runtime | none | Transformers 4.46.3 + torch 2.6.0, `trust_remote_code=True`; official path is x86-64 Linux + BF16 NVIDIA GPU |
-| Licence | none | MIT |
-| Benchmarks | none | none published; third-party tests show editable text on a floor plan, outlines for a badge, 1024-unit output coordinates |
+| Download | none | 6.67 GB BF16 PyTorch safetensors, or a 6.37 GB ONNX repo whose browser profile downloads ~2.6 GB (fp16 vision + q4f16 decoder) |
+| Runtime | none | PyTorch path: Transformers 4.46.3 + torch 2.6.0, `trust_remote_code=True`, official x86-64 Linux + BF16 NVIDIA GPU. ONNX path: Transformers.js on WebGPU, runs 100% in the browser; the demo is public |
+| Licence | none | MIT (weights and ONNX export) |
+| Benchmarks | none | none published; the project page is qualitative and the technical report is not out |
 | Verdict | monitor only | only candidate for an optional "AI redraw" engine |
 
 **Decision:** do not bundle either engine now. The deterministic tracer remains the
 default because it is local-first, CPU-only, measured (5.76 MAE / 0.949 Edge F1 on the
 13-sample corpus) and produces our editable document model. Unlimited-SVG becomes a
-candidate for an optional Model Center engine only after (a) a Windows/CUDA path is
-verified, (b) its SVG output can be normalised into the project document (groups,
-fills, text), and (c) the 6.7 GB download plus torch dependency are isolated from the
-default install. Its input contract (pad to a 2048x2048 canvas, composite alpha on
-white, temperature 0 for diagrams) is recorded here for that adapter.
+candidate for an optional Model Center engine only after:
+
+1. a **WebView2 WebGPU spike** proves the ONNX profile runs inside Tauri on Windows
+   (the browser demo is the reference; WebView2 GPU support varies by runtime);
+2. its SVG output can be normalised into the project document (groups, fills, text,
+   no scripts/animations) and compared against our corpus;
+3. the ~2.6 GB model download is opt-in through Model Center and isolated from the
+   default install;
+4. a fidelity/editing benchmark accepts that it redraws rather than traces. It must
+   not silently replace the deterministic result; it is a separate "AI redraw"
+   engine with a visible preview and an explicit choice.
+
+The ONNX/WebGPU path is the preferred spike because it avoids the 6.7 GB PyTorch
+download, `torch` and CUDA. Its input contract is still the official one: pad the
+image to 2048x2048, composite alpha on white, greedy decoding (temperature 0) for
+diagrams and text, and expect a 1024-unit SVG canvas.
 
 What we borrow conceptually, independent of the models: Qwen-SVG's one `<g>` per
-object with gradients as paint, and Unlimited-SVG's recognition of real `<text>` when
-lettering is clear. Both reinforce the roadmap items for per-region gradients and full
-geometric objects instead of clipped flat facets.
+object with gradients as paint, and Unlimited-SVG's layer-order reasoning and real
+`<text>` when lettering is clear. Both reinforce the roadmap items for per-region
+gradients, full geometric objects and overlap-aware reconstruction.

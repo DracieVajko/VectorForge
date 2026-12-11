@@ -52,6 +52,7 @@ suite itself.
 | `smoke_sidecar.py` | Health/auth/reconstruction smoke test for a packaged sidecar (CI) |
 | `blender_import_test.py` | Blender-side import helper used by `blender_verify.py` |
 | `blender_fill_test.py` | Manual fill/overlap probe for one SVG |
+| `check_upstream_models.py` | Network check for Qwen-SVG weights/licence and Unlimited-SVG/ONNX releases; not in `debug_all` |
 
 ## Generated output
 

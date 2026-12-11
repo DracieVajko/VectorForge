@@ -16,7 +16,7 @@ from app.engines.curved_text import (
     unwrap_arc,
 )
 from app.engines.ocr import TextRegion
-from app.engines.typography import system_font_paths, text_mask
+from app.engines.typography import read_font_info, system_font_paths, text_mask
 
 
 class FakeOcr:
@@ -130,8 +130,9 @@ def test_unwrap_turns_the_top_arc_into_a_horizontal_strip() -> None:
 def test_curved_detection_emits_one_editable_text_per_glyph() -> None:
     image, font_path = circular_text()
     ocr = FakeOcr()
+    family = read_font_info(font_path).family
 
-    runs = detect_curved_text(image, ocr, [str(font_path)], "Arial")
+    runs = detect_curved_text(image, ocr, [str(font_path)], family)
 
     assert runs
     run = runs[0]

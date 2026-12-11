@@ -80,7 +80,7 @@ VITE_SIDECAR_TOKEN=dev-token-change-me-0123456789
 
 Tests: `python -m pytest` (backend), `cargo test` (native), `npm test` and `npm run build` (desktop UI), `python scripts/debug_all.py` (all 22 suites).
 
-Desktop UI (Node 20+):
+Desktop UI (Node 22.19+; Vitest 5 / Undici 8 require it):
 
 ```bash
 cd apps/desktop

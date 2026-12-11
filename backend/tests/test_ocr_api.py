@@ -16,6 +16,33 @@ from app.main import create_app
 TOKEN = "ocr-test-token-0123456789"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
+
+def readable_test_font() -> tuple[Path, str]:
+    """A deterministic, readable system font for the override tests."""
+    from app.engines.typography import FontError, read_font_info
+
+    preferred = {
+        "arial.ttf",
+        "segoeui.ttf",
+        "dejavusans.ttf",
+        "liberationsans-regular.ttf",
+        "helvetica.ttf",
+    }
+    candidates = sorted(
+        system_font_paths(),
+        key=lambda path: (path.name.casefold() not in preferred, path.name.casefold()),
+    )
+    for path in candidates:
+        if path.suffix.lower() == ".ttc":
+            continue
+        try:
+            family = read_font_info(path).family
+        except FontError:
+            continue
+        if family:
+            return path, family
+    pytest.skip("no readable installed font for the override test")
+
 # 64x64 white PNG with a black circle, enough for a runtime call.
 IMAGE = (
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAABCklEQVR4nOWZ2wrDIBBEx0P//5e3r4XSEneNOvG8FuaSMSVgiwg5g8xB"
@@ -118,7 +145,6 @@ def test_font_override_is_used_in_text_markup(monkeypatch, tmp_path: Path) -> No
 
     from app.engines import reconstruct as engine
     from app.engines.ocr import TextRegion
-    from app.engines.typography import FontError, read_font_info, system_font_paths
 
     class FakeOcr:
         def is_available(self) -> bool:
@@ -127,19 +153,7 @@ def test_font_override_is_used_in_text_markup(monkeypatch, tmp_path: Path) -> No
         def recognize(self, image_path: str | Path) -> list[TextRegion]:
             return [TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=0.9)]
 
-    fonts = system_font_paths()
-    if not fonts:
-        pytest.skip("no installed fonts to override with")
-    installed_family = None
-    for candidate in fonts:
-        try:
-            installed_family = read_font_info(candidate).family
-        except FontError:
-            continue
-        if installed_family:
-            break
-    if not installed_family:
-        pytest.skip("no readable installed font")
+    _font_path, installed_family = readable_test_font()
 
     monkeypatch.setattr("app.engines.ocr.TesseractOcr", FakeOcr)
     image_path = tmp_path / "text.png"
@@ -157,10 +171,8 @@ def test_unavailable_font_override_falls_back_to_a_real_font(monkeypatch, tmp_pa
 
     from app.engines import reconstruct as engine
     from app.engines.ocr import TextRegion
-    from app.engines.typography import system_font_paths
 
-    if not system_font_paths():
-        pytest.skip("no installed fonts to fall back to")
+    readable_test_font()
 
     class FakeOcr:
         def is_available(self) -> bool:

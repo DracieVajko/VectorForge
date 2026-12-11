@@ -341,6 +341,16 @@ class JobManager:
             },
         }
 
+    @staticmethod
+    def _cancel_open_nodes(record: JobRecord) -> None:
+        for state in record.nodes.values():
+            if state.get("status") in (
+                NodeStatus.PENDING.value,
+                NodeStatus.RUNNING.value,
+                NodeStatus.AWAITING_APPROVAL.value,
+            ):
+                state["status"] = NodeStatus.CANCELLED.value
+
     def cancel(self, job_id: str) -> JobRecord:
         with self._lock:
             record = self._records.get(job_id)
@@ -359,12 +369,7 @@ class JobManager:
                 record.status = JobStatus.CANCELLED
                 record.pending_approval = None
                 record.approval_decision = None
-                for state in record.nodes.values():
-                    if state.get("status") in (
-                        NodeStatus.PENDING.value,
-                        NodeStatus.AWAITING_APPROVAL.value,
-                    ):
-                        state["status"] = NodeStatus.SKIPPED.value
+                self._cancel_open_nodes(record)
             else:
                 record.status = JobStatus.CANCELLING
             record.updated_at = _now()
@@ -530,6 +535,7 @@ class JobManager:
                         return
                     if record.status is JobStatus.CANCELLING:
                         record.status = JobStatus.CANCELLED
+                        self._cancel_open_nodes(record)
                         record.updated_at = _now()
                         self._persist(record)
                         self._append_event(record, {"type": "job_cancelled"})
@@ -629,9 +635,7 @@ class JobManager:
             elif run.status is RunStatus.CANCELLED:
                 record.status = JobStatus.CANCELLED
                 record.error = None
-                for state in record.nodes.values():
-                    if state.get("status") == NodeStatus.RUNNING.value:
-                        state["status"] = NodeStatus.CANCELLED.value
+                self._cancel_open_nodes(record)
             elif run.status is RunStatus.PAUSED and rejected:
                 record.status = JobStatus.REJECTED
                 record.error = run.error
@@ -700,9 +704,7 @@ class JobManager:
                         record.status = JobStatus.COMPLETED
                 elif status == RunStatus.CANCELLED.value:
                     record.status = JobStatus.CANCELLED
-                    for state in record.nodes.values():
-                        if state.get("status") == NodeStatus.RUNNING.value:
-                            state["status"] = NodeStatus.CANCELLED.value
+                    self._cancel_open_nodes(record)
                 elif status == RunStatus.FAILED.value:
                     record.status = JobStatus.FAILED
                     record.error = str(payload.get("error") or "")

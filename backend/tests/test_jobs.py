@@ -195,6 +195,7 @@ class TestJobs:
 
             manager.cancel(second.id)
             wait_for(lambda: manager.get(second.id).status is JobStatus.CANCELLED)
+            assert manager.get(second.id).nodes["a"]["status"] == "cancelled"
 
             engine.blocked.clear()
             manager.cancel(first.id)

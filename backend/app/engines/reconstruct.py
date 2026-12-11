@@ -202,18 +202,17 @@ def _text_replacements(
 
     Returns the boxes to blank before tracing and the SVG ``<text>`` markup
     that replaces them. Custom or large lettering is left to the tracer.
-    ``font_family`` skips the (best-effort) visual font match when the caller
-    knows the real face.
+    ``font_family`` is honoured when that family is actually installed;
+    otherwise the automatic match is used so the output never claims a font the
+    machine does not have.
     """
     from xml.sax.saxutils import escape
 
     from app.engines.ocr import TesseractOcr, is_plain_text
     from app.engines.typography import (
-        FontError,
         FontRegion,
         font_style_attributes,
-        rank_fonts,
-        read_font_info,
+        resolve_font,
         system_font_paths,
     )
 
@@ -260,18 +259,10 @@ def _text_replacements(
         observed = FontRegion(
             text=region.text, width=float(region.width), height=float(region.height)
         )
-        if font_family:
-            family = font_family
-            font_path = None
-        else:
-            ranked = rank_fonts(observed, fonts, crop=crop)
-            if not ranked:
-                continue
-            font_path, _score = ranked[0]
-            try:
-                family = read_font_info(font_path).family
-            except FontError:
-                family = font_path.stem
+        resolved = resolve_font(fonts, observed, requested=font_family, crop=crop)
+        if resolved is None:
+            continue
+        font_path, family = resolved
         size = max(6.0, region.height * 1.15)
         baseline = region.y + region.height * 0.9
         boxes.append((region.x, region.y, region.width, region.height))

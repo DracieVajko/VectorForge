@@ -218,6 +218,55 @@ def rank_fonts(
     visual.sort(key=lambda item: item[1])
     return visual
 
+def find_font_by_family(
+    font_paths: Iterable[str | Path], family: str
+) -> Path | None:
+    """First installed font whose family matches, case-insensitively."""
+    wanted = family.casefold()
+    for path in font_paths:
+        try:
+            if read_font_info(path).family.casefold() == wanted:
+                return Path(path)
+        except FontError:
+            continue
+    return None
+
+
+def resolve_font(
+    font_paths: Iterable[str | Path],
+    region: FontRegion,
+    *,
+    requested: str | None = None,
+    crop: Image.Image | None = None,
+    shortlist: int = 24,
+) -> tuple[Path, str] | None:
+    """Pick an installed font and return its real family name.
+
+    A requested family is honoured only when it is actually installed. If it
+    is missing, fall back to the automatic match instead of claiming a font
+    the machine does not have. With no candidates at all, return None.
+    """
+    paths = list(font_paths)
+    if requested:
+        found = find_font_by_family(paths, requested)
+        if found is not None:
+            try:
+                return found, read_font_info(found).family
+            except FontError:
+                return found, requested
+    if not paths:
+        return None
+    ranked = rank_fonts(region, paths, crop=crop, shortlist=shortlist)
+    if not ranked:
+        return None
+    path = ranked[0][0]
+    try:
+        family = read_font_info(path).family
+    except FontError:
+        family = path.stem
+    return path, family
+
+
 FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc"})
 
 

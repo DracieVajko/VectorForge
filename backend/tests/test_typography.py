@@ -11,8 +11,10 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from app.engines.typography import (
     FontError,
     FontRegion,
+    find_font_by_family,
     rank_fonts,
     read_font_info,
+    resolve_font,
     score_font,
     text_advance,
 )
@@ -129,3 +131,33 @@ class TestMatching:
         bad.write_bytes(b"garbage")
         ranked = rank_fonts(FontRegion(text="A", width=100.0, height=100.0), [bad, good])
         assert [path.name for path, _ in ranked] == ["good.ttf"]
+
+
+class TestResolveFont:
+    def test_installed_requested_family_is_used(self, font_path: Path) -> None:
+        family = read_font_info(font_path).family
+        resolved = resolve_font(
+            [font_path], FontRegion(text="AB", width=1300.0, height=1000.0), requested=family
+        )
+        assert resolved is not None
+        path, resolved_family = resolved
+        assert path == font_path
+        assert resolved_family == family
+        assert find_font_by_family([font_path], family) == font_path
+
+    def test_missing_requested_family_falls_back_to_an_installed_font(
+        self, font_path: Path
+    ) -> None:
+        resolved = resolve_font(
+            [font_path],
+            FontRegion(text="AB", width=1300.0, height=1000.0),
+            requested="Definitely Not Installed",
+        )
+        assert resolved is not None
+        path, family = resolved
+        assert path == font_path
+        assert family == read_font_info(font_path).family
+        assert family != "Definitely Not Installed"
+
+    def test_no_fonts_returns_none(self) -> None:
+        assert resolve_font([], FontRegion(text="A", width=10.0, height=10.0)) is None

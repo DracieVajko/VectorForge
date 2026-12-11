@@ -30,8 +30,7 @@ from app.engines.typography import (
     FontRegion,
     font_style_attributes,
     glyph_advances,
-    rank_fonts,
-    read_font_info,
+    resolve_font,
     text_mask,
 )
 
@@ -535,17 +534,6 @@ def _ink_colour(
     return f"#{round(red):02x}{round(green):02x}{round(blue):02x}"
 
 
-def _font_for_family(fonts: Sequence[str], family: str) -> str | None:
-    wanted = family.casefold()
-    for path in fonts:
-        try:
-            if read_font_info(path).family.casefold() == wanted:
-                return path
-        except FontError:
-            continue
-    return None
-
-
 def _median(values: Sequence[float]) -> float:
     ordered = sorted(values)
     return ordered[len(ordered) // 2] if ordered else 0.0
@@ -613,32 +601,26 @@ def detect_curved_text(
             continue
         reading = "top" if radial == "outer_first" else "bottom"
 
-        font_path: str | None = None
-        family: str = font_family or ""
-        if font_family:
-            font_path = _font_for_family(fonts, font_family)
-        else:
-            strip_mask = text_mask(strip)
-            bbox = strip_mask.getbbox()
-            tight = strip.crop(bbox) if bbox else strip
-            region = FontRegion(
-                text=text,
-                width=float(tight.width),
-                height=float(tight.height),
-            )
-            ranked = rank_fonts(region, fonts, crop=tight, shortlist=100)
-            if not ranked:
-                continue
-            font_path, _font_score = ranked[0]
-            try:
-                family = read_font_info(font_path).family
-            except FontError:
-                family = Path(font_path).stem
+        strip_mask = text_mask(strip)
+        bbox = strip_mask.getbbox()
+        tight = strip.crop(bbox) if bbox else strip
+        region = FontRegion(
+            text=text,
+            width=float(tight.width),
+            height=float(tight.height),
+        )
+        resolved = resolve_font(
+            fonts, region, requested=font_family, crop=tight, shortlist=100
+        )
+        if resolved is None:
+            continue
+        font_path, family = resolved
+        font_path_text = str(font_path)
 
         size = max(6.0, arc.median_height * 1.15)
-        if font_path:
+        if font_path_text:
             try:
-                total = sum(glyph_advances(font_path, text, size))
+                total = sum(glyph_advances(font_path_text, text, size))
             except FontError:
                 total = 0.0
             arc_length = (arc.end - arc.start) * arc.radius
@@ -668,7 +650,7 @@ def detect_curved_text(
                 reading=reading,
                 font_size=size,
                 font_family=family,
-                font_path=font_path,
+                font_path=font_path_text,
                 fill=_ink_colour(image, arc.components, light_background),
                 box=box,
                 strip=strip,

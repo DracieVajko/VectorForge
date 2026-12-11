@@ -150,6 +150,19 @@ def test_curved_detection_emits_one_editable_text_per_glyph() -> None:
     assert first != last
 
 
+def test_missing_requested_family_falls_back_to_an_installed_font() -> None:
+    image, font_path = circular_text()
+
+    runs = detect_curved_text(
+        image, FakeOcr(), [str(font_path)], "Definitely Not Installed"
+    )
+
+    assert runs
+    assert runs[0].font_path == str(font_path)
+    assert runs[0].font_family == read_font_info(font_path).family
+    assert runs[0].font_family != "Definitely Not Installed"
+
+
 def test_straight_text_is_not_detected_as_curved() -> None:
     from PIL import Image, ImageDraw, ImageFont
 

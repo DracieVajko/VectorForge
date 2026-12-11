@@ -118,6 +118,40 @@ def test_font_override_is_used_in_text_markup(monkeypatch, tmp_path: Path) -> No
 
     from app.engines import reconstruct as engine
     from app.engines.ocr import TextRegion
+    from app.engines.typography import read_font_info, system_font_paths
+
+    class FakeOcr:
+        def is_available(self) -> bool:
+            return True
+
+        def recognize(self, image_path: str | Path) -> list[TextRegion]:
+            return [TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=0.9)]
+
+    fonts = system_font_paths()
+    if not fonts:
+        pytest.skip("no installed fonts to override with")
+    installed_family = read_font_info(fonts[0]).family
+
+    monkeypatch.setattr("app.engines.ocr.TesseractOcr", FakeOcr)
+    image_path = tmp_path / "text.png"
+    Image.new("RGB", (120, 60), "white").save(image_path)
+
+    boxes, markup = engine._text_replacements(image_path, installed_family)
+
+    assert len(boxes) == 1
+    assert f'font-family="{installed_family}"' in markup
+    assert ">HELLO</text>" in markup
+
+
+def test_unavailable_font_override_falls_back_to_a_real_font(monkeypatch, tmp_path: Path) -> None:
+    from PIL import Image
+
+    from app.engines import reconstruct as engine
+    from app.engines.ocr import TextRegion
+    from app.engines.typography import system_font_paths
+
+    if not system_font_paths():
+        pytest.skip("no installed fonts to fall back to")
 
     class FakeOcr:
         def is_available(self) -> bool:
@@ -133,8 +167,32 @@ def test_font_override_is_used_in_text_markup(monkeypatch, tmp_path: Path) -> No
     boxes, markup = engine._text_replacements(image_path, "My Exact Font")
 
     assert len(boxes) == 1
-    assert 'font-family="My Exact Font"' in markup
+    assert 'font-family="My Exact Font"' not in markup
     assert ">HELLO</text>" in markup
+
+
+def test_font_override_without_any_installed_font_is_not_faked(monkeypatch, tmp_path: Path) -> None:
+    from PIL import Image
+
+    from app.engines import reconstruct as engine
+    from app.engines.ocr import TextRegion
+
+    class FakeOcr:
+        def is_available(self) -> bool:
+            return True
+
+        def recognize(self, image_path: str | Path) -> list[TextRegion]:
+            return [TextRegion(text="HELLO", x=4, y=6, width=40, height=12, confidence=0.9)]
+
+    monkeypatch.setattr("app.engines.ocr.TesseractOcr", FakeOcr)
+    monkeypatch.setattr("app.engines.typography.system_font_paths", list)
+    image_path = tmp_path / "text.png"
+    Image.new("RGB", (120, 60), "white").save(image_path)
+
+    boxes, markup = engine._text_replacements(image_path, "My Exact Font")
+
+    assert boxes == []
+    assert markup == ""
 
 
 @pytest.mark.skipif(not TesseractOcr().is_available(), reason="Tesseract not installed")

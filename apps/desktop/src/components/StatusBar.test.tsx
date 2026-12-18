@@ -14,12 +14,12 @@ describe("StatusBar", () => {
   it("shows the sidecar as online after a successful health check", async () => {
     health.mockResolvedValue({ status: "ok" } as never);
     render(<StatusBar />);
-    expect(await screen.findByText(/Sidecar: online/)).toBeInTheDocument();
+    expect(await screen.findByText(/Engine connected/)).toBeInTheDocument();
   });
 
   it("shows the sidecar as offline when the health check fails", async () => {
     health.mockRejectedValue(new Error("connection refused"));
     render(<StatusBar />);
-    expect(await screen.findByText(/Sidecar: offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/Engine offline/)).toBeInTheDocument();
   });
 });

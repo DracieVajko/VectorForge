@@ -132,7 +132,12 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
         )}
         {state.status === "offline" && (
           <div className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            Sidecar is not reachable: {state.error}
+            The local engine isn't running, so datasets can't load. Start VectorForge's
+            backend and reopen this panel.
+            <details className="mt-1 text-[var(--vf-muted)]">
+              <summary className="cursor-pointer">Technical details</summary>
+              <pre className="mt-1 overflow-auto">{state.error}</pre>
+            </details>
           </div>
         )}
 

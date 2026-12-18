@@ -73,12 +73,20 @@ export default function ModelCenterDialog({ onClose }: { onClose: () => void }) 
       )}
 
       {state.status === "offline" && (
-        <div className="space-y-2 p-6 text-sm">
-          <div className="text-red-300">Sidecar is not reachable.</div>
+        <div className="space-y-3 p-6 text-sm">
+          <div className="text-red-300">The local engine isn't running.</div>
           <div className="text-xs text-[var(--vf-muted)]">
-            Start the local backend (`uvicorn app.main:app --port 8765`) and set
-            VITE_SIDECAR_TOKEN to its session token. Details: {state.error}
+            VectorForge needs its local backend to detect hardware and download models.
+            Start it, then reopen Model Center.
           </div>
+          <details className="text-xs text-[var(--vf-muted)]">
+            <summary className="cursor-pointer">Technical details</summary>
+            <pre className="mt-2 overflow-auto rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] p-2">
+{`Start the local backend: uvicorn app.main:app --port 8765
+Set VITE_SIDECAR_TOKEN to its session token.
+Error: ${state.error}`}
+            </pre>
+          </details>
         </div>
       )}
 

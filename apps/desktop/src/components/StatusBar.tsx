@@ -17,14 +17,19 @@ export default function StatusBar() {
   const color =
     status === "online" ? "bg-emerald-400" : status === "offline" ? "bg-red-400" : "bg-amber-400";
 
+  const label =
+    status === "online" ? "Engine connected" : status === "offline" ? "Engine offline" : "Checking engine…";
+
   return (
-    <footer className="flex items-center gap-4 border-t border-[var(--vf-border)] bg-[var(--vf-panel)] px-4 py-1 text-xs text-[var(--vf-muted)]">
+    <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--vf-border)] bg-[var(--vf-panel)] px-4 py-1 text-xs text-[var(--vf-muted)]">
       <span className="flex items-center gap-1.5">
         <span className={`h-1.5 w-1.5 rounded-full ${color}`} />
-        Sidecar: {status}
+        {label}
       </span>
-      <span>Geometry Engine · not loaded</span>
-      <span>Local inference</span>
+      {status === "offline" && (
+        <span>Start VectorForge's local backend to trace, annotate and export.</span>
+      )}
+      <span className="ml-auto">Local processing · your files stay on this machine</span>
     </footer>
   );
 }

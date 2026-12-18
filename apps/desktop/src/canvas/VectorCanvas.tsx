@@ -202,6 +202,10 @@ export default function VectorCanvas() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    await handleSvgFile(file);
+  }
+
+  async function handleSvgFile(file: File) {
     try {
       const markup = sanitizeSvgMarkup(await file.text());
       const parsed = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
@@ -232,6 +236,10 @@ export default function VectorCanvas() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    await handleRasterFile(file);
+  }
+
+  async function handleRasterFile(file: File) {
     if (!RASTER_TYPES.includes(file.type)) {
       setError("Supported raster formats: PNG, JPEG, WEBP.");
       return;
@@ -547,6 +555,16 @@ export default function VectorCanvas() {
         onPointerMove={pointerMove}
         onPointerUp={pointerUp}
         onPointerLeave={pointerUp}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const file = e.dataTransfer.files?.[0];
+          if (!file) return;
+          if (file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg")) void handleSvgFile(file);
+          else void handleRasterFile(file);
+        }}
       >
         <svg width="100%" height="100%" className="block select-none">
           <defs>
@@ -591,6 +609,17 @@ export default function VectorCanvas() {
           </g>
         </svg>
 
+        {shapes.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
+            <div className="rounded-lg border border-dashed border-[var(--vf-border)] bg-[var(--vf-panel)]/85 px-8 py-6 text-center text-sm text-[var(--vf-muted)]">
+              <div className="mb-1 text-base text-[var(--vf-text)]">Drop an image or SVG anywhere on the canvas</div>
+              <div>
+                or use <strong>Import image</strong> in the toolbar - it traces the artwork into
+                editable geometry you can refine.
+              </div>
+            </div>
+          </div>
+        )}
         <div className="pointer-events-none absolute bottom-2 left-2 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)]/90 px-2 py-1 text-xs text-[var(--vf-muted)]">
           {width} × {height} · {Math.round(cursor.x)} , {Math.round(cursor.y)} · {visible.length}/{shapes.length} layers
         </div>

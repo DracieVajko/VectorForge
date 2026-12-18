@@ -54,11 +54,11 @@ sudo apt install libwebkit2gtk-4.1-0   # Debian/Ubuntu
 
 The `.deb` and `.rpm` packages declare that dependency themselves.
 
-## If the UI opens but shows "Sidecar: offline"
+## If the UI opens but shows "Engine offline"
 
-The shell could not start the sidecar (typically a blocked executable or a
-missing runtime). The UI stays usable for viewing, but reconstruction needs
-the sidecar. Check that the installed directory contains
+The shell could not start the local backend (sidecar) - typically a blocked
+executable or a missing runtime. The UI stays usable for viewing, but
+reconstruction needs it. Check that the installed directory contains
 `vectorforge-sidecar` (`.exe` on Windows) next to the main executable, then
 restart the app. Antivirus software occasionally quarantines the sidecar of
 unsigned builds; allow it and try again.

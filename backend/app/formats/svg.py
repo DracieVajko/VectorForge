@@ -16,6 +16,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from io import BytesIO
 
+from defusedxml import ElementTree as SafeET
+from defusedxml.common import DefusedXmlException
+
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 
@@ -134,8 +137,10 @@ def parse_svg(source: bytes | str) -> SvgDocument:
         raise SvgError("DOCTYPE declarations are not allowed (entity expansion risk)")
 
     try:
-        root = ET.parse(BytesIO(raw)).getroot()  # nosec B314 - DOCTYPE rejected above
-    except ET.ParseError as exc:
+        root = SafeET.parse(
+            BytesIO(raw), forbid_dtd=True, forbid_entities=True, forbid_external=True
+        ).getroot()
+    except (ET.ParseError, DefusedXmlException) as exc:
         raise SvgError(f"invalid SVG XML: {exc}") from exc
 
     if _local_name(root.tag) != "svg":

@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 from app.benchmark.metrics import boundary_pixels, kasa_circle
@@ -1970,8 +1972,10 @@ def trace_colors(
         element = ""
         if len(shapes) == 1:
             try:
-                root = ET.fromstring(shapes[0])
-            except ET.ParseError:
+                root = DefusedET.fromstring(
+                    shapes[0], forbid_dtd=True, forbid_entities=True, forbid_external=True
+                )
+            except (DefusedET.ParseError, DefusedXmlException):
                 root = None
             if root is not None:
                 tag = root.tag.rsplit("}", 1)[-1]

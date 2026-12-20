@@ -9,9 +9,11 @@ user to fill in - the generator never invents brand strategy or history.
 from __future__ import annotations
 
 import html
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from io import BytesIO
+
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from app.formats.paths import path_numbers
 
@@ -104,8 +106,10 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
         raw = svg.encode("utf-8")
         if b"<!doctype" in raw.lower():
             raise ManualError("DOCTYPE declarations are not allowed (entity expansion risk)")
-        root = ET.parse(BytesIO(raw)).getroot()  # nosec B314 - DOCTYPE rejected above
-    except ET.ParseError as exc:
+        root = ET.parse(
+            BytesIO(raw), forbid_dtd=True, forbid_entities=True, forbid_external=True
+        ).getroot()
+    except (ET.ParseError, DefusedXmlException) as exc:
         raise ManualError(f"invalid SVG: {exc}") from exc
 
     xs: list[float] = []

@@ -11,8 +11,10 @@ a hole: any point covered an even number of times is empty.
 
 from __future__ import annotations
 
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from app.formats.paths import circle_to_path, ellipse_to_path, path_numbers, polygon_to_path
 
@@ -44,8 +46,10 @@ def _area(path: str) -> float:
 def shape_to_path(markup: str) -> str | None:
     """Convert one reconstructed `<circle|ellipse|polygon|path>` to path data."""
     try:
-        element = ET.fromstring(markup)
-    except ET.ParseError:
+        element = ET.fromstring(
+            markup, forbid_dtd=True, forbid_entities=True, forbid_external=True
+        )
+    except (ET.ParseError, DefusedXmlException):
         return None
     tag = element.tag.rsplit("}", 1)[-1]
     attrs = element.attrib

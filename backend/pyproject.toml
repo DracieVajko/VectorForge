@@ -10,6 +10,7 @@ dependencies = [
   "pydantic>=2.8",
   "fonttools>=4.50",
   "pillow>=13",
+  "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]

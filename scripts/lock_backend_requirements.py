@@ -25,6 +25,7 @@ ROOTS = {
     "pydantic": set(),
     "fonttools": set(),
     "pillow": set(),
+    "defusedxml": set(),
     "pyinstaller": set(),
 }
 PROJECT_NAMES = {"vectorforge-sidecar"}

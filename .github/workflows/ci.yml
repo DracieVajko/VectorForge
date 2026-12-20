@@ -9,6 +9,7 @@ jobs:
   python:
     name: Python sidecar (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +26,10 @@ jobs:
       # tests need it built. Without this the reconstruct endpoints fail with
       # "vectorforge CLI not found".
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
       - name: Build native geometry CLI
         working-directory: native
         run: cargo build -p vectorforge-cli
@@ -38,6 +43,7 @@ jobs:
   rust:
     name: Native core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +56,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -60,6 +70,7 @@ jobs:
   frontend:
     name: Desktop UI
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/desktop
@@ -80,6 +91,7 @@ jobs:
   tauri:
     name: Desktop installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +110,12 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+            apps/desktop/src-tauri -> target
       - name: Linux system dependencies (WebKitGTK)
         if: matrix.os == 'ubuntu-latest'
         run: |

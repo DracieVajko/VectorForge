@@ -67,3 +67,7 @@ scorecard.png
 
 # Local build artifacts kept inside the worktree
 /artifacts/
+
+# Build/test metadata
+*.tsbuildinfo
+coverage/

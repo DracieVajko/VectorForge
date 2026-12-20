@@ -263,7 +263,11 @@ def _text_ops(element: VectorObject, height: float) -> list[str] | None:
             f"text object {element.object_id!r} has invalid numeric fields"
         ) from exc
 
-    fill = parse_color(element.style.get("fill")) or DEFAULT_FILL
+    raw_fill = element.style.get("fill")
+    if raw_fill is not None and parse_color(raw_fill) is None:
+        # Explicit fill="none" / transparent means the glyphs are not painted.
+        return None
+    fill = parse_color(raw_fill) or DEFAULT_FILL
     # Escape PDF string delimiters.
     escaped = content.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
     # SVG y is the baseline; PDF y grows upward.

@@ -77,9 +77,7 @@ def shape_to_path(markup: str) -> str | None:
         return polygon_to_path(points, IDENTITY) if points else None
     if tag == "path":
         data = attrs.get("d", "")
-        if data and "commands" not in attrs:
-            return data
-        return None
+        return data if data else None
     if tag == "line":
         return None  # open geometry cannot be filled
     return None

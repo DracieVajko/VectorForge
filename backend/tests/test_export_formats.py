@@ -351,6 +351,25 @@ class TestPdfExport:
         data = export_pdf(doc_with(circle_obj()))
         assert b"/MediaBox [0 0 40 40]" in data
 
+    def test_pdf_draws_text_with_the_default_fill(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            geometry={"type": "text", "x": 10, "y": 20, "content": "Hi"},
+        )
+        data = export_pdf(doc_with(text), width=100, height=100)
+        assert b"(Hi) Tj" in data
+
+    def test_pdf_skips_text_with_explicit_no_fill(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            geometry={"type": "text", "x": 10, "y": 20, "content": "Hi"},
+            style={"fill": "none"},
+        )
+        data = export_pdf(doc_with(text), width=100, height=100)
+        assert b"(Hi) Tj" not in data
+
     def test_pdf_uses_even_odd_fill_for_compound_paths(self) -> None:
         data = export_pdf(doc_with(ring_obj()), width=100, height=100)
         assert b"f*" in data

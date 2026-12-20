@@ -90,6 +90,11 @@ desktop sidecar and active testing needs an approved isolated target.
 - `backend/app/formats/svg.py`, `backend/app/documentation/manual.py`,
   `backend/app/engines/regions.py`, `backend/app/engines/color_trace.py`:
   parse XML through `defusedxml` with DTD/entity/external refs forbidden.
+- `backend/app/api/ocr_routes.py` + test: the OCR endpoint now rejects any
+  client-supplied font path outside the installed system font set (422)
+  instead of opening arbitrary local files with the font parser.
+- `backend/app/export/pdf.py` + test: text with explicit `fill="none"` /
+  transparent is no longer painted black in PDF export.
 - Raw scanner reports are kept locally under gitignored `artifacts/security/`.
 
 ## F. Remaining risks

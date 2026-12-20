@@ -155,8 +155,16 @@ def run_browser(browser: Path, timeout: float) -> dict:
         f"http://127.0.0.1:{port}/",
     ]
     try:
+        # Edge prints UTF-8 diagnostics even on Windows; the locale codec can
+        # fail mid-read and drop the whole DOM, so decode explicitly.
         result = subprocess.run(
-            command, capture_output=True, text=True, timeout=timeout, check=False
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
     finally:
         server.shutdown()

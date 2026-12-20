@@ -373,6 +373,7 @@ export default function VectorCanvas() {
             <button
               key={name}
               onClick={() => setTool(name)}
+              aria-pressed={tool === name}
               className={`rounded px-2 py-1 text-xs capitalize ${
                 tool === name ? "bg-[var(--vf-accent)] text-white" : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
               }`}
@@ -384,17 +385,17 @@ export default function VectorCanvas() {
         </div>
 
         <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
-          <button onClick={() => zoomBy(1 / 1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom out">
+          <button onClick={() => zoomBy(1 / 1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom out" aria-label="Zoom out">
             −
           </button>
           <span className="w-12 text-center text-xs tabular-nums text-[var(--vf-muted)]">{zoomPercent}%</span>
-          <button onClick={() => zoomBy(1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom in">
+          <button onClick={() => zoomBy(1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom in" aria-label="Zoom in">
             +
           </button>
           <button onClick={fit} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Fit to view">
             Fit
           </button>
-          <button onClick={resetView} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Reset zoom and pan">
+          <button onClick={resetView} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Reset zoom and pan" aria-label="Reset zoom and pan">
             1:1
           </button>
         </div>
@@ -410,6 +411,7 @@ export default function VectorCanvas() {
             <button
               key={value}
               onClick={() => setRenderMode(value)}
+              aria-pressed={renderMode === value}
               className={`rounded px-2 py-1 text-xs capitalize ${
                 renderMode === value
                   ? "bg-[var(--vf-accent)] text-white"

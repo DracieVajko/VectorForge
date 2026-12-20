@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { create } from "zustand";
 
 export type DialogId = "settings" | "model-center" | "jobs" | "datasets" | null;
@@ -19,8 +18,3 @@ export const useUi = create<UiState>((set) => ({
   setProjectName: (name) => set({ projectName: name }),
 }));
 
-/** Focus trap helper for dialogs: keeps focus inside the dialog node. */
-export function useDialogFocus<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  return ref;
-}

@@ -70,6 +70,7 @@ function SettingControl({ setting }: { setting: SettingDef }) {
             onClick={() => reset(setting.id)}
             className="text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
             title="Reset to default"
+            aria-label={`Reset ${setting.label}`}
           >
             ↺
           </button>

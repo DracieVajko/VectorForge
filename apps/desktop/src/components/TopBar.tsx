@@ -21,6 +21,7 @@ export default function TopBar() {
             <button
               key={m}
               onClick={() => setMode(m)}
+              aria-pressed={mode === m}
               className={`rounded px-2 py-1 text-xs capitalize ${
                 mode === m
                   ? "bg-[var(--vf-accent)] text-white"

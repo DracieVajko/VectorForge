@@ -66,10 +66,10 @@ export default function InspectorPanel() {
               Offset
             </div>
             <div className="grid grid-cols-4 gap-1">
-              <button onClick={() => moveShape(selected.id, -5, 0)} className="rounded border border-[var(--vf-border)] py-1 text-xs">←</button>
-              <button onClick={() => moveShape(selected.id, 0, -5)} className="rounded border border-[var(--vf-border)] py-1 text-xs">↑</button>
-              <button onClick={() => moveShape(selected.id, 0, 5)} className="rounded border border-[var(--vf-border)] py-1 text-xs">↓</button>
-              <button onClick={() => moveShape(selected.id, 5, 0)} className="rounded border border-[var(--vf-border)] py-1 text-xs">→</button>
+              <button onClick={() => moveShape(selected.id, -5, 0)} className="rounded border border-[var(--vf-border)] py-1 text-xs" aria-label="Move left">←</button>
+              <button onClick={() => moveShape(selected.id, 0, -5)} className="rounded border border-[var(--vf-border)] py-1 text-xs" aria-label="Move up">↑</button>
+              <button onClick={() => moveShape(selected.id, 0, 5)} className="rounded border border-[var(--vf-border)] py-1 text-xs" aria-label="Move down">↓</button>
+              <button onClick={() => moveShape(selected.id, 5, 0)} className="rounded border border-[var(--vf-border)] py-1 text-xs" aria-label="Move right">→</button>
             </div>
             <div className="text-xs text-[var(--vf-muted)]">
               {Math.round(selected.dx)}, {Math.round(selected.dy)}

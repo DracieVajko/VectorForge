@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from PIL import Image
 
-from app.engines.color_trace import ColorTraceError, trace_colors
+from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg, outlined_svg
 from app.engines.vectorize import reconstruct_contours
@@ -85,7 +85,7 @@ def build_row(path: Path) -> tuple[str, dict[str, int]] | None:
     colour_svg = ""
     colour_note = "not traced"
     try:
-        colour = trace_colors(path, colors=16)
+        colour = trace_colors(path, ColorTraceOptions(colors=16))
         # Each row is inlined into one HTML document. Gradient ids are global,
         # so two rows with `vf-background` would resolve to the first one and
         # paint the wrong (or no) gradient. Give every row its own id.

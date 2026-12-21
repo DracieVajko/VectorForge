@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from app.engines.color_trace import trace_colors
+from app.engines.color_trace import ColorTraceOptions, trace_colors
 from svg_path import flatten_path
 
 SAMPLES = ROOT / "testdata" / "samples"
@@ -420,7 +420,7 @@ def main() -> int:
             size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
             reference = image.resize(size, Image.LANCZOS)
 
-        ours_svg = trace_colors(path, colors=16).svg
+        ours_svg = trace_colors(path, ColorTraceOptions(colors=16)).svg
         vtracer.convert_file(str(path), str(ROOT / "testdata" / "comparison" / "_vtr_fid.svg"))
         vtracer_svg = (ROOT / "testdata" / "comparison" / "_vtr_fid.svg").read_text(encoding="utf-8")
 

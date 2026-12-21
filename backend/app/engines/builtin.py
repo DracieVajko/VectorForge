@@ -91,16 +91,19 @@ class ColorTraceEngine(_PathEngine):
         }
 
     async def execute(self, context: EngineContext, params: dict[str, Any]) -> EngineResult:
+        from app.engines.color_trace import ColorTraceOptions
         from app.engines.reconstruct import reconstruct_color_bytes
 
         result = reconstruct_color_bytes(
             self._path(context).read_bytes(),
-            colors=int(params.get("colors", 16)),
+            options=ColorTraceOptions(
+                colors=int(params.get("colors", 16)),
+                transparent=bool(params.get("transparent", False)),
+                gradients=bool(params.get("gradients", True)),
+                centerline=bool(params.get("centerline", False)),
+                centerline_max_width=float(params.get("centerline_max_width", 0.04)),
+            ),
             smoothing=params.get("smoothing"),
-            transparent=bool(params.get("transparent", False)),
-            gradients=bool(params.get("gradients", True)),
-            centerline=bool(params.get("centerline", False)),
-            centerline_max_width=float(params.get("centerline_max_width", 0.04)),
         )
         return EngineResult(
             success=True,

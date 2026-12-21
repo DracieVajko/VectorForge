@@ -10,6 +10,7 @@ from app.api.schemas import (
     ReconstructRequest,
     ReconstructResponse,
 )
+from app.engines.color_trace import ColorTraceOptions
 from app.engines.reconstruct import (
     ReconstructionError,
     ReconstructionOptions,
@@ -17,6 +18,7 @@ from app.engines.reconstruct import (
     reconstruct_base64,
     reconstruct_color_bytes,
 )
+from app.engines.vectorize import NativeOptions
 
 
 def register_reconstruct_routes(app: FastAPI) -> None:
@@ -36,21 +38,25 @@ def register_reconstruct_routes(app: FastAPI) -> None:
             if payload.mode == "color":
                 colour_result = reconstruct_color_bytes(
                     decode_base64_image(payload.image),
-                    colors=payload.colors,
-                    max_side=payload.max_side,
-                    min_area_ratio=payload.min_area_ratio,
-                    simplify_tolerance=payload.simplify_tolerance,
-                    merge_distance=payload.merge_distance,
-                    denoise=payload.denoise,
-                    tolerance=payload.tolerance,
-                    corner_threshold=payload.corner_threshold,
-                    transparent=payload.transparent_background,
-                    gradients=payload.gradients,
-                    centerline=payload.centerline,
-                    centerline_max_width=payload.centerline_max_width,
+                    options=ColorTraceOptions(
+                        colors=payload.colors,
+                        max_side=payload.max_side,
+                        min_area_ratio=payload.min_area_ratio,
+                        simplify_tolerance=payload.simplify_tolerance,
+                        merge_distance=payload.merge_distance,
+                        denoise=payload.denoise,
+                        transparent=payload.transparent_background,
+                        gradients=payload.gradients,
+                        centerline=payload.centerline,
+                        centerline_max_width=payload.centerline_max_width,
+                        min_color_share=payload.min_color_share,
+                        native_options=NativeOptions(
+                            tolerance=payload.tolerance,
+                            corner_threshold=payload.corner_threshold,
+                        ),
+                    ),
                     smoothing=payload.smoothing,
                     ocr_text=payload.ocr_text,
-                    min_color_share=payload.min_color_share,
                     font_family=payload.font_family,
                 )
                 return ReconstructResponse(

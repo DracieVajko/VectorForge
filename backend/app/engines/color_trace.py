@@ -64,6 +64,36 @@ class ColorTraceResult:
     background: str = ""
 
 
+@dataclass(frozen=True)
+class ColorTraceOptions:
+    """Every knob of the colour tracing pipeline, validated up front."""
+
+    colors: int = 16
+    max_side: int = 2048
+    min_area: float = 0.0
+    min_area_ratio: float = 0.00001
+    simplify_tolerance: float = 0.0
+    denoise: int = 3
+    merge_distance: int = 12
+    min_color_share: float = 0.002
+    background: str | None = None
+    transparent: bool = False
+    gradients: bool = True
+    centerline: bool = False
+    centerline_max_width: float = 0.04
+    quantize_method: str = "maxcoverage"
+    clean_masks: bool = True
+    native_options: NativeOptions | None = None
+    erase_regions: Sequence[tuple[int, int, int, int]] = ()
+    text_markup: str = ""
+
+    def __post_init__(self) -> None:
+        if self.colors != 0 and not 2 <= self.colors <= 64:
+            raise ColorTraceError("colors must be 0 (auto) or between 2 and 64")
+        if not 0 < self.centerline_max_width <= 0.5:
+            raise ColorTraceError("centerline_max_width must be in (0, 0.5]")
+
+
 def _is_line_art(quantized: Image.Image) -> bool:
     """True for dark ink on light paper: two neutral colours, light dominant.
 
@@ -1628,36 +1658,34 @@ def _erase_regions(
 
 def trace_colors(
     path: str | Path,
-    *,
-    colors: int = 16,
-    max_side: int = 2048,
-    min_area: float = 0.0,
-    min_area_ratio: float = 0.00001,
-    simplify_tolerance: float = 0.0,
-    denoise: int = 3,
-    merge_distance: int = 12,
-    min_color_share: float = 0.002,
-    background: str | None = None,
-    transparent: bool = False,
-    gradients: bool = True,
-    centerline: bool = False,
-    centerline_max_width: float = 0.04,
-    quantize_method: str = "maxcoverage",
-    clean_masks: bool = True,
-    native_options: NativeOptions | None = None,
-    erase_regions: Sequence[tuple[int, int, int, int]] = (),
-    text_markup: str = "",
+    options: ColorTraceOptions | None = None,
 ) -> ColorTraceResult:
     """Reconstruct a raster image as colour-filled vector layers.
 
-    ``erase_regions`` (x, y, width, height in source pixels) blanks regions -
-    such as text that is replaced by a real font element in ``text_markup`` -
-    before quantization, so they are not traced as blobs.
+    ``options.erase_regions`` (x, y, width, height in source pixels) blanks
+    regions - such as text that is replaced by a real font element in
+    ``options.text_markup`` - before quantization, so they are not traced as
+    blobs.
     """
-    if colors != 0 and (colors < 2 or colors > 64):
-        raise ColorTraceError("colors must be 0 (auto) or between 2 and 64")
-    if not 0 < centerline_max_width <= 0.5:
-        raise ColorTraceError("centerline_max_width must be in (0, 0.5]")
+    config = options or ColorTraceOptions()
+    colors = config.colors
+    max_side = config.max_side
+    min_area = config.min_area
+    min_area_ratio = config.min_area_ratio
+    simplify_tolerance = config.simplify_tolerance
+    denoise = config.denoise
+    merge_distance = config.merge_distance
+    min_color_share = config.min_color_share
+    background = config.background
+    transparent = config.transparent
+    gradients = config.gradients
+    centerline = config.centerline
+    centerline_max_width = config.centerline_max_width
+    quantize_method = config.quantize_method
+    clean_masks = config.clean_masks
+    native_options = config.native_options
+    erase_regions = config.erase_regions
+    text_markup = config.text_markup
     if not native_options:
         # Colour layers are fragments of one artwork: snapping a fragment
         # opens a crack between fills. Direct callers get the production

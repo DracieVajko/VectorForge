@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from PIL import Image
 
-from app.engines.color_trace import ColorTraceError, trace_colors
+from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
 
 SAMPLES = ROOT / "testdata" / "samples"
 OUT = ROOT / "testdata" / "comparison"
@@ -45,7 +45,7 @@ def main() -> int:
     for path in files:
         try:
             started = time.perf_counter()
-            ours = trace_colors(path, colors=16)
+            ours = trace_colors(path, ColorTraceOptions(colors=16))
             ours_time = time.perf_counter() - started
             ours_shapes, _ours_fills = stats(ours.svg)
         except ColorTraceError as exc:

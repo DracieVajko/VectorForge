@@ -249,20 +249,29 @@ export default function VectorCanvas() {
     try {
       const dataUrl = await readAsDataUrl(file);
       setSourceImage(dataUrl);
-      const result = await reconstructImage(dataUrl, {
-        invert,
-        fill: renderMode === "filled",
-        mode: renderMode === "color" ? "color" : "mono",
-        colors: colorCount,
-        max_side: 2048,
-        transparent_background: transparent,
-        gradients,
-        centerline,
-        centerline_max_width: 0.04,
-        smoothing: smoothing / 100,
-        ocr_text: ocrText,
-        font_family: fontFamily || undefined,
-      });
+      // Each mode only accepts its own option group (the API rejects the
+      // other one with 422), so build the request for the selected mode.
+      const result =
+        renderMode === "color"
+          ? await reconstructImage(dataUrl, {
+              mode: "color",
+              colors: colorCount,
+              max_side: 2048,
+              transparent_background: transparent,
+              gradients,
+              centerline,
+              centerline_max_width: 0.04,
+              smoothing: smoothing / 100,
+              ocr_text: ocrText,
+              font_family: fontFamily || undefined,
+            })
+          : await reconstructImage(dataUrl, {
+              mode: "mono",
+              invert,
+              fill: renderMode === "filled",
+              max_side: 2048,
+              smoothing: smoothing / 100,
+            });
 
       let layers: Shape[];
       if (renderMode === "color") {

@@ -39,7 +39,7 @@ from app.benchmark.metrics import (
     kasa_circle,
     word_error_rate,
 )
-from app.engines.color_trace import trace_colors
+from app.engines.color_trace import ColorTraceOptions, trace_colors
 from compare_colour_fidelity import edge_f1, rasterize
 
 SIZE = 1024
@@ -555,7 +555,7 @@ def evaluate(scene: Scene) -> dict[str, object]:
     svg_path.write_text(source_svg(scene), encoding="utf-8")
 
     started = time.perf_counter()
-    result = trace_colors(png_path, colors=16, max_side=SIZE, **scene.options)
+    result = trace_colors(png_path, ColorTraceOptions(colors=16, max_side=SIZE, **scene.options))
     elapsed = time.perf_counter() - started
     traced_path = OUT / f"{scene.name}-traced.svg"
     traced_path.write_text(result.svg, encoding="utf-8")

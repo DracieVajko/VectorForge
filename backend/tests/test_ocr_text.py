@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from app.engines.color_trace import trace_colors
+from app.engines.color_trace import ColorTraceOptions, trace_colors
 from app.engines.ocr import TesseractOcr
 from app.engines.reconstruct import _text_replacements, reconstruct_color_bytes
 from app.engines.vectorize import find_cli_executable
@@ -34,15 +34,17 @@ def _png(image: Image.Image) -> bytes:
 def test_erased_region_is_not_traced_and_text_markup_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "squares.png"
     _two_squares().save(path)
-    plain = trace_colors(path, colors=4, max_side=160, merge_distance=0)
+    plain = trace_colors(path, ColorTraceOptions(colors=4, max_side=160, merge_distance=0))
     erased = trace_colors(
-        path,
-        colors=4,
-        max_side=160,
-        merge_distance=0,
-        erase_regions=[(98, 98, 44, 44)],
-        text_markup='<text x="100" y="130">HI</text>',
-    )
+                 path,
+                 ColorTraceOptions(
+                     colors=4,
+                     max_side=160,
+                     merge_distance=0,
+                     erase_regions=[(98, 98, 44, 44)],
+                     text_markup='<text x="100" y="130">HI</text>',
+                 ),
+             )
 
     assert erased.total_shapes < plain.total_shapes
     assert '<text x="100" y="130">HI</text>' in erased.svg
@@ -57,10 +59,14 @@ def test_ocr_text_option_appends_text_instead_of_tracing(monkeypatch) -> None:
             '<text x="80" y="95">HI</text>',
         ),
     )
-    result = reconstruct_color_bytes(_png(_two_squares()), max_side=160, ocr_text=True)
+    result = reconstruct_color_bytes(
+        _png(_two_squares()), options=ColorTraceOptions(max_side=160), ocr_text=True
+    )
     assert '<text x="80" y="95">HI</text>' in result.svg
 
-    plain = reconstruct_color_bytes(_png(_two_squares()), max_side=160)
+    plain = reconstruct_color_bytes(
+        _png(_two_squares()), options=ColorTraceOptions(max_side=160)
+    )
     assert "<text" not in plain.svg
 
 

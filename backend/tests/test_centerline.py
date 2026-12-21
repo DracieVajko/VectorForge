@@ -8,7 +8,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.engines.centerline import stroke_paths, thin
-from app.engines.color_trace import trace_colors
+from app.engines.color_trace import ColorTraceOptions, trace_colors
 from app.engines.vectorize import find_cli_executable
 
 requires_cli = pytest.mark.skipif(
@@ -66,7 +66,7 @@ class TestCenterlineTracing:
         ImageDraw.Draw(image).line([(20, 100), (180, 100)], fill=(20, 20, 20), width=6)
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=200, centerline=True)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=200, centerline=True))
 
         assert 'fill="none"' in result.svg
         assert "stroke-width=" in result.svg
@@ -79,7 +79,7 @@ class TestCenterlineTracing:
         ImageDraw.Draw(image).rectangle([40, 40, 120, 120], fill=(200, 30, 30))
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=160, centerline=True)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=160, centerline=True))
 
         assert "stroke-width=" not in result.svg
         assert any(layer.fill.startswith("#") for layer in result.layers)

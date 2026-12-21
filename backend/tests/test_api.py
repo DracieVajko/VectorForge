@@ -667,3 +667,35 @@ class TestReconstruct:
             json={"image": self._png_base64(), "mode": "magic"},
         )
         assert response.status_code == 422
+
+    def test_mono_mode_rejects_color_only_options(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "colors": 4},
+        )
+        assert response.status_code == 422
+        assert "color-only" in str(response.json()["detail"])
+
+    def test_color_mode_rejects_mono_only_options(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "mode": "color", "threshold": 90},
+        )
+        assert response.status_code == 422
+        assert "mono-only" in str(response.json()["detail"])
+
+    def test_shared_options_work_in_both_modes(self) -> None:
+        for mode in ("mono", "color"):
+            response = make_client().post(
+                "/api/v1/reconstruct",
+                headers=AUTH,
+                json={
+                    "image": self._png_base64(),
+                    "mode": mode,
+                    "max_side": 64,
+                    "smoothing": 0.5,
+                },
+            )
+            assert response.status_code == 200, (mode, response.text)

@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from PIL import Image
 
 import compare_colour_fidelity as metric
-from app.engines.color_trace import ColorTraceError, trace_colors
+from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
 
 SAMPLES = ROOT / "testdata" / "samples"
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -49,7 +49,7 @@ def main() -> int:
             ref = references[path]
             scale = ref.width / Image.open(path).width
             try:
-                result = trace_colors(path, colors=16, min_color_share=share, max_side=1024)
+                result = trace_colors(path, ColorTraceOptions(colors=16, min_color_share=share, max_side=1024))
             except ColorTraceError as exc:
                 print(f"  {path.name} @ {share}: {exc}")
                 continue

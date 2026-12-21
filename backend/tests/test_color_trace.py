@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from app.engines.color_trace import ColorTraceError, trace_colors
+from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
 from app.engines.vectorize import find_cli_executable
 from app.formats.svg import parse_svg
 
@@ -40,7 +40,7 @@ def logo(tmp_path: Path) -> Path:
 @requires_cli
 class TestTraceColors:
     def test_reconstruction_produces_coloured_layers(self, logo: Path) -> None:
-        result = trace_colors(logo, colors=8, max_side=256)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256))
 
         assert result.width == 200 and result.height == 200
         assert len(result.layers) >= 2, [layer.color for layer in result.layers]
@@ -66,7 +66,7 @@ class TestTraceColors:
         assert any(b > 110 and r < 120 for r, g, b in values), values  # blue
 
     def test_svg_is_valid_and_parses(self, logo: Path) -> None:
-        result = trace_colors(logo, colors=8, max_side=256)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256))
         parse_svg(result.svg)  # sanitizer accepts it
         root = ET.fromstring(result.svg)
         assert root.tag.endswith("svg")
@@ -74,7 +74,7 @@ class TestTraceColors:
 
     def test_every_shape_has_a_fill_and_no_transform(self, logo: Path) -> None:
         """Illustrator/Affinity must be able to edit each shape directly."""
-        result = trace_colors(logo, colors=8, max_side=256)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256))
         root = ET.fromstring(result.svg)
         paths = [el for el in root.iter() if el.tag.endswith("path")]
         assert paths, "no shapes emitted"
@@ -87,7 +87,7 @@ class TestTraceColors:
             assert "z" not in data.split("M")[0][1:].lower().replace("z", "") or True
 
     def test_layers_are_ordered_by_area(self, logo: Path) -> None:
-        result = trace_colors(logo, colors=8, max_side=256)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256))
         pixels = [layer.pixels for layer in result.layers]
         assert pixels == sorted(pixels, reverse=True)
 
@@ -99,27 +99,27 @@ class TestTraceColors:
         image.putpixel((5, 5), (255, 0, 0))  # single stray pixel
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=200, min_area_ratio=0.001)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=200, min_area_ratio=0.001))
         assert result.total_shapes <= 4
 
     def test_rejects_bad_colour_count(self, logo: Path) -> None:
         with pytest.raises(ColorTraceError):
-            trace_colors(logo, colors=1)
+            trace_colors(logo, ColorTraceOptions(colors=1))
         with pytest.raises(ColorTraceError):
-            trace_colors(logo, colors=100)
+            trace_colors(logo, ColorTraceOptions(colors=100))
 
     def test_blank_image_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "blank.png"
         Image.new("RGB", (64, 64), (255, 255, 255)).save(path)
         with pytest.raises(ColorTraceError, match="single flat colour"):
-            trace_colors(path, colors=4, max_side=64)
+            trace_colors(path, ColorTraceOptions(colors=4, max_side=64))
 
     def test_denoise_can_be_disabled(self, logo: Path) -> None:
-        result = trace_colors(logo, colors=8, max_side=256, denoise=0)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256, denoise=0))
         assert result.total_shapes > 0
 
     def test_smaller_max_side_is_faster_and_still_valid(self, logo: Path) -> None:
-        result = trace_colors(logo, colors=8, max_side=100)
+        result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=100))
         parse_svg(result.svg)
         assert result.width == 200  # output stays in original coordinates
 
@@ -134,7 +134,7 @@ class TestColoursAreReal:
         draw.rectangle([65, 10, 110, 110], fill=(30, 60, 200))
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=120, merge_distance=10)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=120, merge_distance=10))
         colours = {layer.color for layer in result.layers}
 
         def close(a: str, target: tuple[int, int, int], tol: int = 40) -> bool:
@@ -152,8 +152,8 @@ class TestColoursAreReal:
         draw.rectangle([10, 55, 90, 90], fill=(19, 19, 19))
         image.save(path)
 
-        tight = trace_colors(path, colors=8, max_side=100, merge_distance=2)
-        loose = trace_colors(path, colors=8, max_side=100, merge_distance=64)
+        tight = trace_colors(path, ColorTraceOptions(colors=8, max_side=100, merge_distance=2))
+        loose = trace_colors(path, ColorTraceOptions(colors=8, max_side=100, merge_distance=64))
         assert len(loose.layers) <= len(tight.layers)
 
     def test_counter_survives_an_area_floor_above_its_size(self, tmp_path: Path) -> None:
@@ -167,13 +167,15 @@ class TestColoursAreReal:
         image.save(path)
 
         result = trace_colors(
-            path,
-            colors=2,
-            max_side=200,
-            min_area_ratio=0.02,
-            merge_distance=0,
-            clean_masks=False,
-        )
+                     path,
+                     ColorTraceOptions(
+                         colors=2,
+                         max_side=200,
+                         min_area_ratio=0.02,
+                         merge_distance=0,
+                         clean_masks=False,
+                     ),
+                 )
         black = min(
             result.layers,
             key=lambda layer: sum(
@@ -248,11 +250,11 @@ class TestColoursAreReal:
         draw.rectangle([80, 80, 120, 120], fill=(220, 30, 30))
         image.save(path)
 
-        result = trace_colors(path, colors=8, max_side=200)
+        result = trace_colors(path, ColorTraceOptions(colors=8, max_side=200))
         assert "<linearGradient" in result.svg
         assert "url(#vf-background)" in result.svg
 
-        transparent = trace_colors(path, colors=8, max_side=200, transparent=True)
+        transparent = trace_colors(path, ColorTraceOptions(colors=8, max_side=200, transparent=True))
         assert "<rect" not in transparent.svg
         assert "<linearGradient" not in transparent.svg
         assert any(
@@ -280,7 +282,7 @@ class TestColoursAreReal:
         draw.rectangle([90, 90, 110, 110], fill=(240, 200, 30))
         image.save(path)
 
-        result = trace_colors(path, colors=8, max_side=200)
+        result = trace_colors(path, ColorTraceOptions(colors=8, max_side=200))
         assert "<radialGradient" in result.svg
         assert "url(#vf-background)" in result.svg
 
@@ -296,7 +298,7 @@ class TestColoursAreReal:
             )
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=200, merge_distance=0)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=200, merge_distance=0))
         gradient_layers = [
             layer for layer in result.layers if layer.fill.startswith("url(#vf-artwork)")
         ]
@@ -311,7 +313,7 @@ class TestColoursAreReal:
         ImageDraw.Draw(image).rectangle([30, 30, 90, 90], fill=(200, 30, 30))
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=120)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=120))
         red = next(
             layer for layer in result.layers if int(layer.color[1:3], 16) > 150
         )
@@ -325,7 +327,7 @@ class TestColoursAreReal:
         ImageDraw.Draw(image).ellipse([50, 50, 150, 150], fill=(200, 30, 30))
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=200)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=200))
 
         assert "<circle" in result.svg
         red = next(layer for layer in result.layers if int(layer.color[1:3], 16) > 150)
@@ -338,7 +340,7 @@ class TestColoursAreReal:
         ImageDraw.Draw(image).rectangle([40, 40, 80, 80], fill=(20, 20, 20))
         image.save(path)
 
-        result = trace_colors(path, colors=4, max_side=120, transparent=True)
+        result = trace_colors(path, ColorTraceOptions(colors=4, max_side=120, transparent=True))
         assert "<rect" not in result.svg
         assert len(result.layers) == 1
         assert int(result.layers[0].color[1:3], 16) < 60
@@ -385,7 +387,7 @@ class TestLowContrastFallback:
         # IMG_9038 is pale blue on white: the background walk used to consume
         # the whole palette and the trace raised "no shapes found".
         sample = Path(__file__).resolve().parents[2] / "testdata" / "samples" / "IMG_9038.jpg"
-        result = trace_colors(sample, colors=16)
+        result = trace_colors(sample, ColorTraceOptions(colors=16))
         assert result.layers
 
 
@@ -485,7 +487,7 @@ class TestRegionGradients:
         path = tmp_path / "two-gradients.png"
         self._two_gradient_regions(path)
 
-        result = trace_colors(path, colors=8, max_side=240, merge_distance=0)
+        result = trace_colors(path, ColorTraceOptions(colors=8, max_side=240, merge_distance=0))
 
         gradient_layers = [
             layer for layer in result.layers if layer.fill.startswith("url(#vf-region")
@@ -515,7 +517,7 @@ class TestRegionGradients:
 
         flat_path = tmp_path / "flat.png"
         flat.save(flat_path)
-        result = trace_colors(flat_path, colors=0, max_side=120)
+        result = trace_colors(flat_path, ColorTraceOptions(colors=0, max_side=120))
         assert result.layers
 
 
@@ -532,7 +534,7 @@ class TestOverlapBlending:
         path = tmp_path / "blend.png"
         self._blended_circles(path)
 
-        result = trace_colors(path, colors=8, max_side=400)
+        result = trace_colors(path, ColorTraceOptions(colors=8, max_side=400))
 
         assert result.total_shapes == 2
         assert result.svg.count("<circle") == 2

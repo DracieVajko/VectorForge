@@ -167,7 +167,7 @@ def _baked_element(
         element.text = sanitize_xml_text(str(obj.geometry.get("content", "")))
         return element
 
-    baked = bake_geometry(obj.geometry, transform)  # type: ignore[arg-type]
+    baked = bake_geometry(obj.geometry, transform)
     if baked is None:
         # Fall back to the native element so nothing is silently dropped.
         return _geometry_element(obj)
@@ -341,7 +341,7 @@ def svg_bounding_box(document: ProjectDocument) -> tuple[float, float, float, fl
     """Exact bounding box of every visible drawable object, transforms included."""
     boxes: list[tuple[float, float, float, float]] = []
     for obj, transform in flatten_with_transforms(document):
-        box = geometry_bounds(obj.geometry, transform)  # type: ignore[arg-type]
+        box = geometry_bounds(obj.geometry, transform)
         if box is not None:
             boxes.append(box)
 

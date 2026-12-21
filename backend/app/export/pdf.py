@@ -23,6 +23,7 @@ from app.export.svg_export import svg_bounding_box
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.paths import arc_to_cubics
 from app.formats.sanitize import sanitize_xml_text
+from app.formats.transforms import Transform
 
 DEFAULT_FILL = (0.0, 0.0, 0.0)
 DEFAULT_STROKE_WIDTH = 1.0
@@ -76,17 +77,19 @@ def parse_color(value: Any) -> tuple[float, float, float] | None:
         if len(digits) != 6:
             return None
         try:
-            return tuple(int(digits[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
+            red, green, blue = (int(digits[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
         except ValueError:
             return None
+        return (red, green, blue)
     if text.startswith("rgb(") and text.endswith(")"):
         parts = [p.strip() for p in text[4:-1].split(",")]
         if len(parts) != 3:
             return None
         try:
-            return tuple(float(p) / 255.0 for p in parts)  # type: ignore[return-value]
+            red, green, blue = (float(p) / 255.0 for p in parts)
         except ValueError:
             return None
+        return (red, green, blue)
     return None
 
 
@@ -149,9 +152,10 @@ def sample_stops(
         if offset0 <= t <= offset1:
             span = offset1 - offset0
             factor = 0.0 if span <= 0 else (t - offset0) / span
-            return tuple(  # type: ignore[return-value]
-                colour0[channel] + (colour1[channel] - colour0[channel]) * factor
-                for channel in range(3)
+            return (
+                colour0[0] + (colour1[0] - colour0[0]) * factor,
+                colour0[1] + (colour1[1] - colour0[1]) * factor,
+                colour0[2] + (colour1[2] - colour0[2]) * factor,
             )
     return stops[-1][1]
 
@@ -300,11 +304,11 @@ def _text_ops(element: VectorObject, height: float) -> list[str] | None:
 def _object_path(
     element: VectorObject,
     height: float,
-    transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    transform: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
     page: _Page | None = None,
 ) -> list[str] | None:
     """PDF content-stream operators for one object, or None if it cannot paint."""
-    baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
+    baked = bake_geometry(element.geometry, transform)
     if baked is None:
         return None
     path_data = baked

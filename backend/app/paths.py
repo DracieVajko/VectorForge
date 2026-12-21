@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 APP_DIR_NAME = "VectorForge"
@@ -23,7 +24,7 @@ def user_data_dir() -> Path:
         return Path(override).expanduser()
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    elif os.sys.platform == "darwin":  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
         base = os.path.expanduser("~/Library/Application Support")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")

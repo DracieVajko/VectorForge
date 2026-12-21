@@ -130,7 +130,7 @@ def export_eps(
                 )
             continue
 
-        baked = bake_geometry(element.geometry, combined)  # type: ignore[arg-type]
+        baked = bake_geometry(element.geometry, combined)
         if baked is None:
             if element.type in ("group", "image-reference"):
                 continue  # structural, or a raster reference (no embedding yet)

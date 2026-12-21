@@ -229,7 +229,7 @@ def _merge_palette(
     mapping: dict[int, int] = {}
 
     for index in order:
-        rgb = tuple(palette[index * 3 : index * 3 + 3])  # type: ignore[assignment]
+        rgb = tuple(palette[int(index) * 3 : int(index) * 3 + 3])
         if len(rgb) != 3:
             rgb = (0, 0, 0)
         for position, existing in enumerate(representatives):
@@ -238,7 +238,7 @@ def _merge_palette(
                 break
         else:
             mapping[index] = len(representatives)
-            representatives.append(rgb)  # type: ignore[arg-type]
+            representatives.append(rgb)
 
     # Remap the indexed image.
     flat_palette: list[int] = []

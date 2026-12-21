@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 
-from app.api.schemas import ReconstructRequest, ReconstructResponse
+from app.api.schemas import (
+    ColorLayerOut,
+    ReconstructedShape,
+    ReconstructRequest,
+    ReconstructResponse,
+)
 from app.engines.reconstruct import (
     ReconstructionError,
     ReconstructionOptions,
@@ -61,15 +66,15 @@ def register_reconstruct_routes(app: FastAPI) -> None:
                     shapes=[],
                     mode="color",
                     layers=[
-                        {
-                            "color": layer.color,
-                            "pixels": layer.pixels,
-                            "rings": layer.rings,
-                            "shapes": layer.shapes,
-                            "path_data": layer.path_data,
-                            "fill": layer.fill,
-                            "defs": layer.defs,
-                        }
+                        ColorLayerOut(
+                            color=layer.color,
+                            pixels=layer.pixels,
+                            rings=layer.rings,
+                            shapes=layer.shapes,
+                            path_data=layer.path_data,
+                            fill=layer.fill,
+                            defs=layer.defs,
+                        )
                         for layer in colour_result.layers
                     ],
                 )
@@ -100,6 +105,6 @@ def register_reconstruct_routes(app: FastAPI) -> None:
             height=result.height,
             contour_count=result.contour_count,
             summary=result.summary,
-            shapes=result.shapes,
+            shapes=[ReconstructedShape(**shape) for shape in result.shapes],
             mode="mono",
         )

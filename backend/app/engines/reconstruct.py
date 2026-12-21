@@ -13,7 +13,7 @@ import math
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
@@ -31,7 +31,19 @@ class ReconstructionError(Exception):
     """The image cannot be reconstructed."""
 
 
-def smoothing_options(smoothing: float) -> dict[str, float]:
+class SmoothingOptions(TypedDict):
+    """Precise types of the tuning values (merge_distance is a whole number)."""
+
+    merge_distance: int
+    min_area_ratio: float
+    min_color_share: float
+    simplify_tolerance: float
+    bezier_error: float
+    tolerance: float
+    corner_threshold: float
+
+
+def smoothing_options(smoothing: float) -> SmoothingOptions:
     """Map one 0..1 smoothing knob onto the low-level tracing options.
 
     ``0`` keeps every detail, ``0.5`` reproduces the tuned defaults and ``1``

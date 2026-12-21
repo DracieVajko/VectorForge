@@ -11,11 +11,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.formats.transforms import Transform
+
 # Control-point offset for a quarter circle as a cubic Bézier.
 KAPPA = 0.5522847498307936
 
 Point = tuple[float, float]
-Transform = tuple[float, float, float, float, float, float]
 
 
 def apply_transform(transform: Transform, point: Point) -> Point:

@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from app.export.errors import ExportError
+from app.formats.document import ProjectDocument, VectorObject
 from app.formats.paths import (
     KAPPA,
     Point,
@@ -133,7 +134,8 @@ def _geometry_bounds(
     if kind == "path":
         data = geometry.get("d")
         if isinstance(data, str) and data.strip():
-            values = path_numbers(_bake_path_data(data, transform))
+            baked = _bake_path_data(data, transform)
+            values = path_numbers(baked) if baked else []
             if len(values) >= 2:
                 xs = values[0::2]
                 ys = values[1::2]
@@ -350,8 +352,8 @@ def _bake_path_data(data: str, transform: Transform) -> str | None:
     return " ".join(out)
 
 def flatten_with_transforms(
-    document,
-) -> list[tuple[object, Transform]]:
+    document: ProjectDocument,
+) -> list[tuple[VectorObject, Transform]]:
     """Visible objects in draw order, each with its full ancestor transform.
 
     Needed by PDF and EPS, which have no nesting: a shape inside a transformed
@@ -359,20 +361,25 @@ def flatten_with_transforms(
     """
     from app.formats.transforms import IDENTITY, multiply
 
-    children: dict[str | None, list] = {}
+    children: dict[str | None, list[VectorObject]] = {}
     for obj in document.objects.values():
         children.setdefault(obj.parent_id, []).append(obj)
     for group in children.values():
         group.sort(key=lambda o: (o.z_index, o.object_id))
 
-    result: list[tuple[object, Transform]] = []
+    result: list[tuple[VectorObject, Transform]] = []
 
-    def walk(obj, inherited: Transform) -> None:
+    def walk(obj: VectorObject, inherited: Transform) -> None:
         if not obj.visible:
             return
-        own = tuple(obj.transform) if len(obj.transform) == 6 else IDENTITY
+        own: Transform = (
+            (obj.transform[0], obj.transform[1], obj.transform[2],
+             obj.transform[3], obj.transform[4], obj.transform[5])
+            if len(obj.transform) == 6
+            else IDENTITY
+        )
         combined = multiply(inherited, own)
-        result.append((obj, combined))  # type: ignore[arg-type]
+        result.append((obj, combined))
         for child in children.get(obj.object_id, []):
             walk(child, combined)
 

@@ -160,8 +160,11 @@ def boundary_pixels(mask: Sequence[int], width: int, height: int) -> list[Pixel]
     return points
 
 
-def levenshtein(reference: str, hypothesis: str) -> int:
-    """Edit distance between two strings (insert/delete/substitute)."""
+def levenshtein(reference: Sequence[object], hypothesis: Sequence[object]) -> int:
+    """Edit distance between two sequences (insert/delete/substitute).
+
+    Works for strings and for token lists (word error rate).
+    """
     if len(reference) < len(hypothesis):
         reference, hypothesis = hypothesis, reference
     previous = list(range(len(hypothesis) + 1))

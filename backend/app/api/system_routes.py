@@ -13,6 +13,8 @@ from app.api.schemas import (
     EnginesResponse,
     HardwareResponse,
     HealthResponse,
+    InstalledModelOut,
+    ModelEntryOut,
     ModelsResponse,
     ProviderRouteOut,
     ProvidersResponse,
@@ -63,16 +65,16 @@ def register_system_routes(
         except ModelError as exc:
             installed, installed_error = [], str(exc)
         return ModelsResponse(
-            available=[m.to_dict() for m in catalog.models],
+            available=[ModelEntryOut(**m.to_dict()) for m in catalog.models],
             compatible=[m.id for m in compatible_models(catalog.models, profile)],
             installed=[
-                {
-                    "id": m.id,
-                    "path": str(m.path),
-                    "sha256": m.sha256,
-                    "size_bytes": m.size_bytes,
-                    "installed_at": m.installed_at,
-                }
+                InstalledModelOut(
+                    id=m.id,
+                    path=str(m.path),
+                    sha256=m.sha256,
+                    size_bytes=m.size_bytes,
+                    installed_at=m.installed_at,
+                )
                 for m in installed
             ],
             installed_error=installed_error,

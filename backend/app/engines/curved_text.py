@@ -20,6 +20,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
+from typing import cast
 from xml.sax.saxutils import escape
 
 from PIL import Image
@@ -179,16 +180,16 @@ def component_stats(mask: Image.Image) -> list[GlyphComponent]:
             entry[6] += sum_y
 
     components: list[GlyphComponent] = []
-    for x0, y0, x1, y1, area, sum_x, sum_y in aggregated.values():
+    for bx0, by0, bx1, by1, part_area, part_x, part_y in aggregated.values():
         components.append(
             GlyphComponent(
-                area=int(area),
-                x0=int(x0),
-                y0=int(y0),
-                x1=int(x1),
-                y1=int(y1),
-                centroid_x=sum_x / area,
-                centroid_y=sum_y / area,
+                area=int(part_area),
+                x0=int(bx0),
+                y0=int(by0),
+                x1=int(bx1),
+                y1=int(by1),
+                centroid_x=part_x / part_area,
+                centroid_y=part_y / part_area,
             )
         )
     return components
@@ -422,6 +423,7 @@ def unwrap_arc(
     strip = Image.new(image.mode, (width, height), background)
     source = image.load()
     target = strip.load()
+    assert source is not None and target is not None
     image_width, image_height = image.size
     for u in range(width):
         fraction = u / (width - 1) if width > 1 else 0.0
@@ -476,8 +478,9 @@ def _read_strip(strip: Image.Image, ocr_engine) -> tuple[str, float]:
 
 def _background_is_light(image: Image.Image) -> bool:
     width, height = image.size
+    rgb = image.convert("RGB")
     pixels = [
-        image.getpixel((x, y))[:3]
+        cast(tuple[int, int, int], rgb.getpixel((x, y)))
         for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))
     ]
     luminance = [0.2126 * red + 0.7152 * green + 0.0722 * blue for red, green, blue in pixels]
@@ -497,13 +500,17 @@ def _ink_colour(
                 min(image.height, component.y1 + 1),
             )
         ).convert("RGB")
-        colors = crop.getcolors(maxcolors=1 << 16)
-        if colors is None:
-            colors = crop.resize((32, 32), Image.Resampling.BILINEAR).getcolors(
+        raw_colors = crop.getcolors(maxcolors=1 << 16)
+        if raw_colors is None:
+            raw_colors = crop.resize((32, 32), Image.Resampling.BILINEAR).getcolors(
                 maxcolors=1 << 16
             )
-        if not colors:
+        if not raw_colors:
             continue
+        # crop is RGB, so each colour is a 3-tuple; narrow the union type.
+        colors: list[tuple[int, tuple[int, int, int]]] = [
+            (count, cast(tuple[int, int, int], pixel)) for count, pixel in raw_colors
+        ]
         colors.sort(
             key=lambda item: 0.2126 * item[1][0]
             + 0.7152 * item[1][1]
@@ -528,10 +535,10 @@ def _ink_colour(
             )
     if not channels:
         return "#111111"
-    red = sorted(channel[0] for channel in channels)[len(channels) // 2]
-    green = sorted(channel[1] for channel in channels)[len(channels) // 2]
-    blue = sorted(channel[2] for channel in channels)[len(channels) // 2]
-    return f"#{round(red):02x}{round(green):02x}{round(blue):02x}"
+    median_red = sorted(channel[0] for channel in channels)[len(channels) // 2]
+    median_green = sorted(channel[1] for channel in channels)[len(channels) // 2]
+    median_blue = sorted(channel[2] for channel in channels)[len(channels) // 2]
+    return f"#{round(median_red):02x}{round(median_green):02x}{round(median_blue):02x}"
 
 
 def _median(values: Sequence[float]) -> float:
@@ -542,7 +549,7 @@ def _median(values: Sequence[float]) -> float:
 def detect_curved_text(
     image: Image.Image,
     ocr_engine,
-    fonts: Sequence[str],
+    fonts: Sequence[str | Path],
     font_family: str | None = None,
     *,
     max_runs: int = MAX_RUNS,

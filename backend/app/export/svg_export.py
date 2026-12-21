@@ -34,7 +34,7 @@ from app.export.errors import ExportError
 from app.formats.document import ProjectDocument, VectorObject
 from app.formats.sanitize import sanitize_single_line, sanitize_xml_text
 from app.formats.svg import STYLE_ATTRIBUTES, SVG_NS
-from app.formats.transforms import format_transform, is_identity, multiply
+from app.formats.transforms import Transform, format_transform, is_identity, multiply
 
 Profile = Literal["standard", "flattened", "blender"]
 PROFILES: tuple[Profile, ...] = ("standard", "flattened", "blender")
@@ -137,7 +137,7 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
 def _baked_element(
     obj: VectorObject,
     profile: Profile,
-    transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    transform: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
 ) -> ET.Element | None:
     """Every shape as a single cubic path with transforms folded in."""
     if obj.type == "group":
@@ -289,13 +289,18 @@ def export_svg(
     def append_object(
         parent: ET.Element,
         obj: VectorObject,
-        inherited: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        inherited: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
     ) -> None:
         if not obj.visible:
             return  # invisible objects hide their whole subtree
 
         # Baked profiles fold the whole ancestor chain into the coordinates.
-        own = obj.transform if len(obj.transform) == 6 else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        own: Transform = (
+            (obj.transform[0], obj.transform[1], obj.transform[2],
+             obj.transform[3], obj.transform[4], obj.transform[5])
+            if len(obj.transform) == 6
+            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        )
         combined = multiply(inherited, own) if baked else own
 
         if baked:

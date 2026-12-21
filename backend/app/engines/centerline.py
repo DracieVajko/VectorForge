@@ -285,17 +285,20 @@ def stroke_paths(mask: Image.Image, tolerance: float = 1.0) -> StrokePaths | Non
 
     if not paths:
         return None
-    paths = _merge_polylines(
-        [
-            path
-            for path in paths
-            if not (
-                len(path) > 2
-                and _close(path[0], path[-1])
-                and _polyline_length(path) < 8.0
-            )
-        ]
-    )
+    paths = [
+        tuple(merged)
+        for merged in _merge_polylines(
+            [
+                path
+                for path in paths
+                if not (
+                    len(path) > 2
+                    and _close(path[0], path[-1])
+                    and _polyline_length(path) < 8.0
+                )
+            ]
+        )
+    ]
     simplified = [
         _rdp(path, tolerance)
         for path in paths

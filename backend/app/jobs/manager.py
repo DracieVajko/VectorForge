@@ -39,6 +39,10 @@ from app.core.workflow import (
 
 logger = logging.getLogger(__name__)
 
+# Module-level alias: inside JobManager, ``list`` is a method and would
+# shadow the builtin in annotations.
+EventList = list[dict[str, Any]]
+
 JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 EVENT_FILE = "events.jsonl"
 JOB_FILE = "job.json"
@@ -441,7 +445,7 @@ class JobManager:
             self._threads.pop(job_id, None)
         shutil.rmtree(directory, ignore_errors=True)
 
-    def events(self, job_id: str, after: int = 0, limit: int = 500) -> list[dict[str, Any]]:
+    def events(self, job_id: str, after: int = 0, limit: int = 500) -> EventList:
         path = self._dir(job_id) / EVENT_FILE
         if not path.exists():
             return []
@@ -600,24 +604,24 @@ class JobManager:
         )
 
         with self._lock:
-            record = self._records.get(job_id)
-            if record is None:
+            current = self._records.get(job_id)
+            if current is None:
                 return
-            if record.status is JobStatus.QUEUED:
+            if current.status is JobStatus.QUEUED:
                 # The user approved or resumed while the paused run was still
                 # unwinding. The next generation owns the final state.
                 return
-            if record.status is JobStatus.CANCELLING:
+            if current.status is JobStatus.CANCELLING:
                 # Cancel arrived while the run was finishing; the user's
                 # request wins over a late COMPLETED result.
-                record.status = JobStatus.CANCELLED
-                record.error = None
-                for state in record.nodes.values():
+                current.status = JobStatus.CANCELLED
+                current.error = None
+                for state in current.nodes.values():
                     if state.get("status") == NodeStatus.RUNNING.value:
                         state["status"] = NodeStatus.CANCELLED.value
-                record.updated_at = _now()
-                self._persist(record)
-                self._append_event(record, {"type": "job_cancelled"})
+                current.updated_at = _now()
+                self._persist(current)
+                self._append_event(current, {"type": "job_cancelled"})
                 return
             awaiting = [
                 node_id

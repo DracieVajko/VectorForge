@@ -13,6 +13,7 @@ from app.api.schemas import (
     JobEventsResponse,
     JobListResponse,
     JobOut,
+    JobSummaryOut,
 )
 from app.jobs.manager import (
     JobConflictError,
@@ -42,7 +43,10 @@ def register_job_routes(app: FastAPI, manager: JobManager) -> None:
 
     @app.get("/api/v1/jobs", response_model=JobListResponse)
     def list_jobs() -> JobListResponse:
-        return JobListResponse(jobs=manager.list(), warnings=manager.load_warnings)
+        return JobListResponse(
+            jobs=[JobSummaryOut(**job) for job in manager.list()],
+            warnings=manager.load_warnings,
+        )
 
     @app.get("/api/v1/jobs/{job_id}", response_model=JobOut)
     def get_job(job_id: str) -> JobOut:

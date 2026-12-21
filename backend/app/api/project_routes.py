@@ -7,12 +7,14 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Response
 
 from app.api.schemas import (
+    ExportFormatOut,
     ExportFormatsResponse,
     ManualRequest,
     ProjectCreatedResponse,
     ProjectCreateRequest,
     ProjectDocumentOut,
     ProjectsResponse,
+    ProjectSummaryOut,
     SaveProjectResponse,
 )
 from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
@@ -57,12 +59,12 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
     def list_projects() -> ProjectsResponse:
         return ProjectsResponse(
             projects=[
-                {
-                    "project_id": p.project_id,
-                    "name": p.name,
-                    "updated_at": p.updated_at,
-                    "object_count": p.object_count,
-                }
+                ProjectSummaryOut(
+                    project_id=p.project_id,
+                    name=p.name,
+                    updated_at=p.updated_at,
+                    object_count=p.object_count,
+                )
                 for p in project_store.list()
             ]
         )
@@ -126,11 +128,11 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
     def export_formats() -> ExportFormatsResponse:
         return ExportFormatsResponse(
             formats=[
-                {
-                    "format": name,
-                    "media_type": media_type,
-                    "extension": extension,
-                }
+                ExportFormatOut(
+                    format=name,
+                    media_type=media_type,
+                    extension=extension,
+                )
                 for name, (media_type, extension) in EXPORT_FORMATS.items()
             ],
             profiles=list(PROFILES),

@@ -41,3 +41,13 @@ target-version = "py312"
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "compare_colour_fidelity", "fuzz_common", "svg_path"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+
+# Optional third-party packages without type information; their values are
+# narrowed with cast() at the call sites that need it.
+[[tool.mypy.overrides]]
+module = ["defusedxml", "defusedxml.*", "fontTools.*", "onnxruntime"]
+ignore_missing_imports = true

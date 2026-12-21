@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
+from typing import cast
 
 from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
@@ -85,7 +86,8 @@ def _is_line_art(quantized: Image.Image) -> bool:
     palette = quantized.getpalette() or []
     luminances: list[float] = []
     for _count, index in top:
-        red, green, blue = palette[index * 3 : index * 3 + 3]
+        offset = cast(int, index) * 3
+        red, green, blue = palette[offset : offset + 3]
         if max(red, green, blue) - min(red, green, blue) > 20:
             return False  # coloured artwork, not ink on paper
         luminances.append(0.2126 * red + 0.7152 * green + 0.0722 * blue)
@@ -479,13 +481,13 @@ def _border_colour(image: Image.Image) -> tuple[int, int, int] | None:
     counts: dict[tuple[int, int, int], int] = {}
     for x in range(width):
         for point in ((x, 0), (x, height - 1)):
-            colour = pixels.getpixel(point)
+            colour = cast(tuple[int, int, int], pixels.getpixel(point))
             counts[colour] = counts.get(colour, 0) + 1
     for y in range(height):
         for point in ((0, y), (width - 1, y)):
-            colour = pixels.getpixel(point)
+            colour = cast(tuple[int, int, int], pixels.getpixel(point))
             counts[colour] = counts.get(colour, 0) + 1
-    return max(counts, key=counts.get) if counts else None
+    return max(counts, key=lambda value: counts[value]) if counts else None
 
 
 def _background_indices(
@@ -820,6 +822,7 @@ def _region_gradients(
     visited = bytearray(size)
     gradient_mask = bytearray(size)
     pixels_rgb = processed.convert("RGB").load()
+    assert pixels_rgb is not None
     minimum_area = max(area_floor, int(0.003 * size))
     parts: list[str] = []
     definitions: list[str] = []
@@ -876,7 +879,7 @@ def _region_gradients(
                 and mask[index + width + 1]
             ):
                 continue
-            red, green, blue = pixels_rgb[x, y]
+            red, green, blue = cast(tuple[int, int, int], pixels_rgb[x, y])
             samples.append((x * scale_x, y * scale_y, red, green, blue))
         gradient_id = f"vf-region-{found}"
         gradient = _linear_gradient(
@@ -903,9 +906,12 @@ def _region_gradients(
         fill = f"url(#{gradient_id})"
         parts.append(f'<path d="{path_data}" fill="{fill}" fill-rule="evenodd" />')
         definitions.append(gradient)
-        mean = tuple(
-            round(sum(sample[channel] for sample in samples) / len(samples))
-            for channel in (2, 3, 4)
+        mean = cast(
+            tuple[int, int, int],
+            tuple(
+                round(sum(sample[channel] for sample in samples) / len(samples))
+                for channel in (2, 3, 4)
+            ),
         )
         layers.append(
             ColorLayer(
@@ -1021,7 +1027,7 @@ def _overlap_blends(
     scale_x: float,
     scale_y: float,
     area_floor: float,
-) -> tuple[list[str], str, list[ColorLayer], bytearray | None, int]:
+) -> tuple[list[str], str, list[ColorLayer], bytes | None, int]:
     """Recognise two overlapping full circles whose intersection is a blend.
 
     The visible artwork has three colours: A only, B only and the overlap O.
@@ -1058,7 +1064,10 @@ def _overlap_blends(
         small = image.resize((256, 256), Image.Resampling.NEAREST).convert("1")
         smalls[index] = small
         fulls[index] = image
-        means[index] = tuple(round(value) for value in ImageStat.Stat(processed, mask=image).mean)
+        means[index] = cast(
+            tuple[int, int, int],
+            tuple(round(value) for value in ImageStat.Stat(processed, mask=image).mean),
+        )
         boxes[index] = small.getbbox()
 
     def touches(first: int, second: int) -> bool:
@@ -1233,7 +1242,7 @@ def _foreground_gradient(
         row = y * width
         for x in range(0, width, step):
             if data[row + x] not in background:
-                red, green, blue = pixels.getpixel((x, y))
+                red, green, blue = cast(tuple[int, int, int], pixels.getpixel((x, y)))
                 samples.append((float(x), float(y), red, green, blue))
     if len(samples) < 150:
         return None
@@ -1261,7 +1270,7 @@ def _foreground_gradient(
             float,
             tuple[float, float],
             tuple[float, float, float, float],
-            list[tuple[float, float, float]],
+            list[tuple[float, float, float] | None],
         ]
         | None
     ) = None
@@ -1283,9 +1292,12 @@ def _foreground_gradient(
             continue
         colours: list[tuple[float, float, float] | None] = [
             (
-                tuple(
-                    value / counts[position] if counts[position] else 0.0
-                    for value in sums[position]
+                cast(
+                    tuple[float, float, float],
+                    tuple(
+                        value / counts[position] if counts[position] else 0.0
+                        for value in sums[position]
+                    ),
                 )
                 if counts[position]
                 else None
@@ -1335,28 +1347,31 @@ def _foreground_gradient(
                 residual += (sample[channel + 2] - colour[channel]) ** 2
         score = residual / max(variance, 1e-9)
         if best is None or score < best[0]:
-            best = (score, direction, endpoints, colours)  # type: ignore[arg-type]
+            best = (score, direction, endpoints, colours)
 
     if best is None or best[0] > 0.18:
         return None
 
-    _, _direction, endpoints, colours = best
+    _, _direction, endpoints, raw_colours = best
+    resolved: list[tuple[float, float, float]] = [
+        colour if colour is not None else (0.0, 0.0, 0.0) for colour in raw_colours
+    ]
     stops = "".join(
         f'<stop offset="{position / (bins - 1):g}" '
         f'stop-color="rgb({round(colour[0])},{round(colour[1])},{round(colour[2])})" />'
-        for position, colour in enumerate(colours)
+        for position, colour in enumerate(resolved)
     )
     x1, y1, x2, y2 = endpoints
     gradient = (
         '<linearGradient id="vf-artwork" '
         f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">{stops}</linearGradient>'
     )
-    middle = colours[len(colours) // 2]
+    middle = resolved[len(resolved) // 2]
     representative = (
         round(middle[0]),
         round(middle[1]),
         round(middle[2]),
-    ) if middle is not None else (128, 128, 128)
+    )
     return gradient, "url(#vf-artwork)", representative
 
 
@@ -1385,7 +1400,7 @@ def _background_markup(
         row = y * width
         for x in range(0, width, step):
             if data[row + x] in background:
-                red, green, blue = pixels.getpixel((x, y))
+                red, green, blue = cast(tuple[int, int, int], pixels.getpixel((x, y)))
                 samples.append((float(x), float(y), red, green, blue))
     output_width = width * scale_x
     output_height = height * scale_y
@@ -1448,7 +1463,7 @@ def _background_markup(
             ]
             score = _gradient_score(fit_samples, projections, variance)
             high = max(projections)
-            bins = [[] for _ in range(5)]
+            bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
             for sample, projection in zip(fit_samples, projections, strict=True):
                 position = min(4, int(projection / max(high, 1e-9) * 5.0))
                 bins[position].append((sample[2], sample[3], sample[4]))
@@ -1486,12 +1501,12 @@ def _background_markup(
             for sample in samples
         ]
         high = max(projections)
-        bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
+        bins = [[] for _ in range(5)]
         for sample, projection in zip(samples, projections, strict=True):
             position = min(4, int(projection / max(high, 1e-9) * 5.0))
             bins[position].append((sample[2], sample[3], sample[4]))
         stops: list[str] = []
-        ramp: list[tuple[float, float, float]] = []
+        ramp = []
         last = mean_rgb
         for position, bucket in enumerate(bins):
             if bucket:
@@ -1581,6 +1596,7 @@ def _erase_regions(
     scale_x = image.width / original_size[0]
     scale_y = image.height / original_size[1]
     pixels = image.load()
+    assert pixels is not None
     for x, y, width, height in boxes:
         left = max(0, round(x * scale_x) - 2)
         top = max(0, round(y * scale_y) - 2)
@@ -1592,12 +1608,12 @@ def _erase_regions(
         for xx in range(left, right):
             for yy in (top - 2, bottom + 1):
                 if 0 <= yy < image.height:
-                    ring.append(pixels[xx, yy])
+                    ring.append(cast(tuple[int, ...], pixels[xx, yy]))
         for yy in range(top, bottom):
             for xx in (left - 2, right + 1):
                 if 0 <= xx < image.width:
-                    ring.append(pixels[xx, yy])
-        fallback = pixels[0, 0]
+                    ring.append(cast(tuple[int, ...], pixels[xx, yy]))
+        fallback = cast(tuple[int, ...], pixels[0, 0])
         if ring:
             channels = len(fallback)
             fill = tuple(
@@ -1756,7 +1772,7 @@ def trace_colors(
     overlap_parts: list[str] = []
     overlap_defs = ""
     overlap_layers: list[ColorLayer] = []
-    overlap_mask: bytearray | None = None
+    overlap_mask: bytes | bytearray | None = None
     overlap_shapes = 0
     if gradients:
         artwork = _foreground_gradient(

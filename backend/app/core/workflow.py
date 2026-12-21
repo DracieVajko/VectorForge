@@ -82,12 +82,12 @@ class WorkflowDefinition:
             for dep in node_deps:
                 dependents[dep].add(node_id)
 
-        ready = sorted((n for n in known if not deps[n]), key=index.get)
+        ready = sorted((n for n in known if not deps[n]), key=lambda node_id: index[node_id])
         order: list[str] = []
         while ready:
             node_id = ready.pop(0)
             order.append(node_id)
-            for dependent in sorted(dependents[node_id], key=index.get):
+            for dependent in sorted(dependents[node_id], key=lambda name: index[name]):
                 deps[dependent].discard(node_id)
                 if not deps[dependent]:
                     ready.append(dependent)

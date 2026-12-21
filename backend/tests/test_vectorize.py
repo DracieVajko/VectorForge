@@ -89,7 +89,7 @@ class TestReconstructContours:
             reconstruct_contours([[[0.0, 0.0]]])
 
 
-@pytest.mark.skipif(find_cli_executable() is None, reason="native CLI not built")
+@pytest.mark.requires_cli
 class TestAgainstRealCli:
     def test_circle_contour_is_reconstructed(self) -> None:
         import math

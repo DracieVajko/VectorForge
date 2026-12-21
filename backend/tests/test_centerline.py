@@ -9,12 +9,6 @@ from PIL import Image, ImageDraw
 
 from app.engines.centerline import stroke_paths, thin
 from app.engines.color_trace import ColorTraceOptions, trace_colors
-from app.engines.vectorize import find_cli_executable
-
-requires_cli = pytest.mark.skipif(
-    find_cli_executable() is None,
-    reason="native vectorforge CLI not built (cargo build -p vectorforge-cli)",
-)
 
 
 def line_cross() -> Image.Image:
@@ -58,7 +52,7 @@ class TestThinning:
         assert strokes is None or strokes.width > 20
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestCenterlineTracing:
     def test_thin_line_is_emitted_as_a_stroked_path(self, tmp_path: Path) -> None:
         path = tmp_path / "line.png"

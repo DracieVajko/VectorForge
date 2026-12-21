@@ -9,15 +9,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
-from app.engines.vectorize import find_cli_executable
 from app.formats.svg import parse_svg
-
-# Colour tracing reconstructs through the native geometry CLI. Skip cleanly on
-# a machine without it; CI builds it before running the tests.
-requires_cli = pytest.mark.skipif(
-    find_cli_executable() is None,
-    reason="native vectorforge CLI not built (cargo build -p vectorforge-cli)",
-)
 
 
 def make_logo(path: Path, size: int = 200) -> Path:
@@ -37,7 +29,7 @@ def logo(tmp_path: Path) -> Path:
     return make_logo(tmp_path / "logo.png")
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestTraceColors:
     def test_reconstruction_produces_coloured_layers(self, logo: Path) -> None:
         result = trace_colors(logo, ColorTraceOptions(colors=8, max_side=256))
@@ -124,7 +116,7 @@ class TestTraceColors:
         assert result.width == 200  # output stays in original coordinates
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestColoursAreReal:
     def test_two_distinct_colours_stay_distinct(self, tmp_path: Path) -> None:
         path = tmp_path / "pair.png"
@@ -462,7 +454,7 @@ class TestSpatialBackground:
         assert sum(mask) == width * height - 4
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestRegionGradients:
     def _two_gradient_regions(self, path: Path) -> None:
         size = 240
@@ -521,7 +513,7 @@ class TestRegionGradients:
         assert result.layers
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestOverlapBlending:
     def _blended_circles(self, path: Path) -> None:
         base = Image.new("RGBA", (400, 400), (255, 255, 255, 255))

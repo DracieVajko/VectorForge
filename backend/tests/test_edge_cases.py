@@ -221,24 +221,24 @@ class TestExternalInput:
         with pytest.raises(SvgError):
             parse_svg(bomb)
 
+    @pytest.mark.requires_cli
     def test_cli_rejects_malformed_json(self) -> None:
         from app.engines.vectorize import find_cli_executable
 
         executable = find_cli_executable()
-        if executable is None:
-            pytest.skip("native CLI not built")
+        assert executable is not None
         result = subprocess.run(
             [str(executable)], input="{not json", capture_output=True, text=True, check=False
         )
         assert result.returncode == 1
         assert "error" in result.stderr.lower()
 
+    @pytest.mark.requires_cli
     def test_cli_handles_empty_contour_list(self) -> None:
         from app.engines.vectorize import find_cli_executable
 
         executable = find_cli_executable()
-        if executable is None:
-            pytest.skip("native CLI not built")
+        assert executable is not None
         result = subprocess.run(
             [str(executable)], input='{"contours": []}', capture_output=True, text=True, check=False
         )
@@ -247,20 +247,17 @@ class TestExternalInput:
         assert payload["results"] == []
         assert payload["summary"]["total"] == 0
 
+    @pytest.mark.requires_cli
     def test_cli_handles_single_point_contour(self) -> None:
-        from app.engines.vectorize import find_cli_executable
-
-        if find_cli_executable() is None:
-            pytest.skip("native CLI not built")
         batch = reconstruct_contours([[(5.0, 5.0)]])
         assert batch.results[0].method == "empty"
 
+    @pytest.mark.requires_cli
     def test_cli_rejects_wrong_types(self) -> None:
         from app.engines.vectorize import find_cli_executable
 
         executable = find_cli_executable()
-        if executable is None:
-            pytest.skip("native CLI not built")
+        assert executable is not None
         result = subprocess.run(
             [str(executable)],
             input='{"contours": "not-a-list"}',

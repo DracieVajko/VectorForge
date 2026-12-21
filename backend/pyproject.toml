@@ -34,6 +34,9 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "requires_cli: test needs the native vectorforge CLI (cargo build -p vectorforge-cli)",
+]
 
 [tool.ruff]
 line-length = 100

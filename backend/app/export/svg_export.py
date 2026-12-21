@@ -69,6 +69,60 @@ def _apply_style(element: ET.Element, style: Mapping[str, Any]) -> None:
             element.set(key, str(value))
 
 
+def _ellipse_element(geometry: Mapping[str, Any]) -> ET.Element:
+    element = ET.Element("ellipse")
+    element.set("cx", str(geometry.get("cx", 0)))
+    element.set("cy", str(geometry.get("cy", 0)))
+    element.set("rx", str(geometry.get("rx", 0)))
+    element.set("ry", str(geometry.get("ry", 0)))
+    rotation = float(geometry.get("rotation", 0))
+    if rotation:
+        element.set(
+            "transform",
+            f"rotate({rotation} {geometry.get('cx', 0)} {geometry.get('cy', 0)})",
+        )
+    return element
+
+
+def _rect_element(geometry: Mapping[str, Any]) -> ET.Element:
+    element = ET.Element("rect")
+    for attr in ("x", "y", "width", "height", "rx", "ry"):
+        if attr in geometry:
+            element.set(attr, str(geometry[attr]))
+    return element
+
+
+def _line_element(geometry: Mapping[str, Any]) -> ET.Element:
+    element = ET.Element("line")
+    for attr in ("x1", "y1", "x2", "y2"):
+        element.set(attr, str(geometry.get(attr, 0)))
+    return element
+
+
+def _polygon_element(geometry: Mapping[str, Any]) -> ET.Element:
+    element = ET.Element("polygon")
+    points = geometry.get("points", [])
+    element.set(
+        "points",
+        " ".join(
+            f"{p[0]},{p[1]}" if isinstance(p, (list, tuple)) else str(p)
+            for p in points
+        ),
+    )
+    return element
+
+
+def _path_element(geometry: Mapping[str, Any]) -> ET.Element | None:
+    if "commands" not in geometry and "d" not in geometry:
+        return None
+    element = ET.Element("path")
+    if "commands" in geometry:
+        element.set("d", path_data(list(geometry.get("commands", []))))
+    else:
+        element.set("d", str(geometry["d"]))  # preserved verbatim from import
+    return element
+
+
 def _geometry_element(obj: VectorObject) -> ET.Element | None:
     geometry = obj.geometry
     kind = str(geometry.get("type", ""))
@@ -91,46 +145,15 @@ def _geometry_element(obj: VectorObject) -> ET.Element | None:
         element.set("r", str(geometry.get("r", 0)))
         return element
     if kind == "ellipse":
-        element = ET.Element("ellipse")
-        element.set("cx", str(geometry.get("cx", 0)))
-        element.set("cy", str(geometry.get("cy", 0)))
-        element.set("rx", str(geometry.get("rx", 0)))
-        element.set("ry", str(geometry.get("ry", 0)))
-        rotation = float(geometry.get("rotation", 0))
-        if rotation:
-            element.set(
-                "transform",
-                f"rotate({rotation} {geometry.get('cx', 0)} {geometry.get('cy', 0)})",
-            )
-        return element
+        return _ellipse_element(geometry)
     if kind == "rect":
-        element = ET.Element("rect")
-        for attr in ("x", "y", "width", "height", "rx", "ry"):
-            if attr in geometry:
-                element.set(attr, str(geometry[attr]))
-        return element
+        return _rect_element(geometry)
     if kind == "line":
-        element = ET.Element("line")
-        for attr in ("x1", "y1", "x2", "y2"):
-            element.set(attr, str(geometry.get(attr, 0)))
-        return element
+        return _line_element(geometry)
     if kind == "polygon":
-        element = ET.Element("polygon")
-        points = geometry.get("points", [])
-        element.set(
-            "points",
-            " ".join(f"{p[0]},{p[1]}" if isinstance(p, (list, tuple)) else str(p) for p in points),
-        )
-        return element
+        return _polygon_element(geometry)
     if kind == "path":
-        element = ET.Element("path")
-        if "commands" in geometry:
-            element.set("d", path_data(list(geometry.get("commands", []))))
-        elif "d" in geometry:
-            element.set("d", str(geometry["d"]))  # preserved verbatim from import
-        else:
-            return None
-        return element
+        return _path_element(geometry)
     return None
 
 
@@ -193,27 +216,52 @@ class ExportOptions:
             raise ExportError(f"unknown export profile: {self.profile!r}")
 
 
-def _validate_object_tree(document: ProjectDocument) -> None:
-    """Reject a broken hierarchy instead of silently dropping objects.
+def _validate_parent_chain(obj: VectorObject, document: ProjectDocument) -> None:
+    seen = {obj.object_id}
+    parent = obj.parent_id
+    while parent is not None:
+        if parent not in document.objects:
+            raise ExportError(f"object {obj.object_id!r} has missing parent {parent!r}")
+        if parent in seen:
+            raise ExportError(
+                f"cyclic parent chain through object {parent!r} (from {obj.object_id!r})"
+            )
+        seen.add(parent)
+        parent = document.objects[parent].parent_id
 
-    ``export_svg`` only walks objects reachable from the root. An object whose
-    ``parent_id`` does not exist, or a parent cycle, would therefore vanish
-    from the export without any error. Both are reported here by id.
+
+def _validate_object_tree(document: ProjectDocument) -> None:
+    """Reject dangling parents and cycles before exporting.
+
+    A visible object nested under a parent that is missing or part of a cycle
+    would silently vanish from the export; both cases are reported by id here.
     """
     for obj in document.objects.values():
-        seen = {obj.object_id}
-        parent = obj.parent_id
-        while parent is not None:
-            if parent not in document.objects:
-                raise ExportError(
-                    f"object {obj.object_id!r} has missing parent {parent!r}"
-                )
-            if parent in seen:
-                raise ExportError(
-                    f"cyclic parent chain through object {parent!r} (from {obj.object_id!r})"
-                )
-            seen.add(parent)
-            parent = document.objects[parent].parent_id
+        _validate_parent_chain(obj, document)
+
+
+def _gradient_element(
+    gradient_id: str, definition: Mapping[str, Any]
+) -> ET.Element:
+    tag = "radialGradient" if definition.get("type") == "radial" else "linearGradient"
+    attributes = {"id": str(gradient_id)}
+    for key in ("x1", "y1", "x2", "y2", "cx", "cy", "r"):
+        if key in definition:
+            attributes[key] = str(definition[key])
+    if definition.get("units") == "userSpaceOnUse":
+        attributes["gradientUnits"] = "userSpaceOnUse"
+    element = ET.Element(tag, attributes)
+    for stop in definition.get("stops") or []:
+        if isinstance(stop, Mapping):
+            ET.SubElement(
+                element,
+                "stop",
+                {
+                    "offset": str(stop.get("offset", 0)),
+                    "stop-color": str(stop.get("color", "#000000")),
+                },
+            )
+    return element
 
 
 def _gradient_defs(document: ProjectDocument) -> ET.Element | None:
@@ -228,25 +276,63 @@ def _gradient_defs(document: ProjectDocument) -> ET.Element | None:
             if gradient_id in seen or not isinstance(definition, Mapping):
                 continue
             seen.add(gradient_id)
-            tag = "radialGradient" if definition.get("type") == "radial" else "linearGradient"
-            attributes = {"id": str(gradient_id)}
-            for key in ("x1", "y1", "x2", "y2", "cx", "cy", "r"):
-                if key in definition:
-                    attributes[key] = str(definition[key])
-            if definition.get("units") == "userSpaceOnUse":
-                attributes["gradientUnits"] = "userSpaceOnUse"
-            element = ET.SubElement(defs, tag, attributes)
-            for stop in definition.get("stops") or []:
-                if isinstance(stop, Mapping):
-                    ET.SubElement(
-                        element,
-                        "stop",
-                        {
-                            "offset": str(stop.get("offset", 0)),
-                            "stop-color": str(stop.get("color", "#000000")),
-                        },
-                    )
+            defs.append(_gradient_element(str(gradient_id), definition))
     return defs if len(defs) else None
+
+
+def _own_transform(obj: VectorObject) -> Transform:
+    if len(obj.transform) != 6:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    transform = obj.transform
+    return (
+        transform[0],
+        transform[1],
+        transform[2],
+        transform[3],
+        transform[4],
+        transform[5],
+    )
+
+
+def _append_object(
+    parent: ET.Element,
+    obj: VectorObject,
+    *,
+    options: ExportOptions,
+    children: Mapping[str | None, list[VectorObject]],
+    baked: bool,
+    inherited: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+) -> None:
+    if not obj.visible:
+        return  # invisible objects hide their whole subtree
+    own = _own_transform(obj)
+    combined = multiply(inherited, own) if baked else own
+    if baked:
+        element = _baked_element(obj, options.profile, combined)
+    else:
+        element = _geometry_element(obj)
+    if element is None:
+        if obj.type == "image-reference" or (
+            obj.type == "text" and options.profile == "blender"
+        ):
+            return  # intentional skips: raster reference, Blender text
+        raise ExportError(f"object {obj.object_id!r} has geometry that cannot be exported")
+    _apply_style(element, obj.style)
+    if not baked and not is_identity(own):
+        element.set("transform", format_transform(own))
+    if options.include_names and obj.name:
+        element.set("id", _safe_id(obj.name, obj.object_id))
+    child_inherited: Transform = combined if baked else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    for child in children.get(obj.object_id, []):
+        _append_object(
+            element,
+            child,
+            options=options,
+            children=children,
+            baked=baked,
+            inherited=child_inherited,
+        )
+    parent.append(element)
 
 
 def export_svg(
@@ -271,12 +357,13 @@ def export_svg(
     gradient_defs = _gradient_defs(document)
     if gradient_defs is not None:
         root.append(gradient_defs)
-    if options.width is not None:
-        root.set("width", str(options.width))
-    if options.height is not None:
-        root.set("height", str(options.height))
-    if options.view_box is not None:
-        root.set("viewBox", options.view_box)
+    for attribute, value in (
+        ("width", options.width),
+        ("height", options.height),
+        ("viewBox", options.view_box),
+    ):
+        if value is not None:
+            root.set(attribute, str(value))
 
     children: dict[str | None, list[VectorObject]] = {}
     for obj in document.objects.values():
@@ -285,50 +372,8 @@ def export_svg(
         group.sort(key=lambda o: (o.z_index, o.object_id))
 
     baked = options.profile in ("flattened", "blender")
-
-    def append_object(
-        parent: ET.Element,
-        obj: VectorObject,
-        inherited: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-    ) -> None:
-        if not obj.visible:
-            return  # invisible objects hide their whole subtree
-
-        # Baked profiles fold the whole ancestor chain into the coordinates.
-        own: Transform = (
-            (obj.transform[0], obj.transform[1], obj.transform[2],
-             obj.transform[3], obj.transform[4], obj.transform[5])
-            if len(obj.transform) == 6
-            else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        )
-        combined = multiply(inherited, own) if baked else own
-
-        if baked:
-            element = _baked_element(obj, options.profile, combined)
-        else:
-            element = _geometry_element(obj)
-        if element is None:
-            if obj.type == "image-reference" or (
-                obj.type == "text" and options.profile == "blender"
-            ):
-                return  # intentional skips: raster reference, Blender text
-            raise ExportError(
-                f"object {obj.object_id!r} has geometry that cannot be exported"
-            )
-        _apply_style(element, obj.style)
-        if not baked and not is_identity(own):
-            element.set("transform", format_transform(own))
-        if options.include_names and obj.name:
-            element.set("id", _safe_id(obj.name, obj.object_id))
-
-        for child in children.get(obj.object_id, []):
-            append_object(element, child, combined if baked else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
-        parent.append(element)
-
     for obj in children.get(None, []):
-        append_object(root, obj)
-
-    ET.indent(root, space="  ")
+        _append_object(root, obj, options=options, children=children, baked=baked)
     return ET.tostring(root, encoding="unicode")
 
 

@@ -15,7 +15,21 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
+
+
+class NativeOptions(TypedDict, total=False):
+    """Options understood by the Rust CLI (native/cli/src/main.rs).
+
+    Keys are mirrored exactly; the CLI ignores nothing and defaults the rest.
+    """
+
+    tolerance: float
+    polygon_max_vertices: int
+    fit_curves: bool
+    bezier_error: float
+    corner_threshold: float
+    design_passes: bool
 
 
 class VectorizeError(Exception):
@@ -62,7 +76,7 @@ def find_cli_executable() -> Path | None:
 def reconstruct_contours(
     contours: Iterable[Sequence[Sequence[float]]],
     *,
-    options: Mapping[str, Any] | None = None,
+    options: NativeOptions | None = None,
     executable: str | Path | None = None,
     runner: Runner | None = None,
 ) -> ReconstructionBatch:

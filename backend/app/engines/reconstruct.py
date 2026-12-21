@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
-from app.engines.vectorize import VectorizeError, reconstruct_contours
+from app.engines.vectorize import NativeOptions, VectorizeError, reconstruct_contours
 from app.formats.image import ImageError, image_info, load_image
 from app.paths import temp_dir as app_temp_dir
 
@@ -85,7 +85,7 @@ class ReconstructionOptions:
     # tolerance and bezier_error (see smoothing_options).
     smoothing: float | None = None
 
-    def native_options(self) -> dict[str, Any]:
+    def native_options(self) -> NativeOptions:
         return {
             "tolerance": self.tolerance,
             "polygon_max_vertices": self.polygon_max_vertices,

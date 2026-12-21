@@ -33,7 +33,7 @@ from PIL import Image, ImageChops, ImageFilter, ImageStat
 from app.benchmark.metrics import boundary_pixels, kasa_circle
 from app.engines.masktrace import segments_flat, stitch
 from app.engines.regions import IDENTITY, shape_to_path
-from app.engines.vectorize import VectorizeError, reconstruct_contours
+from app.engines.vectorize import NativeOptions, VectorizeError, reconstruct_contours
 from app.formats.image import load_image, preprocess_color
 from app.formats.paths import circle_to_path
 
@@ -776,7 +776,7 @@ def _paths_from_mask(
     scale_y: float,
     area_floor: float,
     simplify_tolerance: float,
-    native_options: dict | None,
+    native_options: NativeOptions | None,
 ) -> tuple[list[str], int]:
     """Fit native paths for one mask; returns path data and ring count."""
     box = _bbox(flat, width, height)
@@ -809,7 +809,7 @@ def _region_gradients(
     scale_y: float,
     area_floor: float,
     simplify_tolerance: float,
-    native_options: dict | None,
+    native_options: NativeOptions | None,
 ) -> tuple[list[str], str, list[ColorLayer], bytearray | None, int]:
     """Fit one real gradient per large connected foreground component.
 
@@ -1644,7 +1644,7 @@ def trace_colors(
     centerline_max_width: float = 0.04,
     quantize_method: str = "maxcoverage",
     clean_masks: bool = True,
-    native_options: dict | None = None,
+    native_options: NativeOptions | None = None,
     erase_regions: Sequence[tuple[int, int, int, int]] = (),
     text_markup: str = "",
 ) -> ColorTraceResult:

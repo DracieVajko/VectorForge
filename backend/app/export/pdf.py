@@ -173,16 +173,26 @@ def _gradient_function(stops: list[tuple[float, tuple[float, float, float]]]) ->
     )
 
 
-def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
-    """Convert SVG path data (M/L/C/Q/Z, absolute) into PDF operators."""
-    operations: list[str] = []
+# One neutral drawing command: a letter ("m", "l", "c" or "h") and its
+# already y-flipped coordinates. PDF and PostScript format these themselves.
+PathOps = list[tuple[str, tuple[float, ...]]]
+
+
+def path_commands(path_data: str, height: float) -> PathOps:
+    """Convert SVG path data (M/L/C/Q/A/Z, absolute) into neutral commands.
+
+    The y axis is flipped here once (SVG grows down, PDF/PostScript up), so
+    both writers share identical geometry: ``("m", (x, y))``,
+    ``("l", (x, y))``, ``("c", (x1, y1, x2, y2, x, y))`` and ``("h", ())``.
+    """
+    operations: PathOps = []
     tokens = path_data.replace(",", " ").split()
     index = 0
     current = (0.0, 0.0)
     start = (0.0, 0.0)
 
-    def flip(x: float, y: float) -> str:
-        return f"{_num(x)} {_num(height - y)}"
+    def flip(x: float, y: float) -> tuple[float, ...]:
+        return (x, height - y)
 
     while index < len(tokens):
         token = tokens[index]
@@ -202,15 +212,15 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
 
         if command == "M":
             x, y = numbers(2)
-            operations.append(f"{flip(x, y)} m")
+            operations.append(("m", flip(x, y)))
             current = start = (x, y)
         elif command == "L":
             x, y = numbers(2)
-            operations.append(f"{flip(x, y)} l")
+            operations.append(("l", flip(x, y)))
             current = (x, y)
         elif command == "C":
             x1, y1, x2, y2, x, y = numbers(6)
-            operations.append(f"{flip(x1, y1)} {flip(x2, y2)} {flip(x, y)} c")
+            operations.append(("c", flip(x1, y1) + flip(x2, y2) + flip(x, y)))
             current = (x, y)
         elif command == "Q":
             # Elevate the quadratic to a cubic.
@@ -218,9 +228,7 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
             x0, y0 = current
             c1 = (x0 + 2.0 / 3.0 * (qx1 - x0), y0 + 2.0 / 3.0 * (qy1 - y0))
             c2 = (qx + 2.0 / 3.0 * (qx1 - qx), qy + 2.0 / 3.0 * (qy1 - qy))
-            operations.append(
-                f"{flip(c1[0], c1[1])} {flip(c2[0], c2[1])} {flip(qx, qy)} c"
-            )
+            operations.append(("c", flip(*c1) + flip(*c2) + flip(qx, qy)))
             current = (qx, qy)
         elif command == "A":
             # Elliptical arc: PDF has no arc operator, so emit cubics.
@@ -238,16 +246,23 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
                 y,
             ):
                 operations.append(
-                    f"{flip(control1[0], control1[1])} {flip(control2[0], control2[1])} "
-                    f"{flip(end[0], end[1])} c"
+                    ("c", flip(*control1) + flip(*control2) + flip(*end))
                 )
             current = (x, y)
         elif command == "Z":
-            operations.append("h")
+            operations.append(("h", ()))
             current = start
         else:
             raise PdfError(f"unsupported path command in PDF export: {token!r}")
     return operations
+
+
+def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
+    """Format neutral path commands as PDF content-stream operators."""
+    return [
+        "h" if command == "h" else " ".join(_num(v) for v in values) + f" {command}"
+        for command, values in path_commands(path_data, height)
+    ]
 
 
 def _text_ops(element: VectorObject, height: float) -> list[str] | None:

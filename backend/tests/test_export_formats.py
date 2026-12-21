@@ -369,6 +369,19 @@ class TestPdfOps:
     def test_moveto_is_y_flipped(self) -> None:
         assert path_to_pdf_ops("M 0 0", 100.0) == ["0 100 m"]
 
+    def test_neutral_commands_are_shared_by_the_writers(self) -> None:
+        from app.export.pdf import path_commands
+
+        assert path_commands("M 0 0 L 10 0", 100.0) == [
+            ("m", (0.0, 100.0)),
+            ("l", (10.0, 100.0)),
+        ]
+        assert path_commands("M 0 0 C 1 2 3 4 5 6 Z", 10.0) == [
+            ("m", (0.0, 10.0)),
+            ("c", (1.0, 8.0, 3.0, 6.0, 5.0, 4.0)),
+            ("h", ()),
+        ]
+
     def test_lineto_and_close(self) -> None:
         ops = path_to_pdf_ops("M 0 0 L 10 0 Z", 100.0)
         assert ops == ["0 100 m", "10 100 l", "h"]

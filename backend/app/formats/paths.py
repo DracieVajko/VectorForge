@@ -9,7 +9,7 @@ They live in ``formats`` because both the engines and the exporters need them;
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Required, TypedDict
 
 from app.formats.transforms import Transform
 
@@ -17,6 +17,22 @@ from app.formats.transforms import Transform
 KAPPA = 0.5522847498307936
 
 Point = tuple[float, float]
+
+
+class PathCommand(TypedDict, total=False):
+    """One normalized absolute SVG path command (M/L/C/Q/Z).
+
+    ``cmd`` is always present; the coordinate keys depend on the command:
+    M/L use x,y; C uses x1,y1,x2,y2,x,y; Q uses x1,y1,x,y; Z has no coordinates.
+    """
+
+    cmd: Required[str]
+    x: float
+    y: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
 
 
 def apply_transform(transform: Transform, point: Point) -> Point:
@@ -123,7 +139,7 @@ def polygon_to_path(points: list[Point], transform: Transform, closed: bool = Tr
     return _polyline(points, transform, closed)
 
 
-def commands_to_path(commands: list[dict[str, Any]], transform: Transform) -> str:
+def commands_to_path(commands: list[PathCommand], transform: Transform) -> str:
     parts: list[str] = []
     for command in commands:
         cmd = str(command.get("cmd", "")).upper()

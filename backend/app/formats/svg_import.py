@@ -15,6 +15,7 @@ import re
 import uuid
 
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.paths import PathCommand
 from app.formats.svg import STYLE_ATTRIBUTES, SvgDocument, SvgError, local_name, parse_svg
 from app.formats.transforms import IDENTITY, TransformError, parse_transform
 
@@ -27,14 +28,14 @@ _UNSUPPORTED = frozenset({"A"})
 
 
 
-def parse_path_commands(d: str) -> list[dict] | None:
+def parse_path_commands(d: str) -> list[PathCommand] | None:
     """Parse SVG path data into absolute M/L/C/Q/Z command dicts.
 
     Returns None only for unsupported commands (elliptical arcs), so callers
     can preserve the original data. Malformed path data raises SvgError.
     """
     tokens = _TOKEN_RE.findall(d)
-    commands: list[dict] = []
+    commands: list[PathCommand] = []
     index = 0
     current = (0.0, 0.0)
     start = (0.0, 0.0)

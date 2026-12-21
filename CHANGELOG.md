@@ -55,28 +55,28 @@ All notable changes to this project are documented here. Format based on Keep a 
 - SVG import into the document model (`backend/app/formats/svg_import.py`): path parser normalizing to absolute M/L/C/Q/Z, groups, primitives, text, raw-`d` fallback for arcs (14 tests; 136 backend tests total).
 - Desktop UI: Settings system with Basic/Advanced/Expert levels and 13 sections, Model Center dialog (hardware + catalog + installed models from the sidecar), typed sidecar API client, and the annotation editor recording AI-suggestion vs. user-correction records (build verified).
 - Text recognition and font matching (`backend/app/engines/`): OCR contract with a Tesseract CLI adapter (injectable runner, TSV parsing) and fontTools-based font analysis with candidate ranking for observed text regions (19 tests).
-- Raster image import and preprocessing (`backend/app/formats/image.py`): PNG/JPEG/WEBP validation with decompression-bomb limits, alpha flattening, dominant color extraction and tracing preprocessing; local sample corpus in `testdata/samples/` verified by a parametrized test and `scripts/analyze_samples.py` (23 tests).
+- Raster image import and preprocessing (`backend/app/formats/image.py`): PNG/JPEG/WEBP validation with decompression-bomb limits, alpha flattening, dominant color extraction and tracing preprocessing; local sample corpus in `testdata/samples/` verified by a parametrized test and `scripts/checks/analyze_samples.py` (23 tests).
 - Marching-squares contour extraction (`backend/app/engines/contour.py`): binary masks to stitched closed rings with saddle resolution, Douglas-Peucker simplification and area filtering (13 tests; 207 backend tests total).
 - Native CLI bridge (`native/cli`): `vectorforge` binary reading JSON contours from stdin and returning reconstructed SVG with a method summary; Python bridge in `backend/app/engines/vectorize.py` with injectable runner (8 tests; 215 backend tests, 49 Rust tests).
-- `scripts/reconstruct_samples.py`: full pipeline report over the sample corpus (image -> mask -> contours -> Rust -> SVG).
+- `scripts/checks/reconstruct_samples.py`: full pipeline report over the sample corpus (image -> mask -> contours -> Rust -> SVG).
 - Bézier overshoot guard: handles longer than 10x the chord fall back to the Wu/Barsky heuristic (caught by the sample-corpus quality check, where control points landed 6x outside the canvas).
 - End-to-end verification scripts: `verify_pipeline.py` (SVG re-parsed by the sanitizer), `check_svg_quality.py` (no coordinates outside the canvas), `check_svg_roundtrip.py` (SVG re-imports into a VFD document). All 11 samples pass; 421 elements/objects round-trip.
 - Export formats for real applications: transform baking (`bake.py`), SVG profiles (`standard`/`flattened`/`blender`), vector PDF writer, EPS writer, and `/api/v1/projects/{id}/export/{svg,pdf,eps}` (46 tests; 287 backend tests total).
 - Fixed a coordinate-space bug: reconstruction returned contours in the downscaled tracing space while exports declared the original canvas size, so every size-constrained export was wrong by the trace scale.
-- `scripts/measure_fidelity.py`: rasterizes the exported SVG and compares it with the source mask. Mean IoU 0.970 over the sample corpus.
+- `scripts/checks/measure_fidelity.py`: rasterizes the exported SVG and compares it with the source mask. Mean IoU 0.970 over the sample corpus.
 - Debug pass over edge cases (36 tests): empty/zero-size/negative geometry, 1x1 and uniform images, 200-level nesting, unicode text, malformed CLI input, script injection through styles.
 - Fixed: nested group transforms were dropped by the `flattened`/`blender` SVG profiles, PDF and EPS, so shapes inside transformed groups landed in the wrong place.
 - Fixed: text objects were silently dropped from PDF and EPS; they are now written with the Base-14 font.
-- `scripts/verify_pdf.py` (pypdf, verification only) and `scripts/e2e_flow.py` (full HTTP flow).
+- `scripts/checks/verify_pdf.py` (pypdf, verification only) and `scripts/checks/e2e_flow.py` (full HTTP flow).
 - `scripts/debug_all.py`: runs all 18 verification and fuzz suites in one command (143 s, all pass).
-- Blender verification: `scripts/blender_verify.py` imports every exported Blender SVG into Blender 5.3 headless. 22/22 files import as curve objects (up to 133 objects / 2266 points); filled variants come back with `fill_mode=BOTH` and a material.
+- Blender verification: `scripts/checks/blender_verify.py` imports every exported Blender SVG into Blender 5.3 headless. 22/22 files import as curve objects (up to 133 objects / 2266 points); filled variants come back with `fill_mode=BOTH` and a material.
 - Image-to-vector endpoint: `POST /api/v1/reconstruct` accepts a base64/data-URL image and returns the reconstructed SVG plus per-shape method summary (`backend/app/engines/reconstruct.py`, 6 API tests).
 - Desktop UI now runs the real pipeline: "Import image" sends the raster to the sidecar and displays the reconstructed vector, with invert toggle and contour/shape statistics.
 - Vector editor: zoom (buttons, wheel, Fit, 1:1), pan (pan tool, middle mouse, Alt+drag) and move (move tool, arrow keys), with a toolbar, live zoom percentage and cursor coordinates.
 - Layers are real: each row maps to one shape, so visibility and lock toggles change the canvas. Inspector gained colour swatches and offset controls.
 - Automatic background detection: dark artwork is no longer traced as its own negative space (7 of 11 samples have dark backgrounds).
 - Filled reconstruction: `fill: true` merges shapes into one compound path with `fill-rule="evenodd"`, so inner rings become real holes — text becomes legible and ring logos match the original.
-- `scripts/build_comparison.py`: side-by-side page (source, outline SVG, filled SVG) for the whole sample corpus.
+- `scripts/checks/build_comparison.py`: side-by-side page (source, outline SVG, filled SVG) for the whole sample corpus.
 - Colour reconstruction (`backend/app/engines/color_trace.py`): palette quantization (16 colours by default), similar-shade merging, median denoise, per-colour tracing and even-odd filled output. Each colour becomes its own editable layer; the dominant border colour is painted as a plain rect instead of a traced path.
 - Fast flat-mask marching squares (`backend/app/engines/masktrace.py`) with bounding-box windows, so 16 colour passes stay under two seconds at 640 px.
 - UI gained Outline / Filled / **Color** modes with a colour-count control; each colour is a separate layer in the Layers panel.

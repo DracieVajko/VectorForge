@@ -5,8 +5,8 @@ Research note from comparing the colour reconstruction against
 raster-to-SVG tools). Reproduce with:
 
 ```bash
-backend/.venv/Scripts/python scripts/compare_colour_fidelity.py
-backend/.venv/Scripts/python scripts/compare_engines.py   # side-by-side page
+backend/.venv/Scripts/python scripts/checks/compare_colour_fidelity.py
+backend/.venv/Scripts/python scripts/checks/compare_engines.py   # side-by-side page
 ```
 
 The metric rasterizes each SVG with a colour-aware even-odd filler at 700 px and

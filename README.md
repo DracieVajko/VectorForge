@@ -10,7 +10,7 @@
 - **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
 - **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
 - **Verification:** 605 backend tests, Rust unit tests, 43 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
-- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/check_upstream_models.py` to refresh their status.
+- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/tools/check_upstream_models.py` to refresh their status.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
 
@@ -107,7 +107,7 @@ to exercise the import, preprocessing, contour, OCR and font-matching pipelines.
 See `testdata/samples/README.md`.
 
 Open `testdata/comparison/index.html` (rebuild with
-`backend/.venv/Scripts/python scripts/build_comparison.py`) for a four-column
+`backend/.venv/Scripts/python scripts/checks/build_comparison.py`) for a four-column
 preview of every sample: source, outline, filled mono and colour.
 
 ## Reconstruction quality

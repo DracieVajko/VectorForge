@@ -1,6 +1,6 @@
 """Pure geometry and error metrics for the ground-truth benchmark.
 
-The benchmark itself lives in ``scripts/benchmark_v2.py``; these helpers stay
+The benchmark itself lives in ``scripts/checks/benchmark_v2.py``; these helpers stay
 in the backend so they are importable, testable and reusable by future
 evaluation code. Masks are flat sequences of 0/1 values in row-major order.
 """

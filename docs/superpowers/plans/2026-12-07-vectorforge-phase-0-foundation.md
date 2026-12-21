@@ -59,7 +59,7 @@
 ### Task 10: End-to-end verification over the sample corpus
 
 **Files:**
-- Create: `scripts/verify_pipeline.py`, `scripts/check_svg_quality.py`, `scripts/check_svg_roundtrip.py`
+- Create: `scripts/checks/verify_pipeline.py`, `scripts/checks/check_svg_quality.py`, `scripts/checks/check_svg_roundtrip.py`
 
 - [x] Full pipeline verification: samples -> SVG files, each re-parsed by the project sanitizer (11/11, 421 elements).
 - [x] Geometry bounds check: no coordinate outside the canvas (11/11; caught and fixed a real Bézier overshoot bug).
@@ -71,7 +71,7 @@
 **Files:**
 - Create: `backend/app/export/bake.py`, `backend/app/export/pdf.py`, `backend/app/export/eps.py`
 - Modify: `backend/app/export/svg_export.py`, `backend/app/main.py`
-- Create: `scripts/export_all_formats.py`, `scripts/measure_fidelity.py`
+- Create: `scripts/checks/export_all_formats.py`, `scripts/checks/measure_fidelity.py`
 - Docs: `docs/EXPORT_FORMATS.md`
 
 - [x] Transform baking: affine matrices folded into coordinates; every primitive converted to a cubic `<path>` (Blender/Photoshop safe).
@@ -104,11 +104,11 @@
 
 **Files:**
 - Create: `backend/app/formats/image.py`
-- Create: `scripts/analyze_samples.py`
+- Create: `scripts/checks/analyze_samples.py`
 - Test: `backend/tests/test_image.py`
 
 - [x] PNG/JPEG/WEBP import with format and pixel-limit validation (Pillow).
 - [x] Dominant color extraction and tracing preprocessing (grayscale, downscale, autocontrast).
-- [x] Local sample corpus moved to `testdata/samples/` (11 AI-generated images: logos, text, complex art; provenance documented in `testdata/samples/README.md`) and verified by a parametrized test plus the `scripts/analyze_samples.py` report.
+- [x] Local sample corpus moved to `testdata/samples/` (11 AI-generated images: logos, text, complex art; provenance documented in `testdata/samples/README.md`) and verified by a parametrized test plus the `scripts/checks/analyze_samples.py` report.
 - [x] Contour extraction from the preprocessed image: marchings squares (`backend/app/engines/contour.py`) with 4-connectivity saddle resolution, ring stitching, Douglas-Peucker simplification and area filtering (13 tests).
-- [x] Feed the Rust geometry core with the extracted contours (IPC bridge): `native/cli` JSON CLI + `backend/app/engines/vectorize.py` bridge, verified on the sample corpus via `scripts/reconstruct_samples.py` (421 contours → 96 circles, 50 ellipses, 48 polygons, 227 Bézier paths).
+- [x] Feed the Rust geometry core with the extracted contours (IPC bridge): `native/cli` JSON CLI + `backend/app/engines/vectorize.py` bridge, verified on the sample corpus via `scripts/checks/reconstruct_samples.py` (421 contours → 96 circles, 50 ellipses, 48 polygons, 227 Bézier paths).

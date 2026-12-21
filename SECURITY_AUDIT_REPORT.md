@@ -75,7 +75,7 @@ desktop sidecar and active testing needs an approved isolated target.
   `engines/regions.py`, `engines/color_trace.py`) and `defusedxml>=0.7` is a
   pinned runtime dependency.
 - Semgrep `dangerous-subprocess-use-tainted-env-args` in
-  `scripts/smoke_sidecar.py:83`: `subprocess.Popen([str(executable)], ...)`
+  `scripts/tools/smoke_sidecar.py:83`: `subprocess.Popen([str(executable)], ...)`
   uses an argv list (no shell), and the path is the explicit CI argument.
 - OSV RUSTSEC-2026-0543 (`chrono 0.4.45` unmaintained): transitive via Tauri;
   no patched release exists and it is already recorded as accepted risk in
@@ -86,7 +86,7 @@ desktop sidecar and active testing needs an approved isolated target.
 - `apps/desktop/src-tauri/src/sidecar.rs`, `Cargo.toml`, `Cargo.lock`:
   CSPRNG session token via `getrandom` + regression test (`b5ca1a6`).
 - `backend/pyproject.toml`, `backend/requirements.lock`,
-  `scripts/lock_backend_requirements.py`: pin `defusedxml==0.7.1`.
+  `scripts/tools/lock_backend_requirements.py`: pin `defusedxml==0.7.1`.
 - `backend/app/formats/svg.py`, `backend/app/documentation/manual.py`,
   `backend/app/engines/regions.py`, `backend/app/engines/color_trace.py`:
   parse XML through `defusedxml` with DTD/entity/external refs forbidden.

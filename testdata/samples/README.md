@@ -12,7 +12,7 @@ These images are **AI-generated test data**, not photographs or real artwork.
   letters and font-like shapes, light and dark backgrounds, alpha and no alpha.
 
 Files are used only as test inputs by the backend test suite
-(`backend/tests/test_image.py`) and by `scripts/analyze_samples.py`.
+(`backend/tests/test_image.py`) and by `scripts/checks/analyze_samples.py`.
 
 `IMG_9038.jpg` and `IMG_9039.jpg` were added later from the user's Downloads
 folder; they follow the same rule (AI-generated artwork, no real subject).

@@ -160,7 +160,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sidecar-smoke"
           cp "backend/dist/vectorforge-sidecar$ext" "$RUNNER_TEMP/sidecar-smoke/"
           cp "native/target/release/vectorforge$ext" "$RUNNER_TEMP/sidecar-smoke/"
-          python scripts/smoke_sidecar.py "$RUNNER_TEMP/sidecar-smoke/vectorforge-sidecar$ext"
+          python scripts/tools/smoke_sidecar.py "$RUNNER_TEMP/sidecar-smoke/vectorforge-sidecar$ext"
       - name: Build desktop installers
         run: npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
       - name: Upload installers

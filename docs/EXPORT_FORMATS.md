@@ -37,7 +37,7 @@ wide - scale up by 1000 after import.
 Command line:
 
 ```bash
-backend/.venv/Scripts/python scripts/export_all_formats.py   # all samples, all formats
+backend/.venv/Scripts/python scripts/checks/export_all_formats.py   # all samples, all formats
 ```
 
 HTTP API (sidecar):
@@ -51,28 +51,28 @@ GET /api/v1/export/formats          # what this build supports
 
 ## Verification
 
-`scripts/measure_fidelity.py` rasterizes the exported SVG and compares it with
+`scripts/checks/measure_fidelity.py` rasterizes the exported SVG and compares it with
 the source mask. Current corpus result: **mean IoU 0.970** over 11 samples
 (range 0.87-0.999), i.e. the reconstruction covers ~97% of the source ink.
 
-`scripts/verify_pdf.py` re-parses every generated PDF with **pypdf** and checks
+`scripts/checks/verify_pdf.py` re-parses every generated PDF with **pypdf** and checks
 the page size, vector operators and stroke/fill counts. pypdf is a
 verification-only tool, not a project dependency:
 
 ```bash
 backend/.venv/Scripts/python -m pip install pypdf   # verification only
-backend/.venv/Scripts/python scripts/verify_pdf.py
+backend/.venv/Scripts/python scripts/checks/verify_pdf.py
 ```
 
-`scripts/e2e_flow.py` starts the sidecar and runs the whole application flow
+`scripts/checks/e2e_flow.py` starts the sidecar and runs the whole application flow
 over HTTP: sample -> reconstruction -> project save -> export in every format.
 
-`scripts/blender_verify.py` imports every exported Blender SVG into a real
+`scripts/checks/blender_verify.py` imports every exported Blender SVG into a real
 Blender installation (headless) and reports curve, spline and point counts.
 Skips cleanly when Blender is not installed. Verified on Blender 5.3: 22/22
 files import as curve objects.
 
-`scripts/build_comparison.py` writes `testdata/comparison/index.html`: every
+`scripts/checks/build_comparison.py` writes `testdata/comparison/index.html`: every
 sample next to its outline SVG and its filled SVG, so the result can be judged
 by eye instead of by a number.
 

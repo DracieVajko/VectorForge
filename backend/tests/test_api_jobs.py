@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.config import SidecarConfig
 from app.core.engine import EngineContext, EngineResult
-from app.core.registry import EngineMetadata, registry
+from app.core.registry import EngineMetadata, EngineRegistry
 from app.main import create_app
 
 TOKEN = "test-session-token-1234567890"
@@ -41,18 +41,17 @@ class ApiJobEngine:
         return None
 
 
-def register_test_engine() -> None:
-    if registry.get(ApiJobEngine.id) is None:
-        registry.register(
-            ApiJobEngine(), EngineMetadata(id=ApiJobEngine.id, category="test")
-        )
+def test_registry() -> EngineRegistry:
+    registry = EngineRegistry()
+    registry.register(ApiJobEngine(), EngineMetadata(id=ApiJobEngine.id, category="test"))
+    return registry
 
 
 def make_client(tmp_path: Path) -> TestClient:
-    register_test_engine()
     return TestClient(
         create_app(
-            SidecarConfig(
+            engine_registry=test_registry(),
+            config=SidecarConfig(
                 session_token=TOKEN,
                 jobs_dir=str(tmp_path / "jobs"),
                 projects_dir=str(tmp_path / "projects"),

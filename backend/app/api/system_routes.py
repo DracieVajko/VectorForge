@@ -21,7 +21,7 @@ from app.api.schemas import (
     WorkflowValidationResponse,
 )
 from app.config import SidecarConfig
-from app.core.registry import registry
+from app.core.registry import EngineRegistry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.models.catalog import ModelCatalog
 from app.models.hardware import compatible_models, detect_hardware
@@ -37,6 +37,7 @@ def register_system_routes(
     model_manager: ModelManager,
     routing: RoutingTable,
     config_warnings: list[str],
+    engine_registry: EngineRegistry,
 ) -> None:
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -47,7 +48,19 @@ def register_system_routes(
 
     @app.get("/api/v1/engines", response_model=EnginesResponse)
     def list_engines() -> EnginesResponse:
-        return EnginesResponse(engines=[EngineInfo(**entry) for entry in registry.list()])
+        return EnginesResponse(
+            engines=[
+                EngineInfo(
+                    id=summary.id,
+                    category=summary.category,
+                    capabilities=summary.capabilities,
+                    local=summary.local,
+                    requires_model=summary.requires_model,
+                    version=summary.version,
+                )
+                for summary in engine_registry.summaries()
+            ]
+        )
 
     @app.get("/api/v1/hardware", response_model=HardwareResponse)
     def hardware() -> HardwareResponse:

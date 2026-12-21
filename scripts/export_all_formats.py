@@ -15,12 +15,10 @@ Usage: backend/.venv/Scripts/python scripts/export_all_formats.py
 
 from __future__ import annotations
 
-import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
 
 from app.engines.contour import contours_from_image
 from app.engines.vectorize import reconstruct_contours

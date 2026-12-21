@@ -9,12 +9,10 @@ Usage: backend/.venv/Scripts/python scripts/check_svg_roundtrip.py
 
 from __future__ import annotations
 
-import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
 
 from app.export.svg_export import export_svg
 from app.formats.svg_import import document_from_svg

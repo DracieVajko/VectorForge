@@ -8,12 +8,10 @@ Usage (from the project root, after `cargo build -p vectorforge-cli`):
 
 from __future__ import annotations
 
-import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
 
 from app.engines.contour import contours_from_image
 from app.engines.vectorize import reconstruct_contours

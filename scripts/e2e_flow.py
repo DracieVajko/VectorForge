@@ -10,17 +10,16 @@ Usage: backend/.venv/Scripts/python scripts/e2e_flow.py
 from __future__ import annotations
 
 import json
-import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
 
 from app.engines.contour import contours_from_image
 from app.engines.vectorize import reconstruct_contours
+from app.formats.document import VectorObject
 
 BASE = "http://127.0.0.1:8767"
 TOKEN = "e2e-token-0123456789"
@@ -121,14 +120,14 @@ def main() -> int:
             if geometry is None:
                 continue
             document["objects"].append(
-                {
-                    "object_id": f"obj-{index}",
-                    "type": "primitive" if geometry["type"] != "path" else "path",
-                    "name": f"{result.method}-{index}",
-                    "geometry": geometry,
-                    "style": {"fill": "none", "stroke": "#111111", "stroke-width": 1.5},
-                    "z_index": index,
-                }
+                VectorObject(
+                    object_id=f"obj-{index}",
+                    type="primitive" if geometry["type"] != "path" else "path",
+                    name=f"{result.method}-{index}",
+                    geometry=geometry,
+                    style={"fill": "none", "stroke": "#111111", "stroke-width": 1.5},
+                    z_index=index,
+                ).to_dict()
             )
         saved = call("PUT", f"/api/v1/projects/{project_id}", document)
         print(f"5. document saved      {len(document['objects'])} objects -> {Path(saved['path']).name}")

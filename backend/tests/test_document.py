@@ -227,3 +227,52 @@ class TestFromDictRejectsUntrustedShapes:
         with pytest.raises(DocumentError):
             ProjectDocument.from_dict({"project_id": "p", "relationships": "x"})
 
+
+
+class TestVectorObjectFieldValidation:
+    """Optional fields are coerced and checked, not stored as raw JSON."""
+
+    def base(self) -> dict:
+        return {"object_id": "o", "type": "primitive"}
+
+    def test_parent_id_must_be_a_string(self) -> None:
+        with pytest.raises(DocumentError, match="parent_id"):
+            VectorObject.from_dict({**self.base(), "parent_id": 7})
+
+    def test_source_region_id_must_be_a_string(self) -> None:
+        with pytest.raises(DocumentError, match="source_region_id"):
+            VectorObject.from_dict({**self.base(), "source_region_id": ["x"]})
+
+    def test_confidence_must_be_a_number(self) -> None:
+        with pytest.raises(DocumentError, match="confidence"):
+            VectorObject.from_dict({**self.base(), "confidence": "high"})
+        with pytest.raises(DocumentError, match="confidence"):
+            VectorObject.from_dict({**self.base(), "confidence": True})
+
+    def test_transform_must_have_six_numbers(self) -> None:
+        with pytest.raises(DocumentError, match="transform"):
+            VectorObject.from_dict({**self.base(), "transform": [1, 0, 0, 1]})
+        with pytest.raises(DocumentError, match="transform"):
+            VectorObject.from_dict({**self.base(), "transform": ["a", 0, 0, 1, 0, 0]})
+
+    def test_valid_optional_fields_are_coerced(self) -> None:
+        obj = VectorObject.from_dict(
+            {
+                **self.base(),
+                "parent_id": "p",
+                "confidence": 1,
+                "transform": [2, 0, 0, 2, 5, 5],
+            }
+        )
+        assert obj.parent_id == "p"
+        assert obj.confidence == 1.0
+        assert isinstance(obj.confidence, float)
+        assert obj.transform == (2.0, 0.0, 0.0, 2.0, 5.0, 5.0)
+
+    def test_null_optional_fields_stay_none(self) -> None:
+        obj = VectorObject.from_dict(
+            {**self.base(), "parent_id": None, "confidence": None, "source_region_id": None}
+        )
+        assert obj.parent_id is None
+        assert obj.confidence is None
+        assert obj.source_region_id is None

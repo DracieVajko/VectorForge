@@ -19,7 +19,9 @@ from typing import Any
 
 from app.export.bake import bake_geometry, flatten_with_transforms
 from app.export.errors import PdfError
+from app.export.svg_export import svg_bounding_box
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.paths import arc_to_cubics
 from app.formats.sanitize import sanitize_xml_text
 
 DEFAULT_FILL = (0.0, 0.0, 0.0)
@@ -222,7 +224,6 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
             current = (qx, qy)
         elif command == "A":
             # Elliptical arc: PDF has no arc operator, so emit cubics.
-            from app.formats.paths import arc_to_cubics
 
             rx, ry, rotation, large, sweep, x, y = numbers(7)
             for control1, control2, end in arc_to_cubics(
@@ -291,7 +292,7 @@ def _object_path(
     baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
     if baked is None:
         return None
-    _, path_data = baked
+    path_data = baked
     if not path_data:
         return None
 
@@ -354,8 +355,6 @@ def export_pdf(
     height: float | None = None,
 ) -> bytes:
     """Serialize a document as a vector PDF."""
-    from app.export.svg_export import svg_bounding_box
-
     box = svg_bounding_box(document) if width is None or height is None else None
     page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
     page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))

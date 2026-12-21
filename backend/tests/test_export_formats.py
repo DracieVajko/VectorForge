@@ -119,10 +119,10 @@ class TestBaking:
 
     def test_bake_geometry_kinds(self) -> None:
         identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        assert bake_geometry({"type": "circle", "r": 1}, identity)[0] == "path"
-        assert bake_geometry({"type": "rect", "width": 1, "height": 1}, identity)[0] == "path"
-        assert bake_geometry({"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]]}, identity)[0] == "path"
-        assert bake_geometry({"type": "path", "commands": [{"cmd": "M", "x": 0, "y": 0}]}, identity)[0] == "path"
+        assert bake_geometry({"type": "circle", "r": 1}, identity) is not None
+        assert bake_geometry({"type": "rect", "width": 1, "height": 1}, identity) is not None
+        assert bake_geometry({"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]]}, identity) is not None
+        assert bake_geometry({"type": "path", "commands": [{"cmd": "M", "x": 0, "y": 0}]}, identity) is not None
 
     def test_bake_geometry_unknown_returns_none(self) -> None:
         assert bake_geometry({"type": "unknown"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) is None
@@ -131,26 +131,26 @@ class TestBaking:
         geometry = {"type": "path", "d": "M 0 0 L 10 0 Z"}
         baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 5.0, 5.0))
         assert baked is not None
-        assert baked[1] == "M 5 5 L 15 5 Z"
+        assert baked == "M 5 5 L 15 5 Z"
 
     def test_raw_path_data_identity_is_preserved(self) -> None:
         geometry = {"type": "path", "d": "M 0 0 C 1 2 3 4 5 6 Z"}
         baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         assert baked is not None
-        assert baked[1] == "M 0 0 C 1 2 3 4 5 6 Z"
+        assert baked == "M 0 0 C 1 2 3 4 5 6 Z"
 
     def test_relative_path_commands_are_resolved(self) -> None:
         identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
         baked = bake_geometry({"type": "path", "d": "m 10 10 l 5 0 c 1 0 2 0 3 0"}, identity)
         assert baked is not None
-        assert baked[1] == "M 10 10 L 15 10 C 16 10 17 10 18 10"
+        assert baked == "M 10 10 L 15 10 C 16 10 17 10 18 10"
 
     def test_relative_moveto_keeps_implicit_lineto_relative(self) -> None:
         baked = bake_geometry(
             {"type": "path", "d": "m 5 5 2 0 3 0"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
         )
         assert baked is not None
-        assert baked[1] == "M 5 5 L 7 5 L 10 5"
+        assert baked == "M 5 5 L 7 5 L 10 5"
 
     def test_horizontal_and_vertical_commands(self) -> None:
         baked = bake_geometry(
@@ -158,16 +158,16 @@ class TestBaking:
             (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
         )
         assert baked is not None
-        assert baked[1] == "M 10 10 L 20 10 L 20 30 L 15 30 L 15 35"
+        assert baked == "M 10 10 L 20 10 L 20 30 L 15 30 L 15 35"
 
     def test_smooth_curves_reflect_the_previous_control_point(self) -> None:
         identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
         cubic = bake_geometry({"type": "path", "d": "M 0 0 C 1 1 2 2 3 3 S 4 4 5 5"}, identity)
         assert cubic is not None
-        assert cubic[1] == "M 0 0 C 1 1 2 2 3 3 C 4 4 4 4 5 5"
+        assert cubic == "M 0 0 C 1 1 2 2 3 3 C 4 4 4 4 5 5"
         quad = bake_geometry({"type": "path", "d": "M 0 0 Q 2 2 4 0 T 8 0"}, identity)
         assert quad is not None
-        assert quad[1] == "M 0 0 Q 2 2 4 0 Q 6 -2 8 0"
+        assert quad == "M 0 0 Q 2 2 4 0 Q 6 -2 8 0"
 
     def test_truncated_path_data_returns_none_instead_of_hanging(self) -> None:
         result: list = []

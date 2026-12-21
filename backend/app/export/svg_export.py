@@ -172,7 +172,7 @@ def _baked_element(
         # Fall back to the native element so nothing is silently dropped.
         return _geometry_element(obj)
 
-    _, data = baked
+    data = baked
     element = ET.Element("path")
     element.set("d", data)
     if profile == "blender" and "fill" not in obj.style:

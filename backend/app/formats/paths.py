@@ -36,6 +36,33 @@ def _n(value: float) -> str:
     return f"{rounded:g}"
 
 
+def _cubic_ring(points: list[Point], transform: Transform) -> str:
+    """Closed path of four cubic segments from 13 ring points (start + 4x3)."""
+    baked = _apply_all(transform, points)
+    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
+    for i in range(1, 13, 3):
+        commands.append(
+            "C "
+            + " ".join(
+                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
+            )
+        )
+    commands.append("Z")
+    return " ".join(commands)
+
+
+def _polyline(points: list[Point], transform: Transform, closed: bool) -> str:
+    """Open or closed straight-segment path through the baked points."""
+    if not points:
+        return ""
+    baked = _apply_all(transform, points)
+    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
+    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
+    if closed:
+        commands.append("Z")
+    return " ".join(commands)
+
+
 def circle_to_path(cx: float, cy: float, r: float, transform: Transform) -> str:
     """Circle as four cubic segments (exact to <0.02%)."""
     k = r * KAPPA
@@ -55,18 +82,7 @@ def circle_to_path(cx: float, cy: float, r: float, transform: Transform) -> str:
         (cx + r, cy - k),
         (cx + r, cy),
     ]
-    baked = _apply_all(transform, points)
-    start = baked[0]
-    commands = [f"M {_n(start[0])} {_n(start[1])}"]
-    for i in range(1, 13, 3):
-        commands.append(
-            "C "
-            + " ".join(
-                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
-            )
-        )
-    commands.append("Z")
-    return " ".join(commands)
+    return _cubic_ring(points, transform)
 
 
 def ellipse_to_path(
@@ -93,39 +109,18 @@ def ellipse_to_path(
         local(rx, -ky),
         local(rx, 0),
     ]
-    baked = _apply_all(transform, points)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    for i in range(1, 13, 3):
-        commands.append(
-            "C "
-            + " ".join(
-                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
-            )
-        )
-    commands.append("Z")
-    return " ".join(commands)
+    return _cubic_ring(points, transform)
 
 
 def rect_to_path(
     x: float, y: float, width: float, height: float, transform: Transform
 ) -> str:
     corners = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
-    baked = _apply_all(transform, corners)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
-    commands.append("Z")
-    return " ".join(commands)
+    return _polyline(corners, transform, closed=True)
 
 
 def polygon_to_path(points: list[Point], transform: Transform, closed: bool = True) -> str:
-    if not points:
-        return ""
-    baked = _apply_all(transform, points)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
-    if closed:
-        commands.append("Z")
-    return " ".join(commands)
+    return _polyline(points, transform, closed)
 
 
 def commands_to_path(commands: list[dict[str, Any]], transform: Transform) -> str:

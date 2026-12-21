@@ -190,7 +190,7 @@ def extreme_transform() -> None:
         {"type": "circle", "cx": 0, "cy": 0, "r": 1}, (1e6, 0, 0, 1e6, 0, 0)
     )
     assert baked is not None
-    assert "e+" not in baked[1].lower()
+    assert "e+" not in baked.lower()
 
 
 check("huge scale produces readable numbers", extreme_transform)

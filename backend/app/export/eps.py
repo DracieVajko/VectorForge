@@ -17,6 +17,7 @@ from app.export.pdf import (
     path_to_pdf_ops,
     sample_stops,
 )
+from app.export.svg_export import svg_bounding_box
 from app.formats.document import ProjectDocument
 from app.formats.sanitize import sanitize_xml_text
 
@@ -94,8 +95,6 @@ def export_eps(
     height: float | None = None,
 ) -> str:
     """Serialize a document as EPS."""
-    from app.export.svg_export import svg_bounding_box
-
     box = svg_bounding_box(document) if width is None or height is None else None
     page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
     page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))
@@ -143,7 +142,7 @@ def export_eps(
             raise EpsError(
                 f"object {element.object_id!r} has geometry that cannot be exported"
             )
-        _, path_data = baked
+        path_data = baked
         if not path_data:
             raise EpsError(
                 f"object {element.object_id!r} has empty path geometry"

@@ -27,6 +27,7 @@ from app.formats.paths import (
     Transform,
     _n,
     apply_transform,
+    arc_to_cubics,
     circle_to_path,
     commands_to_path,
     ellipse_to_path,
@@ -34,6 +35,7 @@ from app.formats.paths import (
     polygon_to_path,
     rect_to_path,
 )
+from app.formats.transforms import IDENTITY, multiply
 
 __all__ = [
     "KAPPA",
@@ -150,10 +152,11 @@ def _geometry_bounds(
     return None
 
 
-def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, str] | None:
-    """Return ``(element_name, path_data)`` with the transform folded in.
+def bake_geometry(geometry: dict[str, Any], transform: Transform) -> str | None:
+    """Return SVG path data with the transform folded in.
 
-    Returns None for geometry that cannot be expressed as a single path.
+    Every supported primitive becomes a ``<path>``, so only the path data is
+    returned. Returns None for geometry that cannot be expressed as one path.
     """
     kind = str(geometry.get("type", ""))
     if kind == "circle":
@@ -163,7 +166,7 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
             float(geometry.get("r", 0)),
             transform,
         )
-        return ("path", path)
+        return path
     if kind == "ellipse":
         path = ellipse_to_path(
             float(geometry.get("cx", 0)),
@@ -173,7 +176,7 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
             float(geometry.get("rotation", 0)),
             transform,
         )
-        return ("path", path)
+        return path
     if kind == "rect":
         path = rect_to_path(
             float(geometry.get("x", 0)),
@@ -182,24 +185,24 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
             float(geometry.get("height", 0)),
             transform,
         )
-        return ("path", path)
+        return path
     if kind in ("polygon", "polyline"):
         raw = geometry.get("points", [])
         points = [(float(p[0]), float(p[1])) for p in raw if len(p) >= 2]
         if not points:
             return None
         path = polygon_to_path(points, transform, closed=(kind == "polygon"))
-        return ("path", path)
+        return path
     if kind == "path":
         if "commands" in geometry:
             path = commands_to_path(list(geometry["commands"]), transform)
-            return ("path", path) if path else None
+            return path if path else None
         raw = geometry.get("d")
         if isinstance(raw, str) and raw.strip():
             # Already SVG path data (from reconstruction or import). Bake the
             # transform by rewriting every coordinate pair.
             baked = _bake_path_data(raw, transform)
-            return ("path", baked) if baked else None
+            return baked
     return None
 
 
@@ -216,8 +219,6 @@ def _bake_path_data(data: str, transform: Transform) -> str | None:
     ``c`` as absolute), and a truncated or unsupported path returns None
     instead of looping forever on tokens it never consumes.
     """
-    from app.formats.paths import arc_to_cubics
-
     tokens = _PATH_TOKEN.findall(data)
     out: list[str] = []
     index = 0
@@ -359,8 +360,6 @@ def flatten_with_transforms(
     Needed by PDF and EPS, which have no nesting: a shape inside a transformed
     group must carry the combined matrix or it lands in the wrong place.
     """
-    from app.formats.transforms import IDENTITY, multiply
-
     children: dict[str | None, list[VectorObject]] = {}
     for obj in document.objects.values():
         children.setdefault(obj.parent_id, []).append(obj)

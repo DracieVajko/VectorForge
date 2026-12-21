@@ -287,7 +287,7 @@ def _object_path(
     transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
     page: _Page | None = None,
 ) -> list[str] | None:
-    """Build PDF ops for one object: (ops, filled, stroked)."""
+    """PDF content-stream operators for one object, or None if it cannot paint."""
     baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
     if baked is None:
         return None

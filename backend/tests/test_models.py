@@ -211,6 +211,14 @@ class TestCatalog:
         with pytest.raises(CatalogError):
             load_catalog(path)
 
+    def test_load_catalog_rejects_a_non_object_model_entry(self, tmp_path: Path) -> None:
+        # Same failure one level down: a string entry used to reach .get()
+        # and raise AttributeError instead of CatalogError.
+        path = tmp_path / "catalog.json"
+        path.write_text('{"models": ["not-an-object"]}', encoding="utf-8")
+        with pytest.raises(CatalogError):
+            load_catalog(path)
+
 
 class TestHardware:
     def test_detect_hardware_smoke(self) -> None:

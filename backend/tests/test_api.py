@@ -595,7 +595,7 @@ class TestReconstruct:
         )
         assert response.status_code == 422
 
-    def test_color_mode_returns_colour_layers(self) -> None:
+    def test_color_mode_returns_color_layers(self) -> None:
         import base64
         import io
 

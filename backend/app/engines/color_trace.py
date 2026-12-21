@@ -496,7 +496,7 @@ def _keep_ring(
     return True
 
 
-def _border_colour(image: Image.Image) -> tuple[int, int, int] | None:
+def _border_color(image: Image.Image) -> tuple[int, int, int] | None:
     """Most common exact colour along the image border.
 
     The palette can miss the background entirely: max-coverage quantization
@@ -1076,7 +1076,7 @@ def _overlap_blends(
         return [], "", [], None, 0
 
     data = quantized.tobytes()
-    background_rgb = _border_colour(processed) or (255, 255, 255)
+    background_rgb = _border_color(processed) or (255, 255, 255)
     tables = {
         index: bytes(1 if value == index else 0 for value in range(256))
         for index in candidates
@@ -1758,7 +1758,7 @@ def trace_colors(
     )
     background_hex = background
     if background_hex is None:
-        border = _border_colour(processed)
+        border = _border_color(processed)
         if border is not None:
             background_hex = _hex(border)
         elif background_index is not None:

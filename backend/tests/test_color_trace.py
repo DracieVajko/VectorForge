@@ -223,12 +223,12 @@ class TestColoursAreReal:
         _, counts = _merge_similar_colors(quantized, palette)
         assert len(counts) == 1, "same-green shades should collapse"
 
-    def test_background_uses_the_real_border_colour(self) -> None:
-        from app.engines.color_trace import _border_colour
+    def test_background_uses_the_real_border_color(self) -> None:
+        from app.engines.color_trace import _border_color
 
         image = Image.new("RGB", (10, 10), (11, 17, 31))
         image.paste((16, 17, 0), (3, 3, 7, 7))
-        assert _border_colour(image) == (11, 17, 31)
+        assert _border_color(image) == (11, 17, 31)
 
     def test_gradient_background_becomes_a_real_gradient(self, tmp_path: Path) -> None:
         path = tmp_path / "gradient.png"
@@ -373,7 +373,7 @@ class TestRareShadeFolding:
 
 
 class TestLowContrastFallback:
-    def test_low_contrast_image_falls_back_to_the_border_colour(self):
+    def test_low_contrast_image_falls_back_to_the_border_color(self):
         from pathlib import Path
 
         # IMG_9038 is pale blue on white: the background walk used to consume

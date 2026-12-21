@@ -729,6 +729,64 @@ def _ramp_is_monotonic(colours: Sequence[tuple[float, float, float]]) -> bool:
     return True
 
 
+# Four directions tried by every linear/radial background fit.
+_GRADIENT_DIRECTIONS: tuple[
+    tuple[tuple[float, float], tuple[float, float, float, float]], ...
+] = (
+    ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
+    ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
+    ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
+    ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
+)
+
+
+def _sample_stats(
+    samples: Sequence[tuple[float, float, int, int, int]],
+) -> tuple[list[float], float]:
+    """Per-channel mean RGB and total squared deviation of sampled pixels."""
+    mean_rgb = [
+        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
+    ]
+    variance = sum(
+        (sample[channel] - mean_rgb[channel - 2]) ** 2
+        for sample in samples
+        for channel in (2, 3, 4)
+    )
+    return mean_rgb, variance
+
+
+def _bin_ramp(
+    samples: Sequence[tuple[float, float, int, int, int]],
+    projections: Sequence[float],
+    bins: int,
+    low: float,
+    high: float,
+    mean_rgb: Sequence[float],
+) -> list[tuple[float, float, float]]:
+    """Average each projection bin, carrying the previous colour forward."""
+    span = max(high - low, 1e-9)
+    buckets: list[list[tuple[int, int, int]]] = [[] for _ in range(bins)]
+    for sample, projection in zip(samples, projections, strict=True):
+        position = min(bins - 1, int((projection - low) / span * bins))
+        buckets[position].append((sample[2], sample[3], sample[4]))
+    ramp: list[tuple[float, float, float]] = []
+    last = [float(value) for value in mean_rgb]
+    for bucket in buckets:
+        if bucket:
+            last = [sum(colour[channel] for colour in bucket) / len(bucket) for channel in range(3)]
+        ramp.append((float(last[0]), float(last[1]), float(last[2])))
+    return ramp
+
+
+def _render_stops(ramp: Sequence[tuple[float, float, float]], bins: int) -> str:
+    """Format a binned colour ramp as SVG gradient stops."""
+    return "".join(
+        f'<stop offset="{position / (bins - 1):g}" '
+        f'stop-color="rgb({round(colour[0])},{round(colour[1])},{round(colour[2])})" />'
+        for position, colour in enumerate(ramp)
+    )
+
+
 def _linear_gradient(
     samples: list[tuple[float, float, int, int, int]],
     *,
@@ -744,25 +802,12 @@ def _linear_gradient(
     """
     if len(samples) < 20:
         return None
-    mean_rgb = [
-        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
-    ]
-    variance = sum(
-        (sample[channel] - mean_rgb[channel - 2]) ** 2
-        for sample in samples
-        for channel in (2, 3, 4)
-    )
+    mean_rgb, variance = _sample_stats(samples)
     if variance / (len(samples) * 3.0) < min_variance:
         return None
 
-    directions = [
-        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
-        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
-        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
-        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
-    ]
     best: tuple[float, tuple[float, float], tuple[float, float, float, float]] | None = None
-    for direction, endpoints in directions:
+    for direction, endpoints in _GRADIENT_DIRECTIONS:
         projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
         if max(projections) - min(projections) < 1e-6:
             continue
@@ -775,26 +820,11 @@ def _linear_gradient(
     _, direction, endpoints = best
     projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
     low, high = min(projections), max(projections)
-    span = high - low
-    bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
-    for sample, projection in zip(samples, projections, strict=True):
-        position = min(4, int((projection - low) / span * 5.0))
-        bins[position].append((sample[2], sample[3], sample[4]))
-    stops: list[str] = []
-    last = mean_rgb
-    for position, bucket in enumerate(bins):
-        if bucket:
-            last = [sum(colour[channel] for colour in bucket) / len(bucket) for channel in range(3)]
-        red, green, blue = (round(channel) for channel in last)
-        stops.append(
-            f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
-        )
+    stops = _render_stops(_bin_ramp(samples, projections, 5, low, high, mean_rgb), 5)
     x1, y1, x2, y2 = endpoints
     return (
         f'<linearGradient id="{gradient_id}" '
-        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">'
-        + "".join(stops)
-        + "</linearGradient>"
+        f'x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}">{stops}</linearGradient>'
     )
 
 
@@ -1277,23 +1307,10 @@ def _foreground_gradient(
     if len(samples) < 150:
         return None
 
-    mean_rgb = [
-        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
-    ]
-    variance = sum(
-        (sample[channel] - mean_rgb[channel - 2]) ** 2
-        for sample in samples
-        for channel in (2, 3, 4)
-    )
+    _mean_rgb, variance = _sample_stats(samples)
     if variance / (len(samples) * 3.0) < 4.0:
         return None
 
-    directions = [
-        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
-        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
-        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
-        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
-    ]
     bins = 8
     best: (
         tuple[
@@ -1304,7 +1321,7 @@ def _foreground_gradient(
         ]
         | None
     ) = None
-    for direction, endpoints in directions:
+    for direction, endpoints in _GRADIENT_DIRECTIONS:
         projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
         low, high = min(projections), max(projections)
         span = high - low
@@ -1386,11 +1403,7 @@ def _foreground_gradient(
     resolved: list[tuple[float, float, float]] = [
         colour if colour is not None else (0.0, 0.0, 0.0) for colour in raw_colours
     ]
-    stops = "".join(
-        f'<stop offset="{position / (bins - 1):g}" '
-        f'stop-color="rgb({round(colour[0])},{round(colour[1])},{round(colour[2])})" />'
-        for position, colour in enumerate(resolved)
-    )
+    stops = _render_stops(resolved, bins)
     x1, y1, x2, y2 = endpoints
     gradient = (
         '<linearGradient id="vf-artwork" '
@@ -1440,28 +1453,15 @@ def _background_markup(
             f'fill="{fallback}" />'
         )
 
-    mean_rgb = [
-        sum(sample[channel] for sample in samples) / len(samples) for channel in (2, 3, 4)
-    ]
-    variance = sum(
-        (sample[channel] - mean_rgb[channel - 2]) ** 2
-        for sample in samples
-        for channel in (2, 3, 4)
-    )
+    mean_rgb, variance = _sample_stats(samples)
     if variance / (len(samples) * 3.0) < 4.0:
         return (
             f'<rect width="{output_width:g}" height="{output_height:g}" '
             f'fill="{fallback}" />'
         )
 
-    directions = [
-        ((1.0, 0.0), (0.0, 0.0, 1.0, 0.0)),
-        ((0.0, 1.0), (0.0, 0.0, 0.0, 1.0)),
-        ((0.70710678, 0.70710678), (0.0, 0.0, 1.0, 1.0)),
-        ((0.70710678, -0.70710678), (0.0, 1.0, 1.0, 0.0)),
-    ]
     best_linear: tuple[float, tuple[float, float], tuple[float, float, float, float]] | None = None
-    for direction, endpoints in directions:
+    for direction, endpoints in _GRADIENT_DIRECTIONS:
         projections = [sample[0] * direction[0] + sample[1] * direction[1] for sample in samples]
         if max(projections) - min(projections) < 1e-6:
             continue
@@ -1493,19 +1493,7 @@ def _background_markup(
             ]
             score = _gradient_score(fit_samples, projections, variance)
             high = max(projections)
-            bins: list[list[tuple[int, int, int]]] = [[] for _ in range(5)]
-            for sample, projection in zip(fit_samples, projections, strict=True):
-                position = min(4, int(projection / max(high, 1e-9) * 5.0))
-                bins[position].append((sample[2], sample[3], sample[4]))
-            ramp: list[tuple[float, float, float]] = []
-            last = mean_rgb
-            for bucket in bins:
-                if bucket:
-                    last = [
-                        sum(colour[channel] for colour in bucket) / len(bucket)
-                        for channel in range(3)
-                    ]
-                ramp.append((float(last[0]), float(last[1]), float(last[2])))
+            ramp = _bin_ramp(fit_samples, projections, 5, 0.0, max(high, 1e-9), mean_rgb)
             if not _ramp_is_monotonic(ramp):
                 continue
             radial_error = 0.0
@@ -1531,24 +1519,8 @@ def _background_markup(
             for sample in samples
         ]
         high = max(projections)
-        bins = [[] for _ in range(5)]
-        for sample, projection in zip(samples, projections, strict=True):
-            position = min(4, int(projection / max(high, 1e-9) * 5.0))
-            bins[position].append((sample[2], sample[3], sample[4]))
-        stops: list[str] = []
-        ramp = []
-        last = mean_rgb
-        for position, bucket in enumerate(bins):
-            if bucket:
-                last = [
-                    sum(colour[channel] for colour in bucket) / len(bucket)
-                    for channel in range(3)
-                ]
-            ramp.append((float(last[0]), float(last[1]), float(last[2])))
-            red, green, blue = (round(channel) for channel in last)
-            stops.append(
-                f'<stop offset="{position / 4.0:g}" stop-color="rgb({red},{green},{blue})" />'
-            )
+        ramp = _bin_ramp(samples, projections, 5, 0.0, max(high, 1e-9), mean_rgb)
+        stops = _render_stops(ramp, 5)
         if _ramp_is_monotonic(ramp):
             flat_error = sum(
                 (sample[channel] - mean_rgb[channel - 2]) ** 2

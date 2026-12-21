@@ -18,10 +18,9 @@ from app.api.schemas import (
     SaveProjectResponse,
 )
 from app.documentation.manual import BrandManualInput, ManualError, build_manual_html
-from app.export.eps import export_eps
+from app.export import EXTENSIONS, MEDIA_TYPES, export_document
 from app.export.errors import ExportError
-from app.export.pdf import export_pdf
-from app.export.svg_export import PROFILES, export_svg
+from app.export.svg_export import PROFILES
 from app.formats.document import DocumentError, ProjectDocument
 from app.projects.store import (
     InvalidProjectIdError,
@@ -32,11 +31,9 @@ from app.projects.store import (
     ProjectValidationError,
 )
 
-# Export format -> (media type, file extension).
+# Export format -> (media type, file extension), from the export boundary.
 EXPORT_FORMATS: dict[str, tuple[str, str]] = {
-    "svg": ("image/svg+xml", "svg"),
-    "pdf": ("application/pdf", "pdf"),
-    "eps": ("application/postscript", "eps"),
+    name: (MEDIA_TYPES[name], EXTENSIONS[name]) for name in MEDIA_TYPES
 }
 
 
@@ -106,23 +103,44 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
         except ProjectNotFoundError as exc:
             raise HTTPException(status_code=404, detail="project not found") from exc
 
+    def _export_response(
+        project_id: str,
+        fmt: str,
+        *,
+        profile: str = "standard",
+        width: float | None = None,
+        height: float | None = None,
+    ) -> Response:
+        """One export code path: same helper, headers and size types everywhere."""
+        document = _load_project_or_http(project_store, project_id)
+        try:
+            content, media_type = export_document(
+                document, fmt, profile=profile, width=width, height=height
+            )
+        except ExportError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{project_id}.{EXTENSIONS[fmt]}"'
+            },
+        )
+
     @app.get(
         "/api/v1/projects/{project_id}/export/svg",
         response_class=Response,
         responses={200: {"content": {"image/svg+xml": {}}}},
     )
-    def export_project_svg(project_id: str, profile: str = "standard") -> Response:
-        document = _load_project_or_http(project_store, project_id)
-        if profile not in PROFILES:
-            raise HTTPException(
-                status_code=422,
-                detail=f"unknown profile {profile!r}; use one of {list(PROFILES)}",
-            )
-        try:
-            content = export_svg(document, profile=profile)  # type: ignore[arg-type]
-        except ExportError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return Response(content=content, media_type="image/svg+xml")
+    def export_project_svg(
+        project_id: str,
+        profile: str = "standard",
+        width: float | None = None,
+        height: float | None = None,
+    ) -> Response:
+        return _export_response(
+            project_id, "svg", profile=profile, width=width, height=height
+        )
 
     @app.get("/api/v1/export/formats", response_model=ExportFormatsResponse)
     def export_formats() -> ExportFormatsResponse:
@@ -142,8 +160,8 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
     def export_project(
         project_id: str,
         fmt: str,
-        width: int | None = None,
-        height: int | None = None,
+        width: float | None = None,
+        height: float | None = None,
         profile: str = "standard",
     ) -> Response:
         """Export as svg, pdf or eps.
@@ -156,30 +174,8 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
                 status_code=422,
                 detail=f"unknown format {fmt!r}; use one of {list(EXPORT_FORMATS)}",
             )
-        if profile not in PROFILES:
-            raise HTTPException(
-                status_code=422,
-                detail=f"unknown profile {profile!r}; use one of {list(PROFILES)}",
-            )
-        document = _load_project_or_http(project_store, project_id)
-        media_type, _ = EXPORT_FORMATS[fmt]
-        try:
-            if fmt == "svg":
-                content: bytes | str = export_svg(
-                    document, profile=profile, width=width, height=height  # type: ignore[arg-type]
-                )
-            elif fmt == "pdf":
-                content = export_pdf(document, width=width, height=height)
-            else:
-                content = export_eps(document, width=width, height=height)
-        except ExportError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={
-                "Content-Disposition": f'attachment; filename="{project_id}.{EXPORT_FORMATS[fmt][1]}"'
-            },
+        return _export_response(
+            project_id, fmt, profile=profile, width=width, height=height
         )
 
     @app.post(
@@ -197,7 +193,7 @@ def register_project_routes(app: FastAPI, project_store: ProjectStore) -> None:
             manual = build_manual_html(
                 BrandManualInput(
                     brand_name=body.brand_name or document.name or document.project_id,
-                    logo_svg=export_svg(document),
+                    logo_svg=export_document(document, "svg")[0].decode("utf-8"),
                     tagline=body.tagline,
                 )
             )

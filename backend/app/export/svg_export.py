@@ -183,8 +183,8 @@ def _baked_element(
 @dataclass(frozen=True)
 class ExportOptions:
     profile: Profile = "standard"
-    width: int | None = None
-    height: int | None = None
+    width: float | None = None
+    height: float | None = None
     view_box: str | None = None
     include_names: bool = True
 
@@ -253,8 +253,8 @@ def export_svg(
     document: ProjectDocument,
     *,
     profile: Profile = "standard",
-    width: int | None = None,
-    height: int | None = None,
+    width: float | None = None,
+    height: float | None = None,
     view_box: str | None = None,
     include_names: bool = True,
 ) -> str:

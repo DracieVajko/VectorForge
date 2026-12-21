@@ -586,3 +586,38 @@ class TestPdfGradients:
         assert gradient is not None
         assert gradient.get("id") == "ramp"
         assert len(gradient) == 3
+
+
+class TestExportBoundary:
+    """export_document is the only place the writer shapes are normalized."""
+
+    def test_every_format_returns_bytes_and_its_media_type(self) -> None:
+        from app.export import MEDIA_TYPES, export_document
+
+        document = doc_with(circle_obj())
+        for fmt, media_type in MEDIA_TYPES.items():
+            content, returned = export_document(document, fmt, width=100.0, height=100.0)
+            assert isinstance(content, bytes) and content
+            assert returned == media_type
+        assert export_document(document, "svg", width=100.0, height=100.0)[0].startswith(b"<svg")
+        assert export_document(document, "pdf", width=100.0, height=100.0)[0].startswith(b"%PDF")
+        assert export_document(document, "eps", width=100.0, height=100.0)[0].startswith(b"%!PS")
+
+    def test_unknown_format_raises_export_error(self) -> None:
+        from app.export import export_document
+
+        with pytest.raises(ExportError):
+            export_document(doc_with(circle_obj()), "dwg")
+
+    def test_unknown_profile_raises_export_error(self) -> None:
+        from app.export import export_document
+
+        with pytest.raises(ExportError):
+            export_document(doc_with(circle_obj()), "svg", profile="bogus")
+
+    def test_fractional_page_size_is_accepted_everywhere(self) -> None:
+        from app.export import export_document
+
+        for fmt in ("svg", "pdf", "eps"):
+            content, _ = export_document(doc_with(circle_obj()), fmt, width=100.5, height=80.25)
+            assert content

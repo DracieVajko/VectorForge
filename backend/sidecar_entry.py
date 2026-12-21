@@ -3,7 +3,7 @@
 PyInstaller builds this file into ``vectorforge-sidecar``. The Tauri shell
 starts that executable with a free loopback port and a per-session token in
 the environment (``VECTORFORGE_PORT``, ``VECTORFORGE_SESSION_TOKEN``), exactly
-like the development command ``python -m uvicorn app.main:app``.
+like the development command ``python -m uvicorn --factory app.main:create_app``.
 
 Running it from a source checkout works too::
 

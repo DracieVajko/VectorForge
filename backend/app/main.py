@@ -162,6 +162,3 @@ def create_app(
     register_dataset_routes(app, dataset_store)
     app.router.on_shutdown.append(job_manager.shutdown)
     return app
-
-
-app = create_app()

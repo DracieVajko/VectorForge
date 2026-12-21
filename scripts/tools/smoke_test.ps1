@@ -17,7 +17,7 @@ $env:VECTORFORGE_PROJECTS_DIR = Join-Path $env:TEMP "vf-smoke-projects"
 $env:VECTORFORGE_MODELS_DIR = Join-Path $env:TEMP "vf-smoke-models"
 
 $server = Start-Process -FilePath (Join-Path $backend ".venv\Scripts\python.exe") `
-    -ArgumentList "-m", "uvicorn", "app.main:app", "--port", "$port", "--host", "127.0.0.1" `
+    -ArgumentList "-m", "uvicorn", "--factory", "app.main:create_app", "--port", "$port", "--host", "127.0.0.1" `
     -WorkingDirectory $backend -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 3
 

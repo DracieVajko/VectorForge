@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -71,27 +72,34 @@ class UrlFetcher:
         if offset:
             request.add_header("Range", f"bytes={offset}-")
         written = 0
-        with (
-            # http(s) only: source_url is validated by the manifest.
-            urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
-            open(destination, "ab") as out,
-        ):
-            if offset:
-                # A server that ignores Range answers 200 with the whole file;
-                # appending it after the partial bytes would corrupt the
-                # download, so refuse instead.
-                status = getattr(response, "status", 200)
-                content_range = response.headers.get("Content-Range", "")
-                if status != 206 or not content_range.startswith(f"bytes {offset}-"):
-                    raise ModelError(
-                        f"server did not honour the resume range for {url!r} "
-                        f"(status {status}, range {content_range!r})"
-                    )
-            while chunk := response.read(CHUNK_SIZE):
-                out.write(chunk)
-                written += len(chunk)
-                if on_chunk:
-                    on_chunk(written)
+        try:
+            with (
+                # http(s) only: source_url is validated by the manifest.
+                urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
+                open(destination, "ab") as out,
+            ):
+                if offset:
+                    # A server that ignores Range answers 200 with the whole file;
+                    # appending it after the partial bytes would corrupt the
+                    # download, so refuse instead.
+                    status = getattr(response, "status", 200)
+                    content_range = response.headers.get("Content-Range", "")
+                    if status != 206 or not content_range.startswith(f"bytes {offset}-"):
+                        raise ModelError(
+                            f"server did not honour the resume range for {url!r} "
+                            f"(status {status}, range {content_range!r})"
+                        )
+                while chunk := response.read(CHUNK_SIZE):
+                    out.write(chunk)
+                    written += len(chunk)
+                    if on_chunk:
+                        on_chunk(written)
+        except urllib.error.HTTPError as exc:
+            raise ModelError(
+                f"download failed for {url!r}: HTTP {exc.code} {exc.reason}"
+            ) from exc
+        except (OSError, urllib.error.URLError) as exc:
+            raise ModelError(f"download failed for {url!r}: {exc}") from exc
         return written
 
 

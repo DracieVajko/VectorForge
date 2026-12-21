@@ -70,7 +70,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate           # Windows; source .venv/bin/activate elsewhere
 pip install -e ".[dev]"
-uvicorn app.main:app --port 8765
+uvicorn --factory app.main:create_app --port 8765
 ```
 
 ```bash

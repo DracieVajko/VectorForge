@@ -130,6 +130,35 @@ class TestUrlFetcher:
             UrlFetcher().fetch("https://models.example/m.bin", destination, offset=4)
         assert destination.read_bytes() == b"0123"
 
+    def test_transport_failure_is_reported_as_model_error(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        import urllib.error
+        import urllib.request
+
+        from app.models.manager import ModelError, UrlFetcher
+
+        def offline(request, timeout):
+            raise urllib.error.URLError("network unreachable")
+
+        monkeypatch.setattr(urllib.request, "urlopen", offline)
+        destination = tmp_path / "model.bin.part"
+        with pytest.raises(ModelError, match="download failed.*network unreachable"):
+            UrlFetcher().fetch("https://models.example/m.bin", destination)
+
+    def test_disk_failure_is_reported_as_model_error(self, tmp_path, monkeypatch) -> None:
+        import urllib.request
+
+        from app.models.manager import ModelError, UrlFetcher
+
+        response = self._Response(200, b"payload")
+        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+        # A directory cannot be opened for appending: must become ModelError.
+        destination = tmp_path / "not-a-file"
+        destination.mkdir()
+        with pytest.raises(ModelError, match="download failed"):
+            UrlFetcher().fetch("https://models.example/m.bin", destination)
+
 
 def make_manager(tmp_path: Path, fetcher=None, catalog: ModelCatalog | None = None) -> ModelManager:
     return ModelManager(

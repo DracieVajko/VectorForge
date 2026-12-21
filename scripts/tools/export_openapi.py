@@ -13,13 +13,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from app.main import app
+from app.main import create_app
 
 
 def main() -> None:
     output = ROOT / "apps" / "desktop" / "openapi.json"
     output.write_text(
-        json.dumps(app.openapi(), indent=2, ensure_ascii=False),
+        json.dumps(create_app().openapi(), indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     print(f"wrote {output}")

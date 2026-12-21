@@ -692,3 +692,18 @@ class TestReconstruct:
                 },
             )
             assert response.status_code == 200, (mode, response.text)
+
+
+def test_importing_main_has_no_side_effects(monkeypatch) -> None:
+    import importlib
+
+    from app import main
+
+    monkeypatch.setenv("VECTORFORGE_PORT", "not-a-number")
+    try:
+        reloaded = importlib.reload(main)
+        assert callable(reloaded.create_app)
+        assert not hasattr(reloaded, "app")
+    finally:
+        monkeypatch.delenv("VECTORFORGE_PORT", raising=False)
+        importlib.reload(main)

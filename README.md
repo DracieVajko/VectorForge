@@ -67,7 +67,7 @@ python -m venv .venv
 .venv\Scripts\activate      # Windows
 # Reproducible install (the exact versions used for frozen builds):
 pip install -c requirements.lock -e ".[dev]"
-uvicorn app.main:app --port 8765
+uvicorn --factory app.main:create_app --port 8765
 ```
 
 The sidecar binds to `127.0.0.1` and protects `/api/*` with a per-session bearer token. In the installed desktop app the Tauri shell starts the sidecar and passes both values to the UI automatically. For development (running the backend and Vite separately), set the same token on both sides:

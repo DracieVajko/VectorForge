@@ -200,11 +200,6 @@ def _append_text_before(parent: ET.Element, child: ET.Element, text: str) -> Non
         previous.tail = (previous.tail or "") + text
 
 
-def serialize_svg(document: SvgDocument) -> str:
-    """Compatibility helper; prefer ``document.to_svg()``."""
-    return document.to_svg()
-
-
 def _strip_namespaces(root: ET.Element) -> ET.Element:
     for element in root.iter():
         element.tag = local_name(element.tag)

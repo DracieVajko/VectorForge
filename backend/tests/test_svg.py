@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.formats.svg import SvgError, parse_svg, serialize_svg
+from app.formats.svg import SvgError, parse_svg
 
 SAMPLE = """\
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
@@ -20,7 +20,7 @@ class TestSvgImportExport:
         assert doc.width == "200"
         assert doc.view_box == "0 0 200 200"
 
-        exported = serialize_svg(doc)
+        exported = doc.to_svg()
         assert "<circle" in exported
         assert "<path" in exported
         assert exported.count("<svg") == 1
@@ -35,7 +35,7 @@ class TestSvgImportExport:
           <circle cx="1" cy="1" r="1" />
         </svg>"""
         doc = parse_svg(source)
-        exported = serialize_svg(doc)
+        exported = doc.to_svg()
         assert "script" not in exported
         assert "<circle" in exported
 
@@ -44,7 +44,7 @@ class TestSvgImportExport:
         <svg xmlns="http://www.w3.org/2000/svg" onload="steal()">
           <circle cx="1" cy="1" r="1" onclick="steal()" />
         </svg>"""
-        exported = serialize_svg(parse_svg(source))
+        exported = parse_svg(source).to_svg()
         assert "onload" not in exported
         assert "onclick" not in exported
 
@@ -57,7 +57,7 @@ class TestSvgImportExport:
           <use xlink:href="https://evil.example/x.svg#g1" />
           <use xlink:href="#g1" />
         </svg>"""
-        exported = serialize_svg(parse_svg(source))
+        exported = parse_svg(source).to_svg()
         assert "evil.example" not in exported
         assert exported.count('href="#g1"') == 2
 
@@ -66,7 +66,7 @@ class TestSvgImportExport:
         <svg xmlns="http://www.w3.org/2000/svg">
           <rect width="10" height="10" style="fill:url(javascript:alert(1))" />
         </svg>"""
-        exported = serialize_svg(parse_svg(source))
+        exported = parse_svg(source).to_svg()
         assert "javascript:" not in exported
 
     def test_doctype_is_rejected(self) -> None:

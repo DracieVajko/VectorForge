@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -137,6 +138,61 @@ class TestBaking:
         baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         assert baked is not None
         assert baked[1] == "M 0 0 C 1 2 3 4 5 6 Z"
+
+    def test_relative_path_commands_are_resolved(self) -> None:
+        identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        baked = bake_geometry({"type": "path", "d": "m 10 10 l 5 0 c 1 0 2 0 3 0"}, identity)
+        assert baked is not None
+        assert baked[1] == "M 10 10 L 15 10 C 16 10 17 10 18 10"
+
+    def test_relative_moveto_keeps_implicit_lineto_relative(self) -> None:
+        baked = bake_geometry(
+            {"type": "path", "d": "m 5 5 2 0 3 0"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        )
+        assert baked is not None
+        assert baked[1] == "M 5 5 L 7 5 L 10 5"
+
+    def test_horizontal_and_vertical_commands(self) -> None:
+        baked = bake_geometry(
+            {"type": "path", "d": "M 10 10 H 20 V 30 h -5 v 5"},
+            (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+        assert baked is not None
+        assert baked[1] == "M 10 10 L 20 10 L 20 30 L 15 30 L 15 35"
+
+    def test_smooth_curves_reflect_the_previous_control_point(self) -> None:
+        identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        cubic = bake_geometry({"type": "path", "d": "M 0 0 C 1 1 2 2 3 3 S 4 4 5 5"}, identity)
+        assert cubic is not None
+        assert cubic[1] == "M 0 0 C 1 1 2 2 3 3 C 4 4 4 4 5 5"
+        quad = bake_geometry({"type": "path", "d": "M 0 0 Q 2 2 4 0 T 8 0"}, identity)
+        assert quad is not None
+        assert quad[1] == "M 0 0 Q 2 2 4 0 Q 6 -2 8 0"
+
+    def test_truncated_path_data_returns_none_instead_of_hanging(self) -> None:
+        result: list = []
+        worker = threading.Thread(
+            target=lambda: result.append(
+                bake_geometry({"type": "path", "d": "M 0 0 L 5"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+            ),
+            daemon=True,
+        )
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), "baking a truncated path must terminate"
+        assert result == [None]
+
+    def test_unsupported_path_command_returns_none(self) -> None:
+        assert (
+            bake_geometry({"type": "path", "d": "M 0 0 X 1 1"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+            is None
+        )
+
+    def test_raw_path_bounds_include_the_transform(self) -> None:
+        bounds = geometry_bounds(
+            {"type": "path", "d": "M 0 0 L 10 10"}, (1.0, 0.0, 0.0, 1.0, 100.0, 100.0)
+        )
+        assert bounds == (100.0, 100.0, 110.0, 110.0)
 
 
 class TestSvgProfiles:

@@ -196,61 +196,157 @@ def bake_geometry(geometry: dict[str, Any], transform: Transform) -> tuple[str, 
         if isinstance(raw, str) and raw.strip():
             # Already SVG path data (from reconstruction or import). Bake the
             # transform by rewriting every coordinate pair.
-            return ("path", _bake_path_data(raw, transform))
+            baked = _bake_path_data(raw, transform)
+            return ("path", baked) if baked else None
     return None
 
 
-def _bake_path_data(data: str, transform: Transform) -> str:
-    """Apply a matrix to absolute SVG path data (M/L/C/Q/A/Z)."""
+# Path commands the baker understands, absolute and relative. Curves that PDF
+# cannot express (elliptical arcs) are converted to cubics.
+_BAKE_COMMANDS = frozenset("MmLlHhVvCcSsQqTtAaZz")
+
+
+def _bake_path_data(data: str, transform: Transform) -> str | None:
+    """Apply a matrix to SVG path data, returning None when it cannot be read.
+
+    Every command in ``_BAKE_COMMANDS`` is handled, relative commands are
+    resolved against the current point (the previous version treated ``l`` and
+    ``c`` as absolute), and a truncated or unsupported path returns None
+    instead of looping forever on tokens it never consumes.
+    """
     from app.formats.paths import arc_to_cubics
 
     tokens = _PATH_TOKEN.findall(data)
     out: list[str] = []
     index = 0
-    command = ""
+    command: str | None = None
     current: Point = (0.0, 0.0)
+    start: Point = (0.0, 0.0)
+    last_cubic: Point | None = None
+    last_quad: Point | None = None
+
+    def take(count: int) -> list[float] | None:
+        """Consume `count` numeric tokens or fail without moving the index."""
+        nonlocal index
+        if index + count > len(tokens):
+            return None
+        values: list[float] = []
+        for token in tokens[index : index + count]:
+            if token.isalpha():
+                return None
+            try:
+                values.append(float(token))
+            except ValueError:
+                return None
+        index += count
+        return values
+
+    def emit(command_name: str, pairs: list[Point]) -> None:
+        out.append(command_name)
+        out.extend(
+            f"{_n(px)} {_n(py)}" for px, py in (apply_transform(transform, p) for p in pairs)
+        )
+
     while index < len(tokens):
         token = tokens[index]
         if token.isalpha():
-            command = token.upper()
+            if token not in _BAKE_COMMANDS:
+                return None
+            command = token
             index += 1
-            out.append(command)
-            if command == "Z":
+            if command.upper() == "Z":
+                out.append("Z")
+                current = start
+                last_cubic = last_quad = None
                 continue
-        if command == "A":
-            if index + 6 >= len(tokens):
-                break
-            try:
-                rx, ry, rotation, large, sweep, x, y = (
-                    float(tokens[index + offset]) for offset in range(7)
-                )
-            except ValueError:
-                index += 1
-                continue
-            index += 7
+        elif command is None:
+            return None
+
+        upper = command.upper()
+        relative = command.islower()
+        origin = current if relative else (0.0, 0.0)
+
+        if upper == "A":
+            values = take(7)
+            if values is None:
+                return None
+            rx, ry, rotation, large, sweep, x, y = values
+            target = (x + origin[0], y + origin[1])
             cubics = arc_to_cubics(
-                current[0], current[1], rx, ry, rotation, bool(large), bool(sweep), x, y
+                current[0], current[1], rx, ry, rotation, bool(large), bool(sweep), *target
             )
-            out.pop()  # the "A" letter is replaced by C commands
             for control1, control2, end in cubics:
-                baked = [apply_transform(transform, p) for p in (control1, control2, end)]
-                out.append("C")
-                out.extend(f"{_n(px)} {_n(py)}" for px, py in baked)
-            current = (x, y)
+                emit("C", [control1, control2, end])
+            current = target
+            last_cubic = last_quad = None
             continue
-        pairs = {"M": 1, "L": 1, "C": 3, "Q": 2}.get(command, 1)
-        for _ in range(pairs):
-            if index + 1 >= len(tokens):
-                break
-            try:
-                x, y = float(tokens[index]), float(tokens[index + 1])
-            except ValueError:
-                index += 1
+
+        if upper in ("M", "L", "T", "H", "V"):
+            count = 1 if upper in ("H", "V") else 2
+            values = take(count)
+            if values is None:
+                return None
+            if upper == "H":
+                target = (values[0] + origin[0], current[1])
+            elif upper == "V":
+                target = (current[0], values[0] + origin[1])
+            elif upper == "T":
+                control = (
+                    (2 * current[0] - last_quad[0], 2 * current[1] - last_quad[1])
+                    if last_quad
+                    else current
+                )
+                target = (values[0] + origin[0], values[1] + origin[1])
+                emit("Q", [control, target])
+                current = target
+                last_quad = control
+                last_cubic = None
                 continue
-            bx, by = apply_transform(transform, (x, y))
-            out.append(f"{_n(bx)} {_n(by)}")
-            index += 2
-            current = (x, y)
+            else:
+                target = (values[0] + origin[0], values[1] + origin[1])
+            emit("M" if upper == "M" else "L", [target])
+            current = target
+            if upper == "M":
+                start = target
+                command = "L" if not relative else "l"  # implicit lineto after moveto
+            last_cubic = last_quad = None
+            continue
+
+        if upper in ("C", "S"):
+            values = take(4 if upper == "S" else 6)
+            if values is None:
+                return None
+            if upper == "S":
+                control1 = (
+                    (2 * current[0] - last_cubic[0], 2 * current[1] - last_cubic[1])
+                    if last_cubic
+                    else current
+                )
+                control2 = (values[0] + origin[0], values[1] + origin[1])
+                target = (values[2] + origin[0], values[3] + origin[1])
+            else:
+                control1 = (values[0] + origin[0], values[1] + origin[1])
+                control2 = (values[2] + origin[0], values[3] + origin[1])
+                target = (values[4] + origin[0], values[5] + origin[1])
+            emit("C", [control1, control2, target])
+            current = target
+            last_cubic = control2
+            last_quad = None
+            continue
+
+        if upper == "Q":
+            values = take(4)
+            if values is None:
+                return None
+            control = (values[0] + origin[0], values[1] + origin[1])
+            target = (values[2] + origin[0], values[3] + origin[1])
+            emit("Q", [control, target])
+            current = target
+            last_quad = control
+            last_cubic = None
+            continue
+
+        return None
     return " ".join(out)
 
 def flatten_with_transforms(

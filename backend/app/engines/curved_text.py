@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
@@ -124,6 +124,47 @@ class _UnionFind:
             self.rank[root_left] += 1
 
 
+def _aggregate_runs(
+    runs_meta: Sequence[tuple[int, int, int, int, int, float, float]],
+    union: _UnionFind,
+) -> dict[int, list[float]]:
+    """Merge run metadata by connected-component root."""
+    aggregated: dict[int, list[float]] = {}
+    for index, (x0, y0, x1, y1, area, sum_x, sum_y) in enumerate(runs_meta):
+        root = union.find(index)
+        entry = aggregated.get(root)
+        if entry is None:
+            aggregated[root] = [x0, y0, x1, y1, area, sum_x, sum_y]
+        else:
+            entry[0] = min(entry[0], x0)
+            entry[1] = min(entry[1], y0)
+            entry[2] = max(entry[2], x1)
+            entry[3] = max(entry[3], y1)
+            entry[4] += area
+            entry[5] += sum_x
+            entry[6] += sum_y
+    return aggregated
+
+
+def _components_from_runs(
+    aggregated: Mapping[int, Sequence[float]],
+) -> list[GlyphComponent]:
+    components: list[GlyphComponent] = []
+    for bx0, by0, bx1, by1, part_area, part_x, part_y in aggregated.values():
+        components.append(
+            GlyphComponent(
+                area=int(part_area),
+                x0=int(bx0),
+                y0=int(by0),
+                x1=int(bx1),
+                y1=int(by1),
+                centroid_x=part_x / part_area,
+                centroid_y=part_y / part_area,
+            )
+        )
+    return components
+
+
 def component_stats(mask: Image.Image) -> list[GlyphComponent]:
     """Connected components of a binary mask using run-length union-find.
 
@@ -164,35 +205,36 @@ def component_stats(mask: Image.Image) -> list[GlyphComponent]:
             scratch.append((start, end, node))
         previous = list(scratch)
 
-    aggregated: dict[int, list[float]] = {}
-    for index, (x0, y0, x1, y1, area, sum_x, sum_y) in enumerate(runs_meta):
-        root = union.find(index)
-        entry = aggregated.get(root)
-        if entry is None:
-            aggregated[root] = [x0, y0, x1, y1, area, sum_x, sum_y]
-        else:
-            entry[0] = min(entry[0], x0)
-            entry[1] = min(entry[1], y0)
-            entry[2] = max(entry[2], x1)
-            entry[3] = max(entry[3], y1)
-            entry[4] += area
-            entry[5] += sum_x
-            entry[6] += sum_y
+    aggregated = _aggregate_runs(runs_meta, union)
+    return _components_from_runs(aggregated)
 
-    components: list[GlyphComponent] = []
-    for bx0, by0, bx1, by1, part_area, part_x, part_y in aggregated.values():
-        components.append(
-            GlyphComponent(
-                area=int(part_area),
-                x0=int(bx0),
-                y0=int(by0),
-                x1=int(bx1),
-                y1=int(by1),
-                centroid_x=part_x / part_area,
-                centroid_y=part_y / part_area,
-            )
-        )
-    return components
+
+def _is_letter_like(
+    component: GlyphComponent,
+    width: int,
+    height: int,
+    median_height: float,
+    median_area: float,
+) -> bool:
+    """Shape and placement filters for one candidate letter component."""
+    if component.height < max(5, 0.3 * median_height):
+        return False
+    if component.height > 0.35 * height:
+        return False
+    if component.area < max(10, 0.15 * median_area):
+        return False
+    aspect = component.width / component.height
+    if aspect < 0.08 or aspect > 4.0:
+        return False
+    fill = component.area / (component.width * component.height)
+    if fill < 0.06:
+        return False
+    return not (
+        component.x0 <= 0
+        or component.y0 <= 0
+        or component.x1 >= width - 1
+        or component.y1 >= height - 1
+    )
 
 
 def glyph_candidates(
@@ -206,28 +248,11 @@ def glyph_candidates(
     median_height = heights[len(heights) // 2]
     areas = sorted(component.area for component in sized)
     median_area = areas[len(areas) // 2]
-    selected: list[GlyphComponent] = []
-    for component in sized:
-        if component.height < max(5, 0.3 * median_height):
-            continue
-        if component.height > 0.35 * height:
-            continue
-        if component.area < max(10, 0.15 * median_area):
-            continue
-        aspect = component.width / component.height
-        if aspect < 0.08 or aspect > 4.0:
-            continue
-        fill = component.area / (component.width * component.height)
-        if fill < 0.06:
-            continue
-        if (
-            component.x0 <= 0
-            or component.y0 <= 0
-            or component.x1 >= width - 1
-            or component.y1 >= height - 1
-        ):
-            continue
-        selected.append(component)
+    selected = [
+        component
+        for component in sized
+        if _is_letter_like(component, width, height, median_height, median_area)
+    ]
     selected.sort(key=lambda component: component.area, reverse=True)
     return selected[:MAX_COMPONENTS]
 
@@ -281,98 +306,106 @@ def _chord_deviation(components: Sequence[GlyphComponent]) -> float:
     )
 
 
-def detect_arcs(
-    components: Sequence[GlyphComponent], image_width: int, image_height: int
-) -> list[ArcCandidate]:
-    """Find circles through letter-like components (best candidates first)."""
-    candidates = list(components)
-    if len(candidates) < MIN_INLIERS:
-        return []
-    heights = sorted(component.height for component in candidates)
-    median_height = heights[len(heights) // 2] or 1.0
-    min_radius = 1.8 * median_height
-    max_radius = min(MAX_RADIUS_FACTOR * median_height, 1.5 * max(image_width, image_height))
-    found: list[ArcCandidate] = []
-
-    for index, anchor in enumerate(candidates):
-        nearest = sorted(
-            (
-                (math.hypot(other.centroid_x - anchor.centroid_x, other.centroid_y - anchor.centroid_y), other)
-                for other in candidates
-                if other is not anchor
-            ),
-            key=lambda pair: pair[0],
-        )[:8]
-        points = [(anchor.centroid_x, anchor.centroid_y)] + [
-            (component.centroid_x, component.centroid_y) for _, component in nearest
-        ]
-        for triple in combinations(points, 3):
-            try:
-                cx, cy, radius = kasa_circle(triple)
-            except ValueError:
-                continue
-            if not min_radius <= radius <= max_radius:
-                continue
-            tolerance = max(2.5, 0.02 * radius)
-            inliers = [
-                component
-                for component in candidates
-                if abs(
-                    math.hypot(component.centroid_x - cx, component.centroid_y - cy) - radius
-                )
-                <= tolerance
-            ]
-            if len(inliers) < MIN_INLIERS:
-                continue
-            ordered, _angles, span = _ordered_angles(inliers, cx, cy)
-            if not MIN_SPAN <= span <= math.radians(340):
-                continue
-            # A shallow fit through a straight word can still produce a huge
-            # circle. Require the arc to visibly bow away from its chord.
-            if radius * (1 - math.cos(span / 2)) < 0.3 * median_height:
-                continue
-            if span <= math.radians(200) and _chord_deviation(ordered) < 0.25 * median_height:
-                continue
-            heights_in = sorted(component.height for component in ordered)
-            local_median = heights_in[len(heights_in) // 2] or 1.0
-            filtered = [
-                component
-                for component in ordered
-                if 0.4 * local_median <= component.height <= 2.5 * local_median
-            ]
-            if len(filtered) < MIN_INLIERS:
-                continue
-            ordered, angles, span = _ordered_angles(filtered, cx, cy)
-            residual = sum(
-                abs(
-                    math.hypot(component.centroid_x - cx, component.centroid_y - cy)
-                    - radius
-                )
-                for component in ordered
-            ) / len(ordered)
-            found.append(
-                ArcCandidate(
-                    cx=cx,
-                    cy=cy,
-                    radius=radius,
-                    start=angles[0],
-                    end=angles[-1],
-                    components=tuple(ordered),
-                    residual=residual,
-                    median_height=local_median,
-                )
-            )
-
-    found.sort(
-        key=lambda candidate: len(candidate.components) * 10
-        - candidate.residual
-        - abs((candidate.end - candidate.start) - math.pi / 2),
-        reverse=True,
+def _arc_from_circle(
+    candidates: Sequence[GlyphComponent],
+    cx: float,
+    cy: float,
+    radius: float,
+    median_height: float,
+) -> ArcCandidate | None:
+    """Build a candidate from a fitted circle when it passes all arc checks."""
+    tolerance = max(2.5, 0.02 * radius)
+    inliers = [
+        component
+        for component in candidates
+        if abs(math.hypot(component.centroid_x - cx, component.centroid_y - cy) - radius)
+        <= tolerance
+    ]
+    if len(inliers) < MIN_INLIERS:
+        return None
+    ordered, _angles, span = _ordered_angles(inliers, cx, cy)
+    if not MIN_SPAN <= span <= math.radians(340):
+        return None
+    # A shallow fit through a straight word can still produce a huge circle.
+    # Require the arc to visibly bow away from its chord.
+    if radius * (1 - math.cos(span / 2)) < 0.3 * median_height:
+        return None
+    if span <= math.radians(200) and _chord_deviation(ordered) < 0.25 * median_height:
+        return None
+    heights_in = sorted(component.height for component in ordered)
+    local_median = heights_in[len(heights_in) // 2] or 1.0
+    filtered = [
+        component
+        for component in ordered
+        if 0.4 * local_median <= component.height <= 2.5 * local_median
+    ]
+    if len(filtered) < MIN_INLIERS:
+        return None
+    ordered, angles, _span = _ordered_angles(filtered, cx, cy)
+    residual = sum(
+        abs(math.hypot(component.centroid_x - cx, component.centroid_y - cy) - radius)
+        for component in ordered
+    ) / len(ordered)
+    return ArcCandidate(
+        cx=cx,
+        cy=cy,
+        radius=radius,
+        start=angles[0],
+        end=angles[-1],
+        components=tuple(ordered),
+        residual=residual,
+        median_height=local_median,
     )
+
+
+def _candidate_arcs(
+    anchor: GlyphComponent,
+    candidates: Sequence[GlyphComponent],
+    median_height: float,
+    min_radius: float,
+    max_radius: float,
+) -> list[ArcCandidate]:
+    """Fit circles through triples of nearest components around one anchor."""
+    nearest = sorted(
+        (
+            (
+                math.hypot(
+                    other.centroid_x - anchor.centroid_x,
+                    other.centroid_y - anchor.centroid_y,
+                ),
+                other,
+            )
+            for other in candidates
+            if other is not anchor
+        ),
+        key=lambda pair: pair[0],
+    )[:8]
+    points = [(anchor.centroid_x, anchor.centroid_y)] + [
+        (component.centroid_x, component.centroid_y) for _, component in nearest
+    ]
+    found: list[ArcCandidate] = []
+    for triple in combinations(points, 3):
+        try:
+            cx, cy, radius = kasa_circle(triple)
+        except ValueError:
+            continue
+        if not min_radius <= radius <= max_radius:
+            continue
+        candidate = _arc_from_circle(candidates, cx, cy, radius, median_height)
+        if candidate is not None:
+            found.append(candidate)
+    return found
+
+
+def _dedupe_arcs(found: list[ArcCandidate]) -> list[ArcCandidate]:
+    """Drop arc candidates whose circles/component sets overlap an accepted one."""
     unique: list[ArcCandidate] = []
     for candidate in found:
         duplicate = False
-        candidate_keys = {(component.x0, component.y0, component.x1, component.y1) for component in candidate.components}
+        candidate_keys = {
+            (component.x0, component.y0, component.x1, component.y1)
+            for component in candidate.components
+        }
         for accepted in unique:
             distance = math.hypot(candidate.cx - accepted.cx, candidate.cy - accepted.cy)
             accepted_keys = {
@@ -394,6 +427,47 @@ def detect_arcs(
     return unique
 
 
+def detect_arcs(
+    components: Sequence[GlyphComponent], image_width: int, image_height: int
+) -> list[ArcCandidate]:
+    """Find circles through letter-like components (best candidates first)."""
+    candidates = list(components)
+    if len(candidates) < MIN_INLIERS:
+        return []
+    heights = sorted(component.height for component in candidates)
+    median_height = heights[len(heights) // 2] or 1.0
+    min_radius = 1.8 * median_height
+    max_radius = min(
+        MAX_RADIUS_FACTOR * median_height, 1.5 * max(image_width, image_height)
+    )
+    found: list[ArcCandidate] = []
+    for anchor in candidates:
+        found.extend(_candidate_arcs(anchor, candidates, median_height, min_radius, max_radius))
+    found.sort(
+        key=lambda candidate: len(candidate.components) * 10
+        - candidate.residual
+        - abs((candidate.end - candidate.start) - math.pi / 2),
+        reverse=True,
+    )
+    return _dedupe_arcs(found)
+
+
+def _arc_radius_bounds(arc: ArcCandidate) -> tuple[float, float]:
+    """Inner/outer radius of the annulus covered by the arc's components."""
+    inner = math.inf
+    outer = 0.0
+    for component in arc.components:
+        for x in (component.x0, component.x1):
+            for y in (component.y0, component.y1):
+                distance = math.hypot(x - arc.cx, y - arc.cy)
+                inner = min(inner, distance)
+                outer = max(outer, distance)
+    padding = max(2.0, 0.3 * arc.median_height)
+    inner = max(0.0, inner - padding)
+    outer = max(inner + 4.0, outer + padding)
+    return inner, outer
+
+
 def unwrap_arc(
     image: Image.Image,
     arc: ArcCandidate,
@@ -406,17 +480,7 @@ def unwrap_arc(
     sample_start = arc.start - padding_angle
     sample_end = arc.end + padding_angle
     sample_span = sample_end - sample_start
-    inner = math.inf
-    outer = 0.0
-    for component in arc.components:
-        for x in (component.x0, component.x1):
-            for y in (component.y0, component.y1):
-                distance = math.hypot(x - arc.cx, y - arc.cy)
-                inner = min(inner, distance)
-                outer = max(outer, distance)
-    padding = max(2.0, 0.3 * arc.median_height)
-    inner = max(0.0, inner - padding)
-    outer = max(inner + 4.0, outer + padding)
+    inner, outer = _arc_radius_bounds(arc)
     width = max(32, int(sample_span * arc.radius))
     height = max(16, int(outer - inner))
     background = 255 if image.mode == "L" else (255, 255, 255)
@@ -425,19 +489,17 @@ def unwrap_arc(
     target = strip.load()
     assert source is not None and target is not None
     image_width, image_height = image.size
+    angle_start = sample_start if direction == "increasing" else sample_end
+    angle_span = sample_span if direction == "increasing" else -sample_span
+    radius_start = outer if radial == "outer_first" else inner
+    radius_span = inner - outer if radial == "outer_first" else outer - inner
     for u in range(width):
         fraction = u / (width - 1) if width > 1 else 0.0
-        angle = (
-            sample_start + sample_span * fraction
-            if direction == "increasing"
-            else sample_end - sample_span * fraction
-        )
+        angle = angle_start + angle_span * fraction
         cos_angle, sin_angle = math.cos(angle), math.sin(angle)
         for v in range(height):
-            if radial == "outer_first":
-                radius = outer - (outer - inner) * (v / (height - 1) if height > 1 else 0.0)
-            else:
-                radius = inner + (outer - inner) * (v / (height - 1) if height > 1 else 0.0)
+            v_fraction = v / (height - 1) if height > 1 else 0.0
+            radius = radius_start + radius_span * v_fraction
             x = round(arc.cx + radius * cos_angle)
             y = round(arc.cy + radius * sin_angle)
             if 0 <= x < image_width and 0 <= y < image_height:
@@ -546,6 +608,87 @@ def _median(values: Sequence[float]) -> float:
     return ordered[len(ordered) // 2] if ordered else 0.0
 
 
+def _orientation_orders(
+    arc: ArcCandidate,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Preferred unwrap orientations for an arc, then the remaining fallbacks."""
+    mean_angle = (arc.start + arc.end) / 2
+    if math.sin(mean_angle) < -0.15:
+        preferred = [("increasing", "outer_first")]
+    elif math.sin(mean_angle) > 0.15:
+        preferred = [("decreasing", "inner_first")]
+    else:
+        preferred = [("increasing", "outer_first"), ("decreasing", "inner_first")]
+    fallbacks = [
+        (direction, radial)
+        for direction in ("increasing", "decreasing")
+        for radial in ("outer_first", "inner_first")
+        if (direction, radial) not in preferred
+    ]
+    return preferred, fallbacks
+
+
+def _best_arc_reading(
+    image: Image.Image, arc: ArcCandidate, ocr_engine
+) -> tuple[float, str, str, str, Image.Image] | None:
+    """Try the preferred orientations and return the best OCR reading."""
+    preferred, fallbacks = _orientation_orders(arc)
+    best: tuple[float, str, str, str, Image.Image] | None = None
+    for direction, radial in preferred + fallbacks:
+        strip = unwrap_arc(image, arc, direction=direction, radial=radial)
+        text, score = _read_strip(strip, ocr_engine)
+        if text and (best is None or score > best[0]):
+            best = (score, text, direction, radial, strip)
+        if (
+            best is not None
+            and (direction, radial) in preferred
+            and sum(character.isalnum() for character in best[1]) >= 4
+        ):
+            # The geometric orientation produced readable text; do not let
+            # a mirrored variant win on a marginally higher OCR score.
+            break
+    return best
+
+
+def _resolve_arc_font(
+    fonts: Sequence[str | Path],
+    text: str,
+    tight: Image.Image,
+    font_family: str | None,
+) -> tuple[str, str] | None:
+    region = FontRegion(text=text, width=float(tight.width), height=float(tight.height))
+    resolved = resolve_font(
+        fonts, region, requested=font_family, crop=tight, shortlist=100
+    )
+    if resolved is None:
+        return None
+    font_path, family = resolved
+    return str(font_path), family
+
+
+def _fitted_font_size(font_path_text: str, text: str, arc: ArcCandidate) -> float:
+    size = max(6.0, arc.median_height * 1.15)
+    if font_path_text:
+        try:
+            total = sum(glyph_advances(font_path_text, text, size))
+        except FontError:
+            total = 0.0
+        arc_length = (arc.end - arc.start) * arc.radius
+        if total > arc_length * 1.08 and total > 0:
+            size = max(6.0, size * arc_length * 1.08 / total)
+    return size
+
+
+def _arc_component_box(components: Sequence[GlyphComponent]) -> tuple[int, int, int, int]:
+    boxes = [component.bbox for component in components]
+    return (
+        min(item[0] for item in boxes),
+        min(item[1] for item in boxes),
+        max(item[2] for item in boxes) - min(item[0] for item in boxes),
+        max(item[3] for item in boxes) - min(item[1] for item in boxes),
+    )
+
+
 def detect_curved_text(
     image: Image.Image,
     ocr_engine,
@@ -569,33 +712,7 @@ def detect_curved_text(
     for arc in arcs:
         if len(runs) >= max_runs:
             break
-        best: tuple[float, str, str, str, Image.Image] | None = None
-        mean_angle = (arc.start + arc.end) / 2
-        if math.sin(mean_angle) < -0.15:
-            preferred = [("increasing", "outer_first")]
-        elif math.sin(mean_angle) > 0.15:
-            preferred = [("decreasing", "inner_first")]
-        else:
-            preferred = [("increasing", "outer_first"), ("decreasing", "inner_first")]
-        fallbacks = [
-            (direction, radial)
-            for direction in ("increasing", "decreasing")
-            for radial in ("outer_first", "inner_first")
-            if (direction, radial) not in preferred
-        ]
-        for direction, radial in preferred + fallbacks:
-            strip = unwrap_arc(image, arc, direction=direction, radial=radial)
-            text, score = _read_strip(strip, ocr_engine)
-            if text and (best is None or score > best[0]):
-                best = (score, text, direction, radial, strip)
-            if (
-                best is not None
-                and (direction, radial) in preferred
-                and sum(character.isalnum() for character in best[1]) >= 4
-            ):
-                # The geometric orientation produced readable text; do not let
-                # a mirrored variant win on a marginally higher OCR score.
-                break
+        best = _best_arc_reading(image, arc, ocr_engine)
         if best is None:
             continue
         _score, text, _direction, radial, strip = best
@@ -611,40 +728,16 @@ def detect_curved_text(
         strip_mask = text_mask(strip)
         bbox = strip_mask.getbbox()
         tight = strip.crop(bbox) if bbox else strip
-        region = FontRegion(
-            text=text,
-            width=float(tight.width),
-            height=float(tight.height),
-        )
-        resolved = resolve_font(
-            fonts, region, requested=font_family, crop=tight, shortlist=100
-        )
+        resolved = _resolve_arc_font(fonts, text, tight, font_family)
         if resolved is None:
             continue
-        font_path, family = resolved
-        font_path_text = str(font_path)
+        font_path_text, family = resolved
 
-        size = max(6.0, arc.median_height * 1.15)
-        if font_path_text:
-            try:
-                total = sum(glyph_advances(font_path_text, text, size))
-            except FontError:
-                total = 0.0
-            arc_length = (arc.end - arc.start) * arc.radius
-            if total > arc_length * 1.08 and total > 0:
-                size = max(6.0, size * arc_length * 1.08 / total)
-
+        size = _fitted_font_size(font_path_text, text, arc)
         baseline = (
             arc.radius - 0.35 * arc.median_height
             if reading == "top"
             else arc.radius + 0.35 * arc.median_height
-        )
-        boxes = [component.bbox for component in arc.components]
-        box = (
-            min(item[0] for item in boxes),
-            min(item[1] for item in boxes),
-            max(item[2] for item in boxes) - min(item[0] for item in boxes),
-            max(item[3] for item in boxes) - min(item[1] for item in boxes),
         )
         runs.append(
             CurvedRun(
@@ -659,7 +752,7 @@ def detect_curved_text(
                 font_family=family,
                 font_path=font_path_text,
                 fill=_ink_colour(image, arc.components, light_background),
-                box=box,
+                box=_arc_component_box(arc.components),
                 strip=strip,
             )
         )

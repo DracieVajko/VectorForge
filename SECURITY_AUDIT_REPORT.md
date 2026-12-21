@@ -31,7 +31,7 @@ Remediation applied after the initial pass:
 | cargo-audit | 0.23.0 | `native/Cargo.lock` (14 deps) | 0 vulnerabilities |
 | Trivy (secret) | 0.77.0 | repo, dev dirs excluded | 0 secrets |
 | Trivy (misconfig) | 0.77.0 | repo | 0 config files detected / 0 misconfigurations |
-| Trivy (vuln) | 0.77.0 | — | unavailable: vulnerability DB download timed out (covered by OSV + cargo-audit) |
+| Trivy (vuln) | 0.77.0 | npm lock, src-tauri + native Cargo.lock, incl. dev dependencies | 0 vulnerabilities |
 
 No dynamic scanners (Nuclei/Shannon/Strix/XBOW) were run: the app is a local
 desktop sidecar and active testing needs an approved isolated target.
@@ -99,9 +99,8 @@ desktop sidecar and active testing needs an approved isolated target.
 
 ## F. Remaining risks
 
-- `chrono` unmaintained advisory remains until Tauri updates its tree.
-- Trivy vulnerability scan did not complete (database download timeout);
-  dependency coverage relies on OSV-Scanner and cargo-audit.
+- `chrono` unmaintained advisory remains until Tauri updates its tree
+  (accepted in `SECURITY.md`).
 - Dynamic/runtime testing was not performed.
 
 ## G. Verification
@@ -113,13 +112,13 @@ Commands run from the repository root; raw JSON results in
 - `semgrep scan --metrics=off --config p/python --config p/rust --config p/typescript --config p/secrets ...` -> 272 rules, 3 reviewed findings.
 - `osv-scanner scan source -r ...` -> only RUSTSEC-2026-0543.
 - `cargo audit --json` in `native/` -> `vulnerabilities.count = 0`.
+- Re-ran Semgrep after the parser migration: the two `use-defused-xml-parse`
+  findings are gone; only the reviewed `smoke_sidecar.py` argv-list call remains.
 - `trivy fs --scanners secret ...` and `trivy config ...` -> no findings.
-- `trivy fs --scanners vuln ...` -> DB download timed out.
+- `trivy fs --scanners vuln --include-dev-deps ...` -> 0 vulnerabilities.
 
 ## H. Recommendations
 
-1. Re-run Trivy vulnerability scanning where the DB can be downloaded, or keep
-   OSV-Scanner as the dependency gate in CI.
+1. Keep OSV-Scanner (and Trivy where its DB is available) as the dependency
+   gate in CI.
 2. Re-check the `chrono` advisory on each Tauri upgrade.
-3. Re-run Semgrep after the parser migration; the two `use-defused-xml-parse`
-   findings should now be gone.

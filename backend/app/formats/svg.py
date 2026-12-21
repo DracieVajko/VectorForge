@@ -102,7 +102,8 @@ class SvgDocument:
         return ET.tostring(root, encoding="unicode", short_empty_elements=True)
 
 
-def _local_name(tag: str) -> str:
+def local_name(tag: str) -> str:
+    """Element name without its namespace."""
     return tag.rsplit("}", 1)[-1]
 
 
@@ -143,7 +144,7 @@ def parse_svg(source: bytes | str) -> SvgDocument:
     except (ET.ParseError, DefusedXmlException) as exc:
         raise SvgError(f"invalid SVG XML: {exc}") from exc
 
-    if _local_name(root.tag) != "svg":
+    if local_name(root.tag) != "svg":
         raise SvgError(f"root element is not <svg>: {root.tag!r}")
 
     counter = _ElementCounter()
@@ -180,7 +181,7 @@ def _sanitize_tree(root: ET.Element, counter: _ElementCounter) -> None:
 
         kept_children: list[ET.Element] = []
         for child in list(element):
-            if _local_name(child.tag) in ALLOWED_ELEMENTS:
+            if local_name(child.tag) in ALLOWED_ELEMENTS:
                 kept_children.append(child)
                 stack.append(child)
             else:
@@ -206,9 +207,9 @@ def serialize_svg(document: SvgDocument) -> str:
 
 def _strip_namespaces(root: ET.Element) -> ET.Element:
     for element in root.iter():
-        element.tag = _local_name(element.tag)
+        element.tag = local_name(element.tag)
         for name in list(element.attrib):
-            local = _local_name(name)
+            local = local_name(name)
             if name != local:
                 element.attrib[local] = element.attrib.pop(name)
     return root

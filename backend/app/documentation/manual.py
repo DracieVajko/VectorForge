@@ -10,12 +10,9 @@ from __future__ import annotations
 
 import html
 from dataclasses import dataclass, field
-from io import BytesIO
-
-from defusedxml import ElementTree as ET
-from defusedxml.common import DefusedXmlException
 
 from app.formats.paths import path_numbers
+from app.formats.svg import SvgError, local_name, parse_svg
 
 
 class ManualError(Exception):
@@ -78,10 +75,6 @@ class GridSpec:
         return self.unit * self.clear_space_units
 
 
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
 def _numbers(value: str | None) -> list[float]:
     return path_numbers(value or "")
 
@@ -103,13 +96,10 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
     found.
     """
     try:
-        raw = svg.encode("utf-8")
-        if b"<!doctype" in raw.lower():
-            raise ManualError("DOCTYPE declarations are not allowed (entity expansion risk)")
-        root = ET.parse(
-            BytesIO(raw), forbid_dtd=True, forbid_entities=True, forbid_external=True
-        ).getroot()
-    except (ET.ParseError, DefusedXmlException) as exc:
+        # The hardened formats/svg boundary: size and element limits, DOCTYPE
+        # and entity rejection, attribute sanitizing.
+        root = parse_svg(svg).root
+    except SvgError as exc:
         raise ManualError(f"invalid SVG: {exc}") from exc
 
     xs: list[float] = []
@@ -120,7 +110,7 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
         ys.append(y)
 
     for element in root.iter():
-        name = _local_name(element.tag)
+        name = local_name(element.tag)
         attrs = element.attrib
         if name == "circle":
             cx, cy, r = _attr_number(attrs, "cx"), _attr_number(attrs, "cy"), _attr_number(attrs, "r")

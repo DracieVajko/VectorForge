@@ -79,8 +79,22 @@ npm install
 npm run dev                     # Vite on http://localhost:1420
 ```
 
-Set the same token for both sides (see the README) or let the desktop shell
-start everything with `npm run tauri dev`.
+Set the same token for both sides (`VECTORFORGE_SESSION_TOKEN` and
+`VITE_SIDECAR_TOKEN`) or let the desktop shell start everything with
+`npm run tauri dev`. The shell needs the native geometry CLI built once:
+`cd native && cargo build -p vectorforge-cli` (Node 22.19+, Rust stable and
+the Tauri platform prerequisites are required). See the component guides for
+[desktop](../apps/desktop/README.md), [backend](../backend/README.md),
+[native](../native/README.md) and [scripts](../scripts/README.md).
+
+Checks from a source checkout:
+
+```bash
+cd backend && ../backend/.venv/Scripts/python -m pytest -q
+cd native && cargo test --offline --locked
+cd apps/desktop && npm test && npm run build
+backend/.venv/Scripts/python scripts/debug_all.py   # all 22 suites
+```
 
 ## Building the installers
 
@@ -116,3 +130,9 @@ low-confidence lettering is marked `plain_text: false` and stays custom art.
   in project code. One accepted advisory: `chrono 0.4.45`, a transitive Tauri
   dependency, is marked unmaintained (RUSTSEC-2026-0543); no fixed version is
   published and it is not used by VectorForge code directly.
+
+## UI and output showcase
+
+See [`UI_SHOWCASE.md`](UI_SHOWCASE.md) for screenshots of the workspace,
+annotation workflow, Settings, Model Center, Workflow Jobs, Dataset Studio and
+the source-vs-reconstructed output pages.

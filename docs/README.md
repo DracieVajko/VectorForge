@@ -42,6 +42,13 @@ The application must support:
 | `17_AGENT_IMPLEMENTATION_GUIDE.md` | Instructions for coding agents and contributors |
 | `EXPORT_FORMATS.md` | SVG/PDF/EPS export profiles and colour-mode semantics |
 | `RECONSTRUCTION_RULES.md` | Implemented inference rules, tolerances and their regression tests |
+| [`UI_SHOWCASE.md`](UI_SHOWCASE.md) | Screenshots and documentation for every UI surface and output format |
+| [`INSTALL.md`](INSTALL.md) | Installer notes, first launch, source checkout and troubleshooting |
+
+Component guides: [desktop UI](../apps/desktop/README.md) ·
+[backend sidecar](../backend/README.md) · [native core](../native/README.md) ·
+[shared contracts](../shared/README.md) · [scripts](../scripts/README.md) ·
+[packaging](../packaging/README.md).
 
 ## Key architectural decisions
 
@@ -53,6 +60,13 @@ The application must support:
 6. **No automatic community upload.** Local storage, personal learning and community contribution are three independent opt-ins.
 7. **Cross-platform build matrix.** Build and test each target on its native CI runner where required, then sign/notarize release artifacts.
 
-## Important status note
+## Implementation status
 
-This repository/documentation pack is a specification. It does **not** contain compiled Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.deb`/`.rpm` installers, nor trained models. Those artifacts can only be produced after implementation, platform builds, signing configuration and release testing. The installer architecture and release pipeline are specified in `11_DESKTOP_INSTALLERS_AND_RELEASES.md`.
+The design documents `01`–`17` remain the reference specification; the working
+application lives in `apps/desktop/`, `backend/` and `native/`. Compiled
+installers (Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.deb`/`.rpm`)
+are built by CI on native runners and uploaded as artifacts, not committed to
+source control. No model weights or trained models are bundled. The installer
+architecture and release pipeline are specified in
+[`11_DESKTOP_INSTALLERS_AND_RELEASES.md`](11_DESKTOP_INSTALLERS_AND_RELEASES.md)
+and current CI steps in [`packaging/README.md`](../packaging/README.md).

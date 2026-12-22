@@ -11,10 +11,10 @@ Intelligent Vector Reconstruction Studio: raster in, editable vector out.
 
 | Path | What it is |
 |---|---|
-| `backend/` | Python FastAPI sidecar (`app/engines`, `formats`, `storage`, `documentation`) |
+| `backend/` | Python FastAPI sidecar (`app/api`, `core`, `engines`, `formats`, `projects`, `datasets`, `jobs`, `models`, `providers`, `documentation`) |
 | `native/` | Rust geometry core and CLI (`geometry-core`, `svg-core`, `cli`) |
 | `apps/desktop/` | Tauri 2 shell + React/Vitest UI |
-| `scripts/` | Developer tooling, including the `debug_all.py` runner |
+| `scripts/` | Developer tooling grouped into `checks/`, `fuzz/` and `tools/`, with `debug_all.py` as the runner |
 | `docs/` | Specification, rules and plans - read before changing behaviour |
 
 ## When to use
@@ -25,13 +25,14 @@ Intelligent Vector Reconstruction Studio: raster in, editable vector out.
 ## Working on it
 
 ```bash
-pytest                      # backend tests (605 as documented)
-npm test --prefix apps/desktop   # Vitest UI tests
-cargo test                  # Rust geometry core
-python scripts/debug_all.py # the 22-suite runner
+(cd backend && pytest)                         # 608 backend tests
+npm test --prefix apps/desktop                 # 46 Vitest UI tests
+(cd native && cargo test)                      # Rust geometry core
+backend/.venv/Scripts/python scripts/debug_all.py  # the 22-suite gate
 ```
 
-The project is on branch-level work: check `git status` before and after.
+Check `git status` before and after changes, and run `scripts/debug_all.py`
+before committing anything that touches code or docs.
 
 ## Cautions
 

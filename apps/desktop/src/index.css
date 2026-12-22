@@ -255,7 +255,7 @@ button:disabled {
   background: var(--vf-bg);
   color: var(--vf-text);
   padding: 0 6px;
-  text-align: center;
+  text-align: left;
   outline: none;
 }
 

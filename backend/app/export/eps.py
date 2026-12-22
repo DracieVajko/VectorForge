@@ -12,30 +12,26 @@ import math
 from app.export.bake import bake_geometry, flatten_with_transforms
 from app.export.errors import EpsError
 from app.export.pdf import (
+    _num,
     parse_color,
     parse_gradient,
-    path_to_pdf_ops,
+    path_commands,
     sample_stops,
 )
+from app.export.svg_export import svg_bounding_box
 from app.formats.document import ProjectDocument
 from app.formats.sanitize import sanitize_xml_text
 
+_PS_OPERATORS = {"m": "moveto", "l": "lineto", "c": "curveto", "h": "closepath"}
+
 
 def _ps_ops(path_data: str, height: float) -> list[str]:
-    """Reuse the PDF operator builder, then map the operators to PostScript."""
-    ops = path_to_pdf_ops(path_data, height)
+    """Format the shared neutral path commands as PostScript operators."""
     mapped: list[str] = []
-    for op in ops:
-        if op == "h":
-            mapped.append("closepath")
-        elif op.endswith(" m"):
-            mapped.append(op[:-2] + " moveto")
-        elif op.endswith(" l"):
-            mapped.append(op[:-2] + " lineto")
-        elif op.endswith(" c"):
-            mapped.append(op[:-2] + " curveto")
-        else:
-            mapped.append(op)
+    for command, values in path_commands(path_data, height):
+        coordinates = " ".join(_num(value) for value in values)
+        operator = _PS_OPERATORS[command]
+        mapped.append(f"{coordinates} {operator}" if coordinates else operator)
     return mapped
 
 
@@ -94,8 +90,6 @@ def export_eps(
     height: float | None = None,
 ) -> str:
     """Serialize a document as EPS."""
-    from app.export.svg_export import svg_bounding_box
-
     box = svg_bounding_box(document) if width is None or height is None else None
     page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
     page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))
@@ -136,14 +130,14 @@ def export_eps(
                 )
             continue
 
-        baked = bake_geometry(element.geometry, combined)  # type: ignore[arg-type]
+        baked = bake_geometry(element.geometry, combined)
         if baked is None:
             if element.type in ("group", "image-reference"):
                 continue  # structural, or a raster reference (no embedding yet)
             raise EpsError(
                 f"object {element.object_id!r} has geometry that cannot be exported"
             )
-        _, path_data = baked
+        path_data = baked
         if not path_data:
             raise EpsError(
                 f"object {element.object_id!r} has empty path geometry"

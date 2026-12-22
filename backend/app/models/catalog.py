@@ -143,6 +143,8 @@ class ModelCatalog:
 
 
 def manifest_from_dict(data: Mapping[str, Any]) -> ModelManifest:
+    if not isinstance(data, Mapping):
+        raise CatalogError(f"model manifest must be a JSON object, got {type(data).__name__}")
     try:
         raw_files = data.get("files", [])
         files = tuple(

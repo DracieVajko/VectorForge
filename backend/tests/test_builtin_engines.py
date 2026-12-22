@@ -22,10 +22,10 @@ class TestRegistration:
         registry = EngineRegistry()
         register_builtin_engines(registry)
         register_builtin_engines(registry)  # idempotent: every app calls it
-        entries = {entry["id"]: entry for entry in registry.list()}
+        entries = {entry.id: entry for entry in registry.summaries()}
         assert set(entries) == {metadata.id for _, metadata in BUILTIN_ENGINES}
-        assert entries["geometry.color_trace"]["capabilities"] == ["vector.color"]
-        assert entries["vision.ocr"]["category"] == "vision"
+        assert entries["geometry.color_trace"].capabilities == ["vector.color"]
+        assert entries["vision.ocr"].category == "vision"
 
     def test_duplicate_registration_of_another_engine_raises(self) -> None:
         registry = EngineRegistry()
@@ -33,6 +33,12 @@ class TestRegistration:
         registry.register(engine, metadata)
         with pytest.raises(ValueError):
             registry.register(engine, EngineMetadata(id=metadata.id, category="x"))
+
+    def test_metadata_id_must_match_the_engine(self) -> None:
+        registry = EngineRegistry()
+        engine, _metadata = BUILTIN_ENGINES[0]
+        with pytest.raises(ValueError, match="does not match engine id"):
+            registry.register(engine, EngineMetadata(id="some.other.engine", category="x"))
 
 
 @pytest.fixture

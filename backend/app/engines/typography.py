@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import cast
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
@@ -143,7 +144,7 @@ def text_mask(crop: Image.Image) -> Image.Image:
     gray = ImageOps.autocontrast(crop.convert("L"))
     width, height = gray.size
     corners = [
-        gray.getpixel((x, y))
+        cast(int, gray.getpixel((x, y)))
         for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))
     ]
     light_background = sum(corners) / len(corners) >= 128

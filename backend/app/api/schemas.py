@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -210,8 +210,49 @@ class ExportFormatsResponse(BaseModel):
     profiles: list[str]
 
 
+# Option groups of ReconstructRequest, enforced per mode. Sending a knob from
+# the other group is rejected (422) instead of being silently ignored.
+_MONO_ONLY_FIELDS = frozenset(
+    {
+        "threshold",
+        "invert",
+        "min_area",
+        "polygon_max_vertices",
+        "fit_curves",
+        "bezier_error",
+        "fill",
+        "fill_color",
+    }
+)
+_COLOR_ONLY_FIELDS = frozenset(
+    {
+        "colors",
+        "min_area_ratio",
+        "merge_distance",
+        "transparent_background",
+        "gradients",
+        "centerline",
+        "centerline_max_width",
+        "denoise",
+        "ocr_text",
+        "min_color_share",
+        "font_family",
+    }
+)
+
+
 class ReconstructRequest(BaseModel):
-    """Image payload as a data URL or raw base64 string."""
+    """Image payload as a data URL or raw base64 string.
+
+    ``mode="mono"`` (default) accepts the mono options: threshold, invert,
+    min_area, polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.
+    ``mode="color"`` accepts the colour options: colors, min_area_ratio,
+    merge_distance, transparent_background, gradients, centerline,
+    centerline_max_width, denoise, ocr_text, min_color_share, font_family.
+    ``image``, ``max_side``, ``simplify_tolerance``, ``tolerance``,
+    ``corner_threshold`` and ``smoothing`` apply to both. A field from the
+    other group is rejected with 422 rather than silently ignored.
+    """
 
     image: str = Field(description="data:image/png;base64,... or raw base64")
     mode: str = Field(
@@ -298,6 +339,20 @@ class ReconstructRequest(BaseModel):
     fill_color: str = "#111111"
 
 
+    @model_validator(mode="after")
+    def _reject_fields_for_other_mode(self) -> ReconstructRequest:
+        if self.mode not in ("mono", "color"):
+            return self
+        wrong_group = _MONO_ONLY_FIELDS if self.mode == "color" else _COLOR_ONLY_FIELDS
+        wrong_names = "mono-only" if self.mode == "color" else "color-only"
+        extra = sorted(self.model_fields_set & wrong_group)
+        if extra:
+            raise ValueError(
+                f"fields {extra} are {wrong_names} and cannot be used with mode={self.mode!r}"
+            )
+        return self
+
+
 class ReconstructedShape(BaseModel):
     method: str
     points: int
@@ -325,7 +380,6 @@ class ReconstructResponse(BaseModel):
     mode: str = "mono"
     layers: list[ColorLayerOut] = []
     background: str = ""
-
 
 class OcrRequest(BaseModel):
     """Image payload plus optional candidate fonts for matching."""

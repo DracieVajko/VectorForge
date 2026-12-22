@@ -33,11 +33,16 @@ from app.core.workflow import (
     NodeStatus,
     RunStatus,
     WorkflowEngine,
+    WorkflowRun,
     WorkflowValidationError,
     parse_workflow,
 )
 
 logger = logging.getLogger(__name__)
+
+# Module-level alias: inside JobManager, ``list`` is a method and would
+# shadow the builtin in annotations.
+EventList = list[dict[str, Any]]
 
 JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 EVENT_FILE = "events.jsonl"
@@ -104,6 +109,36 @@ def _new_node_state() -> dict[str, Any]:
     return {"status": NodeStatus.PENDING.value, "attempts": 0, "error": None, "result": None}
 
 
+def _require_job_id(data: Mapping[str, Any]) -> str:
+    job_id = data.get("id")
+    if not isinstance(job_id, str) or not JOB_ID.match(job_id):
+        raise ValueError("invalid job id")
+    return job_id
+
+
+def _require_mapping_field(
+    data: Mapping[str, Any], key: str, error_type: type[Exception], message: str
+) -> dict[str, Any]:
+    value = data.get(key)
+    if not isinstance(value, dict):
+        raise error_type(message)
+    return value
+
+
+def _parse_job_status(data: Mapping[str, Any]) -> JobStatus:
+    try:
+        return JobStatus(str(data.get("status")))
+    except ValueError as exc:
+        raise ValueError(f"invalid job status: {data.get('status')!r}") from exc
+
+
+def _parse_event_count(data: Mapping[str, Any]) -> int:
+    event_count = data.get("event_count", 0)
+    if not isinstance(event_count, int) or event_count < 0:
+        raise ValueError("invalid event count")
+    return event_count
+
+
 class JobRecord:
     """Mutable job state with a JSON representation."""
 
@@ -151,22 +186,11 @@ class JobRecord:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> JobRecord:
-        job_id = data.get("id")
-        if not isinstance(job_id, str) or not JOB_ID.match(job_id):
-            raise ValueError("invalid job id")
-        definition = data.get("definition")
-        if not isinstance(definition, dict):
-            raise TypeError("invalid definition")
-        nodes = data.get("nodes")
-        if not isinstance(nodes, dict):
-            raise TypeError("invalid node states")
-        try:
-            status = JobStatus(str(data.get("status")))
-        except ValueError as exc:
-            raise ValueError(f"invalid job status: {data.get('status')!r}") from exc
-        event_count = data.get("event_count", 0)
-        if not isinstance(event_count, int) or event_count < 0:
-            raise ValueError("invalid event count")
+        job_id = _require_job_id(data)
+        definition = _require_mapping_field(data, "definition", TypeError, "invalid definition")
+        nodes = _require_mapping_field(data, "nodes", TypeError, "invalid node states")
+        status = _parse_job_status(data)
+        event_count = _parse_event_count(data)
         return cls(
             id=job_id,
             project_id=str(data.get("project_id") or "project"),
@@ -441,7 +465,7 @@ class JobManager:
             self._threads.pop(job_id, None)
         shutil.rmtree(directory, ignore_errors=True)
 
-    def events(self, job_id: str, after: int = 0, limit: int = 500) -> list[dict[str, Any]]:
+    def events(self, job_id: str, after: int = 0, limit: int = 500) -> EventList:
         path = self._dir(job_id) / EVENT_FILE
         if not path.exists():
             return []
@@ -507,61 +531,148 @@ class JobManager:
         self._threads[record.id] = thread
         thread.start()
 
-    def _run_job(self, job_id: str) -> None:
-        with self._slots:
-            with self._lock:
-                record = self._records.get(job_id)
-                if record is None or record.status in (
-                    JobStatus.CANCELLED,
-                    JobStatus.CANCELLING,
-                ):
-                    return
-                if record.status is JobStatus.COMPLETED:
-                    return
-                # Register the token before RUNNING becomes visible. Otherwise
-                # cancel() can run in the gap, find no token and let the worker
-                # start a new one.
-                token = CancellationToken()
-                self._tokens[job_id] = token
-                record.status = JobStatus.RUNNING
-                record.updated_at = _now()
-                self._persist(record)
-                self._append_event(record, {"type": "job_running"})
+    def _begin_job_run(self, job_id: str) -> CancellationToken | None:
+        with self._lock:
+            record = self._records.get(job_id)
+            if record is None:
+                return None
+            if record.status in (JobStatus.CANCELLED, JobStatus.CANCELLING):
+                return None
+            if record.status is JobStatus.COMPLETED:
+                return None
+            # Register the token before RUNNING becomes visible. Otherwise
+            # cancel() can run in the gap, find no token and let the worker
+            # start a new one.
+            token = CancellationToken()
+            self._tokens[job_id] = token
+            record.status = JobStatus.RUNNING
+            record.updated_at = _now()
+            self._persist(record)
+            self._append_event(record, {"type": "job_running"})
+            return token
 
-            try:
-                with self._lock:
-                    record = self._records.get(job_id)
-                    if record is None:
-                        return
-                    if record.status is JobStatus.CANCELLING:
-                        record.status = JobStatus.CANCELLED
-                        self._cancel_open_nodes(record)
-                        record.updated_at = _now()
-                        self._persist(record)
-                        self._append_event(record, {"type": "job_cancelled"})
-                        return
-                asyncio.run(self._execute(job_id, token))
-            except Exception as exc:
-                logger.exception("job %s crashed", job_id)
-                with self._lock:
-                    record = self._records.get(job_id)
-                    if record is not None:
-                        record.status = JobStatus.FAILED
-                        record.error = str(exc)
-                        record.updated_at = _now()
-                        self._persist(record)
-                        self._append_event(
-                            record, {"type": "job_crashed", "error": str(exc)}
-                        )
-            finally:
-                self._tokens.pop(job_id, None)
+    def _finishing_cancellation(self, job_id: str) -> bool:
+        """Complete a cancel that arrived before the worker started executing."""
+        with self._lock:
+            record = self._records.get(job_id)
+            if record is None:
+                return True
+            if record.status is not JobStatus.CANCELLING:
+                return False
+            record.status = JobStatus.CANCELLED
+            self._cancel_open_nodes(record)
+            record.updated_at = _now()
+            self._persist(record)
+            self._append_event(record, {"type": "job_cancelled"})
+            return True
 
+    def _record_job_crash(self, job_id: str, error: BaseException) -> None:
+        with self._lock:
+            record = self._records.get(job_id)
+            if record is None:
+                return
+            record.status = JobStatus.FAILED
+            record.error = str(error)
+            record.updated_at = _now()
+            self._persist(record)
+            self._append_event(record, {"type": "job_crashed", "error": str(error)})
+
+    def _restart_if_queued(self, job_id: str) -> None:
         with self._lock:
             restart = job_id in self._restart
             self._restart.discard(job_id)
             record = self._records.get(job_id)
             if restart and record is not None and record.status is JobStatus.QUEUED:
                 self._start_thread(record)
+
+    def _run_job(self, job_id: str) -> None:
+        with self._slots:
+            token = self._begin_job_run(job_id)
+            if token is None:
+                return
+            try:
+                if self._finishing_cancellation(job_id):
+                    return
+                asyncio.run(self._execute(job_id, token))
+            except Exception as exc:
+                logger.exception("job %s crashed", job_id)
+                self._record_job_crash(job_id, exc)
+            finally:
+                self._tokens.pop(job_id, None)
+        self._restart_if_queued(job_id)
+
+    def _approve_pending(self, job_id: str, node_id: str) -> bool | None:
+        with self._lock:
+            record = self._records[job_id]
+            if record.pending_approval != node_id:
+                return None
+            decision = record.approval_decision
+            record.pending_approval = None
+            record.approval_decision = None
+            self._persist(record)
+            return decision
+
+    @staticmethod
+    def _apply_run_outcome(record: JobRecord, run: WorkflowRun, *, rejected: bool) -> None:
+        if run.status is RunStatus.COMPLETED:
+            record.status = JobStatus.COMPLETED
+            record.error = None
+        elif run.status is RunStatus.CANCELLED:
+            record.status = JobStatus.CANCELLED
+            record.error = None
+            JobManager._cancel_open_nodes(record)
+        elif run.status is RunStatus.PAUSED and rejected:
+            record.status = JobStatus.REJECTED
+            record.error = run.error
+        elif run.status is RunStatus.PAUSED:
+            record.status = JobStatus.PAUSED
+            record.error = None
+        else:
+            record.status = JobStatus.FAILED
+            record.error = run.error
+
+    def _record_run_outcome(self, job_id: str, run: WorkflowRun) -> None:
+        with self._lock:
+            current = self._records.get(job_id)
+            if current is None:
+                return
+            if current.status is JobStatus.QUEUED:
+                # The user approved or resumed while the paused run was still
+                # unwinding. The next generation owns the final state.
+                return
+            if current.status is JobStatus.CANCELLING:
+                # Cancel arrived while the run was finishing; the user's
+                # request wins over a late COMPLETED result.
+                current.status = JobStatus.CANCELLED
+                current.error = None
+                for state in current.nodes.values():
+                    if state.get("status") == NodeStatus.RUNNING.value:
+                        state["status"] = NodeStatus.CANCELLED.value
+                current.updated_at = _now()
+                self._persist(current)
+                self._append_event(current, {"type": "job_cancelled"})
+                return
+            awaiting = [
+                node_id
+                for node_id, node_run in run.node_runs.items()
+                if node_run.status is NodeStatus.AWAITING_APPROVAL
+            ]
+            rejected = any(
+                node_run.status is NodeStatus.REJECTED
+                for node_run in run.node_runs.values()
+            )
+            current.pending_approval = awaiting[0] if awaiting else None
+            self._apply_run_outcome(current, run, rejected=rejected)
+            current.updated_at = _now()
+            self._persist(current)
+            self._append_event(
+                current,
+                {
+                    "type": "job_finished",
+                    "status": current.status.value,
+                    "error": current.error,
+                },
+            )
 
     async def _execute(self, job_id: str, token: CancellationToken) -> None:
         with self._lock:
@@ -574,87 +685,79 @@ class JobManager:
                 and isinstance(state.get("result"), dict)
             }
             project_id = record.project_id
-
-        def approve(node_id: str) -> bool | None:
-            with self._lock:
-                record = self._records[job_id]
-                if record.pending_approval != node_id:
-                    return None
-                decision = record.approval_decision
-                record.pending_approval = None
-                record.approval_decision = None
-                self._persist(record)
-                return decision
-
-        def observer(event: Mapping[str, Any]) -> None:
-            self._handle_event(job_id, event)
-
         run = await self._workflow.execute(
             definition,
             project_id=project_id,
             job_id=job_id,
             resume=completed,
-            approve=approve,
+            approve=lambda node_id: self._approve_pending(job_id, node_id),
             cancel=token,
-            on_event=observer,
+            on_event=lambda event: self._handle_event(job_id, event),
         )
+        self._record_run_outcome(job_id, run)
 
-        with self._lock:
-            record = self._records.get(job_id)
-            if record is None:
-                return
-            if record.status is JobStatus.QUEUED:
-                # The user approved or resumed while the paused run was still
-                # unwinding. The next generation owns the final state.
-                return
-            if record.status is JobStatus.CANCELLING:
-                # Cancel arrived while the run was finishing; the user's
-                # request wins over a late COMPLETED result.
-                record.status = JobStatus.CANCELLED
-                record.error = None
-                for state in record.nodes.values():
-                    if state.get("status") == NodeStatus.RUNNING.value:
-                        state["status"] = NodeStatus.CANCELLED.value
-                record.updated_at = _now()
-                self._persist(record)
-                self._append_event(record, {"type": "job_cancelled"})
-                return
-            awaiting = [
-                node_id
-                for node_id, node_run in run.node_runs.items()
-                if node_run.status is NodeStatus.AWAITING_APPROVAL
-            ]
-            rejected = any(
-                node_run.status is NodeStatus.REJECTED
-                for node_run in run.node_runs.values()
-            )
-            record.pending_approval = awaiting[0] if awaiting else None
-            if run.status is RunStatus.COMPLETED:
+    def _apply_node_event(
+        self,
+        record: JobRecord,
+        state: dict[str, Any],
+        node_id: str,
+        event_type: str,
+        payload: Mapping[str, Any],
+        result: Any,
+    ) -> None:
+        if event_type == "node_started":
+            state["status"] = NodeStatus.RUNNING.value
+            state["attempts"] = int(payload.get("attempt", state["attempts"]))
+            state["error"] = None
+        elif event_type == "node_completed":
+            state["status"] = NodeStatus.COMPLETED.value
+            state["attempts"] = int(payload.get("attempt", state["attempts"]))
+            state["error"] = None
+            if isinstance(result, EngineResult):
+                state["result"] = _result_to_dict(result)
+        elif event_type == "node_attempt_failed":
+            state["error"] = str(payload.get("error", ""))
+        elif event_type == "node_failed":
+            state["status"] = NodeStatus.FAILED.value
+            state["error"] = str(payload.get("error", ""))
+        elif event_type == "node_skipped":
+            state["status"] = NodeStatus.SKIPPED.value
+        elif event_type == "approval_required":
+            state["status"] = NodeStatus.AWAITING_APPROVAL.value
+            record.pending_approval = node_id
+            record.status = JobStatus.PAUSED
+        elif event_type == "approval_rejected":
+            state["status"] = NodeStatus.REJECTED.value
+            state["error"] = str(payload.get("error", ""))
+            record.status = JobStatus.REJECTED
+            record.error = state["error"]
+
+    def _apply_run_event(
+        self, record: JobRecord, event_type: str, payload: Mapping[str, Any]
+    ) -> None:
+        if event_type == "run_started":
+            if record.status is not JobStatus.CANCELLING:
+                record.status = JobStatus.RUNNING
+            return
+        if event_type != "run_finished":
+            return
+        status = str(payload.get("status", ""))
+        if status == RunStatus.COMPLETED.value:
+            if record.status is not JobStatus.CANCELLING:
                 record.status = JobStatus.COMPLETED
-                record.error = None
-            elif run.status is RunStatus.CANCELLED:
-                record.status = JobStatus.CANCELLED
-                record.error = None
-                self._cancel_open_nodes(record)
-            elif run.status is RunStatus.PAUSED and rejected:
-                record.status = JobStatus.REJECTED
-                record.error = run.error
-            elif run.status is RunStatus.PAUSED:
-                record.status = JobStatus.PAUSED
-                record.error = None
-            else:
-                record.status = JobStatus.FAILED
-                record.error = run.error
-            record.updated_at = _now()
-            self._persist(record)
-            self._append_event(
-                record,
-                {
-                    "type": "job_finished",
-                    "status": record.status.value,
-                    "error": record.error,
-                },
-            )
+        elif status == RunStatus.CANCELLED.value:
+            record.status = JobStatus.CANCELLED
+            self._cancel_open_nodes(record)
+        elif status == RunStatus.FAILED.value:
+            record.status = JobStatus.FAILED
+            record.error = str(payload.get("error") or "")
+        elif status == RunStatus.PAUSED.value and record.status not in (
+            JobStatus.REJECTED,
+            JobStatus.QUEUED,
+            JobStatus.CANCELLED,
+            JobStatus.CANCELLING,
+        ):
+            record.status = JobStatus.PAUSED
 
     def _handle_event(self, job_id: str, event: Mapping[str, Any]) -> None:
         payload = dict(event)
@@ -667,55 +770,8 @@ class JobManager:
                 return
             if isinstance(node_id, str):
                 state = record.nodes.setdefault(node_id, _new_node_state())
-                if event_type == "node_started":
-                    state["status"] = NodeStatus.RUNNING.value
-                    state["attempts"] = int(payload.get("attempt", state["attempts"]))
-                    state["error"] = None
-                elif event_type == "node_completed":
-                    state["status"] = NodeStatus.COMPLETED.value
-                    state["attempts"] = int(payload.get("attempt", state["attempts"]))
-                    state["error"] = None
-                    if isinstance(result, EngineResult):
-                        state["result"] = _result_to_dict(result)
-                elif event_type == "node_attempt_failed":
-                    state["error"] = str(payload.get("error", ""))
-                elif event_type == "node_failed":
-                    state["status"] = NodeStatus.FAILED.value
-                    state["error"] = str(payload.get("error", ""))
-                elif event_type == "node_skipped":
-                    state["status"] = NodeStatus.SKIPPED.value
-                elif event_type == "approval_required":
-                    state["status"] = NodeStatus.AWAITING_APPROVAL.value
-                    record.pending_approval = node_id
-                    record.status = JobStatus.PAUSED
-                elif event_type == "approval_rejected":
-                    state["status"] = NodeStatus.REJECTED.value
-                    state["error"] = str(payload.get("error", ""))
-                    record.status = JobStatus.REJECTED
-                    record.error = state["error"]
-
-            if event_type == "run_started":
-                if record.status is not JobStatus.CANCELLING:
-                    record.status = JobStatus.RUNNING
-            elif event_type == "run_finished":
-                status = str(payload.get("status", ""))
-                if status == RunStatus.COMPLETED.value:
-                    if record.status is not JobStatus.CANCELLING:
-                        record.status = JobStatus.COMPLETED
-                elif status == RunStatus.CANCELLED.value:
-                    record.status = JobStatus.CANCELLED
-                    self._cancel_open_nodes(record)
-                elif status == RunStatus.FAILED.value:
-                    record.status = JobStatus.FAILED
-                    record.error = str(payload.get("error") or "")
-                elif status == RunStatus.PAUSED.value and record.status not in (
-                    JobStatus.REJECTED,
-                    JobStatus.QUEUED,
-                    JobStatus.CANCELLED,
-                    JobStatus.CANCELLING,
-                ):
-                    record.status = JobStatus.PAUSED
-
+                self._apply_node_event(record, state, node_id, event_type, payload, result)
+            self._apply_run_event(record, event_type, payload)
             record.updated_at = _now()
             self._persist(record)
             self._append_event(record, payload)

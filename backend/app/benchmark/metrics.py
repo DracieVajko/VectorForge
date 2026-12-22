@@ -1,6 +1,6 @@
 """Pure geometry and error metrics for the ground-truth benchmark.
 
-The benchmark itself lives in ``scripts/benchmark_v2.py``; these helpers stay
+The benchmark itself lives in ``scripts/checks/benchmark_v2.py``; these helpers stay
 in the backend so they are importable, testable and reusable by future
 evaluation code. Masks are flat sequences of 0/1 values in row-major order.
 """
@@ -160,8 +160,11 @@ def boundary_pixels(mask: Sequence[int], width: int, height: int) -> list[Pixel]
     return points
 
 
-def levenshtein(reference: str, hypothesis: str) -> int:
-    """Edit distance between two strings (insert/delete/substitute)."""
+def levenshtein(reference: Sequence[object], hypothesis: Sequence[object]) -> int:
+    """Edit distance between two sequences (insert/delete/substitute).
+
+    Works for strings and for token lists (word error rate).
+    """
     if len(reference) < len(hypothesis):
         reference, hypothesis = hypothesis, reference
     previous = list(range(len(hypothesis) + 1))

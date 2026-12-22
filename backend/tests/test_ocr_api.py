@@ -110,6 +110,28 @@ def test_system_fonts_are_font_files() -> None:
         assert path.suffix.lower() in FONT_SUFFIXES
 
 
+def test_font_paths_outside_the_installed_set_are_rejected(monkeypatch, tmp_path) -> None:
+    class FakeOcr:
+        available = True
+
+        def is_available(self) -> bool:
+            return True
+
+        def recognize(self, image_path: str | Path):
+            return []
+
+    monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
+    arbitrary = tmp_path / "not-a-system-font.ttf"
+    arbitrary.write_bytes(b"not a font")
+    response = client(tmp_path).post(
+        "/api/v1/ocr",
+        json={"image": IMAGE, "fonts": [str(arbitrary)]},
+        headers=HEADERS,
+    )
+    assert response.status_code == 422
+    assert "installed system font" in response.json()["detail"]
+
+
 def test_request_requires_the_session_token(tmp_path) -> None:
     response = client(tmp_path).post("/api/v1/ocr", json={"image": IMAGE})
     assert response.status_code == 401

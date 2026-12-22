@@ -28,7 +28,7 @@ from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
 from app.api.system_routes import register_system_routes
 from app.config import SidecarConfig
-from app.core.registry import registry
+from app.core.registry import EngineRegistry
 from app.datasets.store import DatasetStore
 from app.engines.builtin import register_builtin_engines
 from app.jobs.manager import JobManager
@@ -63,7 +63,11 @@ def _load_routing(config: SidecarConfig, warnings: list[str]) -> RoutingTable:
         return RoutingTable(routes={})
 
 
-def create_app(config: SidecarConfig | None = None) -> FastAPI:
+def create_app(
+    config: SidecarConfig | None = None,
+    *,
+    engine_registry: EngineRegistry | None = None,
+) -> FastAPI:
     config = config or SidecarConfig.from_env()
     # Interactive docs are a development aid only: disabled in the shipped
     # sidecar, enabled explicitly with VECTORFORGE_DEV_DOCS=1 (loopback only).
@@ -81,10 +85,13 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     model_manager = ModelManager(config.resolved_models_dir, catalog)
     routing = _load_routing(config, config_warnings)
     project_store = ProjectStore(config.resolved_projects_dir)
-    register_builtin_engines(registry)
+    # One registry per app instance: the routes and the job manager share it,
+    # and nothing is stored in a process-global. Tests can pass their own.
+    engines = engine_registry or EngineRegistry()
+    register_builtin_engines(engines)
     job_manager = JobManager(
         config.resolved_jobs_dir,
-        registry.engines(),
+        engines.engines(),
         max_workers=config.job_workers,
     )
     dataset_store = DatasetStore(config.resolved_datasets_dir)
@@ -146,6 +153,7 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
         model_manager=model_manager,
         routing=routing,
         config_warnings=config_warnings,
+        engine_registry=engines,
     )
     register_reconstruct_routes(app)
     register_ocr_routes(app)
@@ -154,6 +162,3 @@ def create_app(config: SidecarConfig | None = None) -> FastAPI:
     register_dataset_routes(app, dataset_store)
     app.router.on_shutdown.append(job_manager.shutdown)
     return app
-
-
-app = create_app()

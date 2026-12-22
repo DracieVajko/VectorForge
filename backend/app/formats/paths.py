@@ -9,13 +9,30 @@ They live in ``formats`` because both the engines and the exporters need them;
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Required, TypedDict
+
+from app.formats.transforms import Transform
 
 # Control-point offset for a quarter circle as a cubic Bézier.
 KAPPA = 0.5522847498307936
 
 Point = tuple[float, float]
-Transform = tuple[float, float, float, float, float, float]
+
+
+class PathCommand(TypedDict, total=False):
+    """One normalized absolute SVG path command (M/L/C/Q/Z).
+
+    ``cmd`` is always present; the coordinate keys depend on the command:
+    M/L use x,y; C uses x1,y1,x2,y2,x,y; Q uses x1,y1,x,y; Z has no coordinates.
+    """
+
+    cmd: Required[str]
+    x: float
+    y: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
 
 
 def apply_transform(transform: Transform, point: Point) -> Point:
@@ -33,6 +50,33 @@ def _n(value: float) -> str:
     if rounded == int(rounded):
         return str(int(rounded))
     return f"{rounded:g}"
+
+
+def _cubic_ring(points: list[Point], transform: Transform) -> str:
+    """Closed path of four cubic segments from 13 ring points (start + 4x3)."""
+    baked = _apply_all(transform, points)
+    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
+    for i in range(1, 13, 3):
+        commands.append(
+            "C "
+            + " ".join(
+                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
+            )
+        )
+    commands.append("Z")
+    return " ".join(commands)
+
+
+def _polyline(points: list[Point], transform: Transform, closed: bool) -> str:
+    """Open or closed straight-segment path through the baked points."""
+    if not points:
+        return ""
+    baked = _apply_all(transform, points)
+    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
+    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
+    if closed:
+        commands.append("Z")
+    return " ".join(commands)
 
 
 def circle_to_path(cx: float, cy: float, r: float, transform: Transform) -> str:
@@ -54,18 +98,7 @@ def circle_to_path(cx: float, cy: float, r: float, transform: Transform) -> str:
         (cx + r, cy - k),
         (cx + r, cy),
     ]
-    baked = _apply_all(transform, points)
-    start = baked[0]
-    commands = [f"M {_n(start[0])} {_n(start[1])}"]
-    for i in range(1, 13, 3):
-        commands.append(
-            "C "
-            + " ".join(
-                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
-            )
-        )
-    commands.append("Z")
-    return " ".join(commands)
+    return _cubic_ring(points, transform)
 
 
 def ellipse_to_path(
@@ -92,42 +125,21 @@ def ellipse_to_path(
         local(rx, -ky),
         local(rx, 0),
     ]
-    baked = _apply_all(transform, points)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    for i in range(1, 13, 3):
-        commands.append(
-            "C "
-            + " ".join(
-                f"{_n(baked[i + j][0])} {_n(baked[i + j][1])}" for j in range(3)
-            )
-        )
-    commands.append("Z")
-    return " ".join(commands)
+    return _cubic_ring(points, transform)
 
 
 def rect_to_path(
     x: float, y: float, width: float, height: float, transform: Transform
 ) -> str:
     corners = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
-    baked = _apply_all(transform, corners)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
-    commands.append("Z")
-    return " ".join(commands)
+    return _polyline(corners, transform, closed=True)
 
 
 def polygon_to_path(points: list[Point], transform: Transform, closed: bool = True) -> str:
-    if not points:
-        return ""
-    baked = _apply_all(transform, points)
-    commands = [f"M {_n(baked[0][0])} {_n(baked[0][1])}"]
-    commands.extend(f"L {_n(px)} {_n(py)}" for px, py in baked[1:])
-    if closed:
-        commands.append("Z")
-    return " ".join(commands)
+    return _polyline(points, transform, closed)
 
 
-def commands_to_path(commands: list[dict[str, Any]], transform: Transform) -> str:
+def commands_to_path(commands: list[PathCommand], transform: Transform) -> str:
     parts: list[str] = []
     for command in commands:
         cmd = str(command.get("cmd", "")).upper()

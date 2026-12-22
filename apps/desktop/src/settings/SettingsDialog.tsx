@@ -17,12 +17,14 @@ function SettingControl({ setting }: { setting: SettingDef }) {
   const reset = useSettings((s) => s.reset);
 
   return (
-    <div className="border-b border-[var(--vf-border)] py-3 last:border-b-0">
+    <div className="border-b border-[var(--vf-border-soft)] py-3 last:border-b-0">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="text-sm">{setting.label}</div>
+        <div className="min-w-0">
+          <div className="text-[12.5px] text-[var(--vf-text)]">{setting.label}</div>
           {setting.description && (
-            <div className="mt-0.5 text-xs text-[var(--vf-muted)]">{setting.description}</div>
+            <div className="mt-0.5 max-w-[420px] text-[11px] text-[var(--vf-faint)]">
+              {setting.description}
+            </div>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -31,7 +33,7 @@ function SettingControl({ setting }: { setting: SettingDef }) {
               type="checkbox"
               checked={Boolean(value)}
               onChange={(event) => setValue(setting.id, event.target.checked)}
-              className="h-4 w-4 accent-[var(--vf-accent)]"
+              className="vf-checkbox h-4 w-4"
               aria-label={setting.label}
             />
           )}
@@ -39,7 +41,7 @@ function SettingControl({ setting }: { setting: SettingDef }) {
             <select
               value={String(value)}
               onChange={(event) => setValue(setting.id, event.target.value)}
-              className="rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs"
+              className="vf-input h-[28px] rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel-2)] px-2 text-left text-xs"
               aria-label={setting.label}
             >
               {setting.options?.map((option) => (
@@ -58,24 +60,25 @@ function SettingControl({ setting }: { setting: SettingDef }) {
                 step={setting.step}
                 value={Number(value)}
                 onChange={(event) => setValue(setting.id, Number(event.target.value))}
-                className="w-32 accent-[var(--vf-accent)]"
+                className="vf-range w-32"
                 aria-label={setting.label}
               />
-              <span className="w-12 text-right text-xs tabular-nums text-[var(--vf-muted)]">
+              <span className="w-12 text-right font-mono text-[12px] tabular-nums text-[var(--vf-muted)]">
                 {String(value)}
               </span>
             </div>
           )}
           <button
             onClick={() => reset(setting.id)}
-            className="text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+            className="vf-icon-btn"
             title="Reset to default"
+            aria-label={`Reset ${setting.label}`}
           >
             ↺
           </button>
         </div>
       </div>
-      <div className="mt-1 text-[10px] uppercase tracking-wider text-[var(--vf-muted)]/60">
+      <div className="mt-1 text-[10px] uppercase tracking-wider text-[var(--vf-faint)]">
         {setting.level}
       </div>
     </div>
@@ -92,32 +95,34 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog title="Settings" onClose={onClose} wide>
-      <div className="flex h-[60vh] min-h-[420px]">
-        <nav className="w-48 shrink-0 overflow-y-auto border-r border-[var(--vf-border)] p-2">
+      <div className="grid min-h-[420px] gap-4 p-4 md:grid-cols-[190px_1fr]">
+        <nav
+          className="vf-scroll flex flex-row flex-wrap gap-1 border-b border-[var(--vf-border-soft)] pb-2 md:flex-col md:border-b-0 md:border-r md:pb-0 md:pr-2.5"
+          aria-label="Settings sections"
+        >
           {sections.map((section) => (
             <button
               key={section}
               onClick={() => setActive(section)}
-              className={`block w-full rounded px-2 py-1.5 text-left text-xs ${
+              className={`block rounded-lg px-2.5 py-2 text-left text-xs ${
                 activeSection === section
-                  ? "bg-[var(--vf-accent)]/20 text-[var(--vf-text)]"
-                  : "text-[var(--vf-muted)] hover:bg-white/5"
+                  ? "bg-[var(--vf-accent-soft)] text-[var(--vf-text)]"
+                  : "text-[var(--vf-muted)] hover:bg-white/5 hover:text-[var(--vf-text)]"
               }`}
             >
               {SECTION_LABELS[section]}
             </button>
           ))}
         </nav>
-        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="mb-3 flex items-center gap-1 rounded-md border border-[var(--vf-border)] p-0.5">
+        <div className="vf-scroll min-w-0 overflow-y-auto pr-1">
+          <div className="vf-seg mb-3 flex w-full">
             {LEVELS.map((l) => (
               <button
                 key={l}
                 onClick={() => setLevel(l)}
-                className={`flex-1 rounded px-2 py-1 text-xs capitalize ${
-                  level === l
-                    ? "bg-[var(--vf-accent)] text-white"
-                    : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+                aria-pressed={level === l}
+                className={`vf-seg-btn flex-1 justify-center capitalize ${
+                  level === l ? "!bg-[var(--vf-panel-3)] !text-[var(--vf-text)]" : ""
                 }`}
               >
                 {l}

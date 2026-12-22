@@ -13,16 +13,16 @@ import math
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from app.engines.contour import contours_from_image
 from app.engines.regions import filled_svg
-from app.engines.vectorize import VectorizeError, reconstruct_contours
+from app.engines.vectorize import NativeOptions, VectorizeError, reconstruct_contours
 from app.formats.image import ImageError, image_info, load_image
 from app.paths import temp_dir as app_temp_dir
 
 if TYPE_CHECKING:  # pragma: no cover
-    from app.engines.color_trace import ColorTraceResult
+    from app.engines.color_trace import ColorTraceOptions, ColorTraceResult
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,19 @@ class ReconstructionError(Exception):
     """The image cannot be reconstructed."""
 
 
-def smoothing_options(smoothing: float) -> dict[str, float]:
+class SmoothingOptions(TypedDict):
+    """Precise types of the tuning values (merge_distance is a whole number)."""
+
+    merge_distance: int
+    min_area_ratio: float
+    min_color_share: float
+    simplify_tolerance: float
+    bezier_error: float
+    tolerance: float
+    corner_threshold: float
+
+
+def smoothing_options(smoothing: float) -> SmoothingOptions:
     """Map one 0..1 smoothing knob onto the low-level tracing options.
 
     ``0`` keeps every detail, ``0.5`` reproduces the tuned defaults and ``1``
@@ -73,7 +85,7 @@ class ReconstructionOptions:
     # tolerance and bezier_error (see smoothing_options).
     smoothing: float | None = None
 
-    def native_options(self) -> dict[str, Any]:
+    def native_options(self) -> NativeOptions:
         return {
             "tolerance": self.tolerance,
             "polygon_max_vertices": self.polygon_max_vertices,
@@ -278,37 +290,40 @@ def _text_replacements(
 def reconstruct_color_bytes(
     data: bytes,
     *,
-    colors: int = 16,
-    max_side: int = 2048,
-    min_area_ratio: float = 0.00001,
-    simplify_tolerance: float = 0.0,
-    merge_distance: int = 12,
-    denoise: int = 3,
-    tolerance: float = 0.75,
-    corner_threshold: float = 0.766044,
-    transparent: bool = False,
-    gradients: bool = True,
-    centerline: bool = False,
-    centerline_max_width: float = 0.04,
+    options: ColorTraceOptions | None = None,
     smoothing: float | None = None,
     ocr_text: bool = False,
-    min_color_share: float = 0.002,
     font_family: str | None = None,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
         raise ReconstructionError("empty image payload")
 
+    from app.engines.color_trace import ColorTraceError, ColorTraceOptions, trace_colors
+
+    config = options or ColorTraceOptions()
+    native: NativeOptions = {
+        "tolerance": 0.75,
+        "corner_threshold": 0.766044,
+        # Colour layers are fragments of one artwork: translating a fragment
+        # opens a crack between fills. Geometry inference (full circles, clean
+        # curves) still runs per contour.
+        "design_passes": False,
+    }
+    if config.native_options:
+        native.update(config.native_options)
     if smoothing is not None:
         tuned = smoothing_options(smoothing)
-        merge_distance = tuned["merge_distance"]
-        min_area_ratio = tuned["min_area_ratio"]
-        simplify_tolerance = tuned["simplify_tolerance"]
-        tolerance = tuned["tolerance"]
-        corner_threshold = tuned["corner_threshold"]
-        min_color_share = tuned["min_color_share"]
-
-    from app.engines.color_trace import ColorTraceError, trace_colors
+        config = replace(
+            config,
+            merge_distance=tuned["merge_distance"],
+            min_area_ratio=tuned["min_area_ratio"],
+            simplify_tolerance=tuned["simplify_tolerance"],
+            min_color_share=tuned["min_color_share"],
+        )
+        native["tolerance"] = tuned["tolerance"]
+        native["corner_threshold"] = tuned["corner_threshold"]
+    config = replace(config, native_options=native)
 
     with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
         path = Path(tmpdir) / "input.bin"
@@ -323,30 +338,10 @@ def reconstruct_color_bytes(
         erase_regions, text_markup = (
             _text_replacements(path, font_family) if ocr_text else ([], "")
         )
+        config = replace(
+            config, erase_regions=tuple(erase_regions), text_markup=text_markup
+        )
         try:
-            return trace_colors(
-                path,
-                colors=colors,
-                max_side=max_side,
-                min_area_ratio=min_area_ratio,
-                simplify_tolerance=simplify_tolerance,
-                merge_distance=merge_distance,
-                min_color_share=min_color_share,
-                denoise=denoise,
-                transparent=transparent,
-                gradients=gradients,
-                centerline=centerline,
-                centerline_max_width=centerline_max_width,
-                native_options={
-                    "tolerance": tolerance,
-                    "corner_threshold": corner_threshold,
-                    # Colour layers are fragments of one artwork: translating a
-                    # fragment opens a crack between fills. Geometry inference
-                    # (full circles, clean curves) still runs per contour.
-                    "design_passes": False,
-                },
-                erase_regions=erase_regions,
-                text_markup=text_markup,
-            )
+            return trace_colors(path, config)
         except (ColorTraceError, ValueError) as exc:
             raise ReconstructionError(str(exc)) from exc

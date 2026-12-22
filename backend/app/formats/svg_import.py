@@ -15,7 +15,8 @@ import re
 import uuid
 
 from app.formats.document import ProjectDocument, VectorObject
-from app.formats.svg import STYLE_ATTRIBUTES, SvgDocument, SvgError, parse_svg
+from app.formats.paths import PathCommand
+from app.formats.svg import STYLE_ATTRIBUTES, SvgDocument, SvgError, local_name, parse_svg
 from app.formats.transforms import IDENTITY, TransformError, parse_transform
 
 _TOKEN_RE = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?")
@@ -25,18 +26,16 @@ _COMMAND_SIZES = {
 _UNSUPPORTED = frozenset({"A"})
 
 
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
 
 
-def parse_path_commands(d: str) -> list[dict] | None:
+def parse_path_commands(d: str) -> list[PathCommand] | None:
     """Parse SVG path data into absolute M/L/C/Q/Z command dicts.
 
     Returns None only for unsupported commands (elliptical arcs), so callers
     can preserve the original data. Malformed path data raises SvgError.
     """
     tokens = _TOKEN_RE.findall(d)
-    commands: list[dict] = []
+    commands: list[PathCommand] = []
     index = 0
     current = (0.0, 0.0)
     start = (0.0, 0.0)
@@ -177,7 +176,7 @@ def _style_of(element) -> dict[str, str]:
     return {
         key: value
         for key, value in element.attrib.items()
-        if _local_name(key) in STYLE_ATTRIBUTES
+        if local_name(key) in STYLE_ATTRIBUTES
     }
 
 
@@ -188,7 +187,7 @@ def _transform_of(element) -> tuple[float, ...]:
     try:
         return parse_transform(raw)
     except TransformError as exc:
-        raise SvgError(f"invalid transform on <{_local_name(element.tag)}>: {exc}") from exc
+        raise SvgError(f"invalid transform on <{local_name(element.tag)}>: {exc}") from exc
 
 
 def _geometry_of(name: str, element) -> dict | None:
@@ -277,7 +276,7 @@ def document_from_svg(
 
     def walk(element, parent_id: str | None) -> None:
         for child in element:
-            tag = _local_name(child.tag)
+            tag = local_name(child.tag)
             object_id = next_id()
 
             # A nested <svg> is a new viewport that still contains drawable

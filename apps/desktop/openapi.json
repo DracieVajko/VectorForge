@@ -490,6 +490,38 @@
               "default": "standard",
               "title": "Profile"
             }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Width"
+            }
+          },
+          {
+            "name": "height",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Height"
+            }
           }
         ],
         "responses": {
@@ -561,7 +593,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "number"
                 },
                 {
                   "type": "null"
@@ -577,7 +609,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "number"
                 },
                 {
                   "type": "null"
@@ -2969,7 +3001,7 @@
           "image"
         ],
         "title": "ReconstructRequest",
-        "description": "Image payload as a data URL or raw base64 string."
+        "description": "Image payload as a data URL or raw base64 string.\n\n``mode=\"mono\"`` (default) accepts the mono options: threshold, invert,\nmin_area, polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.\n``mode=\"color\"`` accepts the colour options: colors, min_area_ratio,\nmerge_distance, transparent_background, gradients, centerline,\ncenterline_max_width, denoise, ocr_text, min_color_share, font_family.\n``image``, ``max_side``, ``simplify_tolerance``, ``tolerance``,\n``corner_threshold`` and ``smoothing`` apply to both. A field from the\nother group is rejected with 422 rather than silently ignored."
       },
       "ReconstructResponse": {
         "properties": {

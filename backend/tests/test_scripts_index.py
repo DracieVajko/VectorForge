@@ -10,6 +10,6 @@ def test_every_script_has_an_index_row() -> None:
     scripts = root / "scripts"
     index = (scripts / "README.md").read_text(encoding="utf-8")
     missing = sorted(
-        path.name for path in scripts.glob("*.py") if path.name not in index
+        path.name for path in scripts.rglob("*.py") if path.name not in index
     )
     assert not missing, f"undocumented scripts: {', '.join(missing)}"

@@ -21,7 +21,7 @@ frame-ancestors 'none'
 ## Automated check (runs in debug_all)
 
 ```bash
-backend/.venv/Scripts/python scripts/csp_smoke.py
+backend/.venv/Scripts/python scripts/checks/csp_smoke.py
 ```
 
 It fails when:
@@ -47,7 +47,7 @@ Build the debug app with the GNU toolchain used locally:
 
 ```bash
 cargo +stable-x86_64-pc-windows-gnu build --manifest-path apps/desktop/src-tauri/Cargo.toml
-backend/.venv/Scripts/python scripts/csp_window_smoke.py
+backend/.venv/Scripts/python scripts/checks/csp_window_smoke.py
 ```
 
 The script starts the app with

@@ -10,6 +10,7 @@ dependencies = [
   "pydantic>=2.8",
   "fonttools>=4.50",
   "pillow>=13",
+  "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +34,9 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "requires_cli: test needs the native vectorforge CLI (cargo build -p vectorforge-cli)",
+]
 
 [tool.ruff]
 line-length = 100
@@ -40,3 +44,13 @@ target-version = "py312"
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "compare_colour_fidelity", "fuzz_common", "svg_path"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+
+# Optional third-party packages without type information; their values are
+# narrowed with cast() at the call sites that need it.
+[[tool.mypy.overrides]]
+module = ["defusedxml", "defusedxml.*", "fontTools.*", "onnxruntime"]
+ignore_missing_imports = true

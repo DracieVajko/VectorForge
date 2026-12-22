@@ -4,14 +4,61 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 
-from app.api.schemas import ReconstructRequest, ReconstructResponse
+from app.api.schemas import (
+    ColorLayerOut,
+    ReconstructedShape,
+    ReconstructRequest,
+    ReconstructResponse,
+)
+from app.engines.color_trace import ColorTraceOptions, ColorTraceResult
 from app.engines.reconstruct import (
     ReconstructionError,
     ReconstructionOptions,
+    ReconstructionResult,
     decode_base64_image,
     reconstruct_base64,
     reconstruct_color_bytes,
 )
+from app.engines.vectorize import NativeOptions
+
+
+def _color_response(result: ColorTraceResult) -> ReconstructResponse:
+    """Serialize a colour-trace result as the API response."""
+    return ReconstructResponse(
+        svg=result.svg,
+        width=result.width,
+        height=result.height,
+        contour_count=sum(layer.rings for layer in result.layers),
+        summary={"total": result.total_shapes, "layers": len(result.layers)},
+        background=result.background,
+        shapes=[],
+        mode="color",
+        layers=[
+            ColorLayerOut(
+                color=layer.color,
+                pixels=layer.pixels,
+                rings=layer.rings,
+                shapes=layer.shapes,
+                path_data=layer.path_data,
+                fill=layer.fill,
+                defs=layer.defs,
+            )
+            for layer in result.layers
+        ],
+    )
+
+
+def _mono_response(result: ReconstructionResult) -> ReconstructResponse:
+    """Serialize a mono reconstruction result as the API response."""
+    return ReconstructResponse(
+        svg=result.svg,
+        width=result.width,
+        height=result.height,
+        contour_count=result.contour_count,
+        summary=result.summary,
+        shapes=[ReconstructedShape(**shape) for shape in result.shapes],
+        mode="mono",
+    )
 
 
 def register_reconstruct_routes(app: FastAPI) -> None:
@@ -31,50 +78,29 @@ def register_reconstruct_routes(app: FastAPI) -> None:
             if payload.mode == "color":
                 colour_result = reconstruct_color_bytes(
                     decode_base64_image(payload.image),
-                    colors=payload.colors,
-                    max_side=payload.max_side,
-                    min_area_ratio=payload.min_area_ratio,
-                    simplify_tolerance=payload.simplify_tolerance,
-                    merge_distance=payload.merge_distance,
-                    denoise=payload.denoise,
-                    tolerance=payload.tolerance,
-                    corner_threshold=payload.corner_threshold,
-                    transparent=payload.transparent_background,
-                    gradients=payload.gradients,
-                    centerline=payload.centerline,
-                    centerline_max_width=payload.centerline_max_width,
+                    options=ColorTraceOptions(
+                        colors=payload.colors,
+                        max_side=payload.max_side,
+                        min_area_ratio=payload.min_area_ratio,
+                        simplify_tolerance=payload.simplify_tolerance,
+                        merge_distance=payload.merge_distance,
+                        denoise=payload.denoise,
+                        transparent=payload.transparent_background,
+                        gradients=payload.gradients,
+                        centerline=payload.centerline,
+                        centerline_max_width=payload.centerline_max_width,
+                        min_color_share=payload.min_color_share,
+                        native_options=NativeOptions(
+                            tolerance=payload.tolerance,
+                            corner_threshold=payload.corner_threshold,
+                        ),
+                    ),
                     smoothing=payload.smoothing,
                     ocr_text=payload.ocr_text,
-                    min_color_share=payload.min_color_share,
                     font_family=payload.font_family,
                 )
-                return ReconstructResponse(
-                    svg=colour_result.svg,
-                    width=colour_result.width,
-                    height=colour_result.height,
-                    contour_count=sum(layer.rings for layer in colour_result.layers),
-                    summary={
-                        "total": colour_result.total_shapes,
-                        "layers": len(colour_result.layers),
-                    },
-                    background=colour_result.background,
-                    shapes=[],
-                    mode="color",
-                    layers=[
-                        {
-                            "color": layer.color,
-                            "pixels": layer.pixels,
-                            "rings": layer.rings,
-                            "shapes": layer.shapes,
-                            "path_data": layer.path_data,
-                            "fill": layer.fill,
-                            "defs": layer.defs,
-                        }
-                        for layer in colour_result.layers
-                    ],
-                )
-
-            result = reconstruct_base64(
+                return _color_response(colour_result)
+            mono_result = reconstruct_base64(
                 payload.image,
                 ReconstructionOptions(
                     threshold=payload.threshold,
@@ -94,12 +120,4 @@ def register_reconstruct_routes(app: FastAPI) -> None:
             )
         except ReconstructionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return ReconstructResponse(
-            svg=result.svg,
-            width=result.width,
-            height=result.height,
-            contour_count=result.contour_count,
-            summary=result.summary,
-            shapes=result.shapes,
-            mode="mono",
-        )
+        return _mono_response(mono_result)

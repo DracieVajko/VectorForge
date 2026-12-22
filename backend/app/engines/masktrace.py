@@ -103,7 +103,12 @@ def segments_flat(
 
 
 def stitch(segments: list[tuple[Point, Point]]) -> list[Contour]:
-    """Join segments into closed rings."""
+    """Join segments into closed rings.
+
+    A proper marching-squares output has degree two everywhere, so every chain
+    closes. Chains that do not close back to their start (malformed input) are
+    dropped instead of being returned as if they were rings.
+    """
     adjacency: dict[Point, list[Point]] = {}
     for start, end in segments:
         adjacency.setdefault(start, []).append(end)
@@ -118,6 +123,7 @@ def stitch(segments: list[tuple[Point, Point]]) -> list[Contour]:
         visited.add(start)
         previous: Point | None = None
         current = start
+        closed = False
         while True:
             neighbours = adjacency[current]
             following = None
@@ -125,11 +131,16 @@ def stitch(segments: list[tuple[Point, Point]]) -> list[Contour]:
                 if candidate != previous:
                     following = candidate
                     break
-            if following is None or following == start or following in visited:
+            if following is None:
+                break
+            if following == start:
+                closed = True
+                break
+            if following in visited:
                 break
             ring.append(following)
             visited.add(following)
             previous, current = current, following
-        if len(ring) >= 3:
+        if closed and len(ring) >= 3:
             contours.append(ring)
     return contours

@@ -109,23 +109,21 @@ fn free_port() -> io::Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
-/// Session token for the local API.
+/// Session token for the local API: 32 bytes from the OS CSPRNG, hex encoded.
 ///
-/// Uses `RandomState`, which is seeded from OS entropy.
-fn session_token() -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
+/// Returns `None` when the operating system cannot provide randomness; the
+/// caller then treats the sidecar as failed to start instead of falling back
+/// to a predictable token.
+fn session_token() -> Option<String> {
+    use std::fmt::Write as _;
 
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-
-    let mut first = RandomState::new().build_hasher();
-    first.write_u128(nanos);
-    let mut second = RandomState::new().build_hasher();
-    second.write_u32(std::process::id());
-    format!("{:016x}{:016x}", first.finish(), second.finish())
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    let mut token = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(token, "{byte:02x}");
+    }
+    Some(token)
 }
 
 fn health_response_is_ok(response: &[u8]) -> bool {
@@ -222,7 +220,7 @@ pub fn start_sidecar(data_dir: Option<&Path>) -> Option<SidecarHandle> {
         std::env::set_var("VECTORFORGE_USER_DATA_DIR", directory);
     }
     let port = free_port().ok()?;
-    let token = session_token();
+    let token = session_token()?;
     let port_arg = port.to_string();
 
     let mut command = sidecar_command(&port_arg)?;
@@ -259,7 +257,16 @@ pub fn start_sidecar(data_dir: Option<&Path>) -> Option<SidecarHandle> {
 
 #[cfg(test)]
 mod tests {
-    use super::health_response_is_ok;
+    use super::{health_response_is_ok, session_token};
+
+    #[test]
+    fn session_tokens_are_fresh_hex_and_unguessable() {
+        let first = session_token().expect("OS randomness");
+        let second = session_token().expect("OS randomness");
+        assert_eq!(first.len(), 64);
+        assert!(first.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn health_probe_requires_a_successful_json_answer() {

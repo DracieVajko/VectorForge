@@ -9,17 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import SidecarConfig
-from app.engines.vectorize import find_cli_executable
 from app.main import create_app
 
 TOKEN = "test-session-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-
-# Reconstruction runs through the native geometry CLI; CI builds it first.
-requires_cli = pytest.mark.skipif(
-    find_cli_executable() is None,
-    reason="native vectorforge CLI not built (cargo build -p vectorforge-cli)",
-)
 
 
 def make_client(**config_overrides) -> TestClient:
@@ -456,7 +449,7 @@ class TestProjectsApi:
         assert response.status_code == 422
 
 
-@requires_cli
+@pytest.mark.requires_cli
 class TestModelLifecycle:
     def test_install_returns_the_installed_record(self, monkeypatch) -> None:
         from app.models.manager import InstalledModel, ModelManager
@@ -602,7 +595,7 @@ class TestReconstruct:
         )
         assert response.status_code == 422
 
-    def test_color_mode_returns_colour_layers(self) -> None:
+    def test_color_mode_returns_color_layers(self) -> None:
         import base64
         import io
 
@@ -667,3 +660,50 @@ class TestReconstruct:
             json={"image": self._png_base64(), "mode": "magic"},
         )
         assert response.status_code == 422
+
+    def test_mono_mode_rejects_color_only_options(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "colors": 4},
+        )
+        assert response.status_code == 422
+        assert "color-only" in str(response.json()["detail"])
+
+    def test_color_mode_rejects_mono_only_options(self) -> None:
+        response = make_client().post(
+            "/api/v1/reconstruct",
+            headers=AUTH,
+            json={"image": self._png_base64(), "mode": "color", "threshold": 90},
+        )
+        assert response.status_code == 422
+        assert "mono-only" in str(response.json()["detail"])
+
+    def test_shared_options_work_in_both_modes(self) -> None:
+        for mode in ("mono", "color"):
+            response = make_client().post(
+                "/api/v1/reconstruct",
+                headers=AUTH,
+                json={
+                    "image": self._png_base64(),
+                    "mode": mode,
+                    "max_side": 64,
+                    "smoothing": 0.5,
+                },
+            )
+            assert response.status_code == 200, (mode, response.text)
+
+
+def test_importing_main_has_no_side_effects(monkeypatch) -> None:
+    import importlib
+
+    from app import main
+
+    monkeypatch.setenv("VECTORFORGE_PORT", "not-a-number")
+    try:
+        reloaded = importlib.reload(main)
+        assert callable(reloaded.create_app)
+        assert not hasattr(reloaded, "app")
+    finally:
+        monkeypatch.delenv("VECTORFORGE_PORT", raising=False)
+        importlib.reload(main)

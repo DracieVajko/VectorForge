@@ -19,8 +19,11 @@ from typing import Any
 
 from app.export.bake import bake_geometry, flatten_with_transforms
 from app.export.errors import PdfError
+from app.export.svg_export import svg_bounding_box
 from app.formats.document import ProjectDocument, VectorObject
+from app.formats.paths import arc_to_cubics
 from app.formats.sanitize import sanitize_xml_text
+from app.formats.transforms import Transform
 
 DEFAULT_FILL = (0.0, 0.0, 0.0)
 DEFAULT_STROKE_WIDTH = 1.0
@@ -74,17 +77,19 @@ def parse_color(value: Any) -> tuple[float, float, float] | None:
         if len(digits) != 6:
             return None
         try:
-            return tuple(int(digits[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
+            red, green, blue = (int(digits[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
         except ValueError:
             return None
+        return (red, green, blue)
     if text.startswith("rgb(") and text.endswith(")"):
         parts = [p.strip() for p in text[4:-1].split(",")]
         if len(parts) != 3:
             return None
         try:
-            return tuple(float(p) / 255.0 for p in parts)  # type: ignore[return-value]
+            red, green, blue = (float(p) / 255.0 for p in parts)
         except ValueError:
             return None
+        return (red, green, blue)
     return None
 
 
@@ -147,9 +152,10 @@ def sample_stops(
         if offset0 <= t <= offset1:
             span = offset1 - offset0
             factor = 0.0 if span <= 0 else (t - offset0) / span
-            return tuple(  # type: ignore[return-value]
-                colour0[channel] + (colour1[channel] - colour0[channel]) * factor
-                for channel in range(3)
+            return (
+                colour0[0] + (colour1[0] - colour0[0]) * factor,
+                colour0[1] + (colour1[1] - colour0[1]) * factor,
+                colour0[2] + (colour1[2] - colour0[2]) * factor,
             )
     return stops[-1][1]
 
@@ -171,16 +177,26 @@ def _gradient_function(stops: list[tuple[float, tuple[float, float, float]]]) ->
     )
 
 
-def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
-    """Convert SVG path data (M/L/C/Q/Z, absolute) into PDF operators."""
-    operations: list[str] = []
+# One neutral drawing command: a letter ("m", "l", "c" or "h") and its
+# already y-flipped coordinates. PDF and PostScript format these themselves.
+PathOps = list[tuple[str, tuple[float, ...]]]
+
+
+def path_commands(path_data: str, height: float) -> PathOps:
+    """Convert SVG path data (M/L/C/Q/A/Z, absolute) into neutral commands.
+
+    The y axis is flipped here once (SVG grows down, PDF/PostScript up), so
+    both writers share identical geometry: ``("m", (x, y))``,
+    ``("l", (x, y))``, ``("c", (x1, y1, x2, y2, x, y))`` and ``("h", ())``.
+    """
+    operations: PathOps = []
     tokens = path_data.replace(",", " ").split()
     index = 0
     current = (0.0, 0.0)
     start = (0.0, 0.0)
 
-    def flip(x: float, y: float) -> str:
-        return f"{_num(x)} {_num(height - y)}"
+    def flip(x: float, y: float) -> tuple[float, ...]:
+        return (x, height - y)
 
     while index < len(tokens):
         token = tokens[index]
@@ -200,15 +216,15 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
 
         if command == "M":
             x, y = numbers(2)
-            operations.append(f"{flip(x, y)} m")
+            operations.append(("m", flip(x, y)))
             current = start = (x, y)
         elif command == "L":
             x, y = numbers(2)
-            operations.append(f"{flip(x, y)} l")
+            operations.append(("l", flip(x, y)))
             current = (x, y)
         elif command == "C":
             x1, y1, x2, y2, x, y = numbers(6)
-            operations.append(f"{flip(x1, y1)} {flip(x2, y2)} {flip(x, y)} c")
+            operations.append(("c", flip(x1, y1) + flip(x2, y2) + flip(x, y)))
             current = (x, y)
         elif command == "Q":
             # Elevate the quadratic to a cubic.
@@ -216,13 +232,10 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
             x0, y0 = current
             c1 = (x0 + 2.0 / 3.0 * (qx1 - x0), y0 + 2.0 / 3.0 * (qy1 - y0))
             c2 = (qx + 2.0 / 3.0 * (qx1 - qx), qy + 2.0 / 3.0 * (qy1 - qy))
-            operations.append(
-                f"{flip(c1[0], c1[1])} {flip(c2[0], c2[1])} {flip(qx, qy)} c"
-            )
+            operations.append(("c", flip(*c1) + flip(*c2) + flip(qx, qy)))
             current = (qx, qy)
         elif command == "A":
             # Elliptical arc: PDF has no arc operator, so emit cubics.
-            from app.formats.paths import arc_to_cubics
 
             rx, ry, rotation, large, sweep, x, y = numbers(7)
             for control1, control2, end in arc_to_cubics(
@@ -237,16 +250,23 @@ def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
                 y,
             ):
                 operations.append(
-                    f"{flip(control1[0], control1[1])} {flip(control2[0], control2[1])} "
-                    f"{flip(end[0], end[1])} c"
+                    ("c", flip(*control1) + flip(*control2) + flip(*end))
                 )
             current = (x, y)
         elif command == "Z":
-            operations.append("h")
+            operations.append(("h", ()))
             current = start
         else:
             raise PdfError(f"unsupported path command in PDF export: {token!r}")
     return operations
+
+
+def path_to_pdf_ops(path_data: str, height: float) -> list[str]:
+    """Format neutral path commands as PDF content-stream operators."""
+    return [
+        "h" if command == "h" else " ".join(_num(v) for v in values) + f" {command}"
+        for command, values in path_commands(path_data, height)
+    ]
 
 
 def _text_ops(element: VectorObject, height: float) -> list[str] | None:
@@ -263,7 +283,11 @@ def _text_ops(element: VectorObject, height: float) -> list[str] | None:
             f"text object {element.object_id!r} has invalid numeric fields"
         ) from exc
 
-    fill = parse_color(element.style.get("fill")) or DEFAULT_FILL
+    raw_fill = element.style.get("fill")
+    if raw_fill is not None and parse_color(raw_fill) is None:
+        # Explicit fill="none" / transparent means the glyphs are not painted.
+        return None
+    fill = parse_color(raw_fill) or DEFAULT_FILL
     # Escape PDF string delimiters.
     escaped = content.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
     # SVG y is the baseline; PDF y grows upward.
@@ -280,14 +304,14 @@ def _text_ops(element: VectorObject, height: float) -> list[str] | None:
 def _object_path(
     element: VectorObject,
     height: float,
-    transform: tuple[float, ...] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    transform: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
     page: _Page | None = None,
 ) -> list[str] | None:
-    """Build PDF ops for one object: (ops, filled, stroked)."""
-    baked = bake_geometry(element.geometry, transform)  # type: ignore[arg-type]
+    """PDF content-stream operators for one object, or None if it cannot paint."""
+    baked = bake_geometry(element.geometry, transform)
     if baked is None:
         return None
-    _, path_data = baked
+    path_data = baked
     if not path_data:
         return None
 
@@ -350,8 +374,6 @@ def export_pdf(
     height: float | None = None,
 ) -> bytes:
     """Serialize a document as a vector PDF."""
-    from app.export.svg_export import svg_bounding_box
-
     box = svg_bounding_box(document) if width is None or height is None else None
     page_width = float(width if width is not None else (box[2] - box[0] if box else 512.0))
     page_height = float(height if height is not None else (box[3] - box[1] if box else 512.0))

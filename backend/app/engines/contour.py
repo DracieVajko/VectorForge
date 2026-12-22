@@ -33,7 +33,7 @@ def binary_mask(image: Image.Image, threshold: int = 128, invert: bool = False) 
         raise ValueError("threshold must be within 0..255")
     gray = image.convert("L")
     width, height = gray.size
-    data = gray.get_flattened_data()
+    data = gray.tobytes()  # L mode: one byte per pixel
     mask: Mask = []
     for y in range(height):
         row: list[bool] = []
@@ -120,7 +120,7 @@ def background_is_dark(image: Image.Image, sample_ratio: float = 0.04) -> bool:
     gray = image.convert("L")
     width, height = gray.size
     thickness = max(1, int(min(width, height) * sample_ratio))
-    data = gray.get_flattened_data() if hasattr(gray, "get_flattened_data") else gray.tobytes()
+    data = gray.tobytes()
 
     total = 0
     count = 0

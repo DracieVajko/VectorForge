@@ -182,12 +182,17 @@ def write_training_bundle(
             "--dry-run first; the real run needs CUDA and downloads the model."
         ),
     }
+    def write_atomic(path: Path, content: str) -> None:
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(content, encoding="utf-8")
+        temporary.replace(path)
+
     config_path = training_dir / "config.json"
-    config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    write_atomic(config_path, json.dumps(config, indent=2))
     script_path = training_dir / "train_unsloth.py"
-    script_path.write_text(TRAIN_SCRIPT, encoding="utf-8")
+    write_atomic(script_path, TRAIN_SCRIPT)
     requirements_path = training_dir / "requirements.txt"
-    requirements_path.write_text(REQUIREMENTS, encoding="utf-8")
+    write_atomic(requirements_path, REQUIREMENTS)
     return {
         "config": config,
         "config_path": str(config_path),

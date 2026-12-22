@@ -8,7 +8,7 @@ file and run the script below before starting an engine milestone or roughly
 once a month.
 
 ```bash
-backend/.venv/Scripts/python scripts/check_upstream_models.py
+backend/.venv/Scripts/python scripts/tools/check_upstream_models.py
 ```
 
 The script writes `artifacts/upstream_watch.json` and exits 0 even when the

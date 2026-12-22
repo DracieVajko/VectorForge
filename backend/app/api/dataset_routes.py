@@ -14,6 +14,7 @@ from app.api.schemas import (
     DatasetSampleOut,
     DatasetSampleRequest,
     DatasetsResponse,
+    DatasetSummaryOut,
     TrainingRequest,
     TrainingResponse,
 )
@@ -42,7 +43,10 @@ def register_dataset_routes(app: FastAPI, store: DatasetStore) -> None:
 
     @app.get("/api/v1/datasets", response_model=DatasetsResponse)
     def list_datasets() -> DatasetsResponse:
-        return DatasetsResponse(datasets=store.list(), warnings=store.load_warnings)
+        return DatasetsResponse(
+            datasets=[DatasetSummaryOut(**item) for item in store.list()],
+            warnings=store.load_warnings,
+        )
 
     @app.get("/api/v1/datasets/{dataset_id}", response_model=DatasetOut)
     def get_dataset(dataset_id: str) -> DatasetOut:

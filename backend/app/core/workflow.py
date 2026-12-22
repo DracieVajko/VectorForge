@@ -2,8 +2,9 @@
 
 Executes a validated workflow definition (docs/13, docs/15) over registered
 engines. Supports skip, retry, approval gates and cancellation. Nodes are
-executed in a deterministic topological order; each node receives the
-outputs of its upstream dependencies in ``params["inputs"]``.
+executed in a deterministic topological order; each node receives its own
+configuration in ``params`` and the resolved outputs of its upstream
+dependencies in ``EngineContext.inputs``.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ class RunStatus(str, Enum):
 class WorkflowNode:
     id: str
     engine: str
-    inputs: tuple[str, ...] = ()
+    depends_on: tuple[str, ...] = ()
     params: Mapping[str, Any] = field(default_factory=dict)
     approval_required: bool = False
     max_attempts: int = 1
@@ -67,7 +68,7 @@ class WorkflowDefinition:
     mode: str
     nodes: tuple[WorkflowNode, ...]
 
-    def by_id(self) -> dict[str, WorkflowNode]:
+    def nodes_by_id(self) -> dict[str, WorkflowNode]:
         return {node.id: node for node in self.nodes}
 
     def topological_order(self) -> list[str]:
@@ -75,19 +76,19 @@ class WorkflowDefinition:
         known = [node.id for node in self.nodes]
         index = {node_id: i for i, node_id in enumerate(known)}
         deps: dict[str, set[str]] = {
-            node.id: {name for name in node.inputs if name in index} for node in self.nodes
+            node.id: {name for name in node.depends_on if name in index} for node in self.nodes
         }
         dependents: dict[str, set[str]] = {node_id: set() for node_id in known}
         for node_id, node_deps in deps.items():
             for dep in node_deps:
                 dependents[dep].add(node_id)
 
-        ready = sorted((n for n in known if not deps[n]), key=index.get)
+        ready = sorted((n for n in known if not deps[n]), key=lambda node_id: index[node_id])
         order: list[str] = []
         while ready:
             node_id = ready.pop(0)
             order.append(node_id)
-            for dependent in sorted(dependents[node_id], key=index.get):
+            for dependent in sorted(dependents[node_id], key=lambda name: index[name]):
                 deps[dependent].discard(node_id)
                 if not deps[dependent]:
                     ready.append(dependent)
@@ -123,8 +124,10 @@ def parse_workflow(data: Mapping[str, Any]) -> WorkflowDefinition:
         if not isinstance(engine, str) or not engine:
             raise WorkflowValidationError(f"node {node_id!r} needs a non-empty 'engine'")
 
-        inputs_raw = raw.get("inputs", [])
-        if not isinstance(inputs_raw, list) or not all(isinstance(i, str) for i in inputs_raw):
+        # Wire format keeps the historical "inputs" key; the model calls the
+        # dependency ids ``depends_on`` to distinguish them from resolved results.
+        depends_raw = raw.get("inputs", [])
+        if not isinstance(depends_raw, list) or not all(isinstance(i, str) for i in depends_raw):
             raise WorkflowValidationError(f"node {node_id!r} 'inputs' must be a list of strings")
 
         params = raw.get("params", {})
@@ -145,7 +148,7 @@ def parse_workflow(data: Mapping[str, Any]) -> WorkflowDefinition:
             WorkflowNode(
                 id=node_id,
                 engine=engine,
-                inputs=tuple(inputs_raw),
+                depends_on=tuple(depends_raw),
                 params=dict(params),
                 approval_required=bool(raw.get("approval_required", False)),
                 max_attempts=attempts,
@@ -213,7 +216,7 @@ class WorkflowEngine:
         job_id = job_id or f"job-{uuid.uuid4().hex}"
         sources = dict(source_inputs or {})
         skip_set = set(skip)
-        nodes = definition.by_id()
+        nodes = definition.nodes_by_id()
         node_runs = {node_id: NodeRun(node_id=node_id) for node_id in nodes}
         outputs: dict[str, EngineResult] = {}
         token = cancel or CancellationToken()
@@ -267,7 +270,7 @@ class WorkflowEngine:
 
             resolved: dict[str, EngineResult] = {}
             blocked = False
-            for name in node.inputs:
+            for name in node.depends_on:
                 if name in outputs:
                     resolved[name] = outputs[name]
                 elif name in sources:
@@ -332,7 +335,7 @@ class WorkflowEngine:
                 project_id=project_id,
                 job_id=job_id,
                 node_id=node.id,
-                input_asset_id=node.inputs[0] if node.inputs else node.id,
+                input_asset_id=node.depends_on[0] if node.depends_on else node.id,
                 inputs=resolved,
                 cancellation=token,
             )

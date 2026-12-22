@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -90,7 +91,8 @@ def dominant_colors(image: Image.Image, count: int = 5) -> list[tuple[str, float
 
     results: list[tuple[str, float]] = []
     for index, amount in Counter(quantized.get_flattened_data()).most_common(count):
-        r, g, b = palette[index * 3 : index * 3 + 3]
+        offset = cast(int, index) * 3
+        r, g, b = palette[offset : offset + 3]
         results.append((f"#{r:02x}{g:02x}{b:02x}", amount / total))
     return results
 
@@ -105,7 +107,7 @@ def preprocess_for_tracing(image: Image.Image, max_side: int = TRACING_MAX_SIDE)
         scale = max_side / longest
         processed = processed.resize(
             (max(1, round(processed.width * scale)), max(1, round(processed.height * scale))),
-            Image.LANCZOS,
+            Image.Resampling.LANCZOS,
         )
     return ImageOps.autocontrast(processed)
 
@@ -129,7 +131,7 @@ def preprocess_color(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Im
         scale = max_side / longest
         processed = processed.resize(
             (max(1, round(processed.width * scale)), max(1, round(processed.height * scale))),
-            Image.LANCZOS,
+            Image.Resampling.LANCZOS,
         )
     elif longest < MIN_TRACE_SIDE:
         # Nearest keeps the exact source colours: LANCZOS invents grey edge
@@ -138,6 +140,6 @@ def preprocess_color(image: Image.Image, max_side: int = TRACING_MAX_SIDE) -> Im
         scale = min(4.0, MIN_TRACE_SIDE / longest)
         processed = processed.resize(
             (round(processed.width * scale), round(processed.height * scale)),
-            Image.NEAREST,
+            Image.Resampling.NEAREST,
         )
     return processed

@@ -1,16 +1,23 @@
 # VectorForge
 
-**Intelligent Vector Reconstruction Studio** — AI-assisted raster-to-vector reconstruction, geometric refinement, interactive annotation and brand-manual generation.
+[![CI](https://github.com/DracieVajko/VectorForge/actions/workflows/ci.yml/badge.svg)](https://github.com/DracieVajko/VectorForge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Intelligent Vector Reconstruction Studio** — local-first, AI-assisted raster-to-vector reconstruction: a deterministic Rust geometry core, Python orchestration, human-in-the-loop annotation, persistent workflow jobs and validated SVG/PDF/EPS output, wrapped in a native Tauri 2 desktop workspace.
 
 > Working title. A same-named GitHub project with similar focus exists; the brand name must be checked before any public release.
+
+[![VectorForge UI showcase](docs/media/showcase.gif)](docs/UI_SHOWCASE.md)
+
+*Animated tour of the workspace, annotation editor, Settings, Model Center, Jobs, Dataset Studio and reconstruction output — see [UI & output showcase](docs/UI_SHOWCASE.md) for details.*
 
 ## Status
 
 - **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
 - **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
-- **Verification:** 571 backend tests, Rust unit tests, 35 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
-- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/check_upstream_models.py` to refresh their status.
+- **Verification:** 608 backend tests, Rust unit tests, 46 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
+- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/tools/check_upstream_models.py` to refresh their status.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
 
@@ -37,18 +44,31 @@ Key properties:
 
 ```
 VectorForge/
-├── docs/archive/app.txt    # Original product brief (historical context)
-├── docs/                   # Specification pack (01–17) and implementation notes
-├── apps/desktop/           # Tauri 2 + React + TypeScript UI
+├── docs/                   # Product/specification pack, install and verification notes
+├── docs/media/             # UI screenshots and the animated showcase
+├── apps/desktop/           # Tauri 2 + React + TypeScript desktop UI
 ├── backend/                # Python FastAPI sidecar (orchestration, engines, providers)
-├── native/                 # Rust native core (geometry, SVG, tracing CLI)
+├── native/                 # Rust workspace (geometry core, SVG core, geometry CLI)
 ├── shared/                 # Cross-language schemas and contracts
-├── scripts/                # Verification, comparison and corpus tooling
+├── scripts/                # 22-suite verification gate, fuzzing and tooling
 ├── testdata/               # 13-image sample corpus and expected outputs
 ├── tests/                  # Reserved for cross-module tests (suites live in backend/tests and native/)
-├── packaging/              # Installer notes (NSIS/MSI, AppImage/DEB, DMG)
+├── packaging/              # Installer strategy and CI bundling notes
 └── .github/workflows/      # CI for Windows, Linux and macOS
 ```
+
+### Component guides
+
+| Component | Guide | What lives there |
+|---|---|---|
+| Desktop UI | [`apps/desktop/README.md`](apps/desktop/README.md) | Tauri shell, React workspace, tool rail, dialogs, API client |
+| Python sidecar | [`backend/README.md`](backend/README.md) | FastAPI routes, reconstruction engines, jobs, projects, datasets, models |
+| Native core | [`native/README.md`](native/README.md) | Rust geometry primitives, SVG reconstruction and the `vectorforge` CLI |
+| Shared contracts | [`shared/README.md`](shared/README.md) | VFD manifest schema and workflow example |
+| Verification tooling | [`scripts/README.md`](scripts/README.md) | 22-suite `debug_all.py` gate, benchmarks, fuzz probes, OpenAPI/lock tooling |
+| Packaging | [`packaging/README.md`](packaging/README.md) | Installer formats, bundled executables, CI release flow |
+| UI & output showcase | [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md) | Every UI surface and generated output, with screenshots |
+| Tests | [`tests/README.md`](tests/README.md) | Where the test suites live and how to run them |
 
 ## Reading order
 
@@ -67,7 +87,7 @@ python -m venv .venv
 .venv\Scripts\activate      # Windows
 # Reproducible install (the exact versions used for frozen builds):
 pip install -c requirements.lock -e ".[dev]"
-uvicorn app.main:app --port 8765
+uvicorn --factory app.main:create_app --port 8765
 ```
 
 The sidecar binds to `127.0.0.1` and protects `/api/*` with a per-session bearer token. In the installed desktop app the Tauri shell starts the sidecar and passes both values to the UI automatically. For development (running the backend and Vite separately), set the same token on both sides:
@@ -80,6 +100,8 @@ VITE_SIDECAR_TOKEN=dev-token-change-me-0123456789
 ```
 
 Tests: `python -m pytest` (backend), `cargo test` (native), `npm test` and `npm run build` (desktop UI), `python scripts/debug_all.py` (all 22 suites).
+
+Component-level install, build and test instructions live in the [component guides](#component-guides); the full install walkthrough is in [`docs/INSTALL.md`](docs/INSTALL.md).
 
 Desktop UI (Node 22.19+; Vitest 5 / Undici 8 require it):
 
@@ -107,7 +129,7 @@ to exercise the import, preprocessing, contour, OCR and font-matching pipelines.
 See `testdata/samples/README.md`.
 
 Open `testdata/comparison/index.html` (rebuild with
-`backend/.venv/Scripts/python scripts/build_comparison.py`) for a four-column
+`backend/.venv/Scripts/python scripts/checks/build_comparison.py`) for a four-column
 preview of every sample: source, outline, filled mono and colour.
 
 ## Reconstruction quality
@@ -166,3 +188,21 @@ version:
 MIT (see [`LICENSE`](LICENSE)). Model weights are never bundled and keep their
 own upstream licenses, recorded in each catalog manifest; downloaded content is
 not covered by the project license.
+
+## Showcase
+
+The animated tour at the top is [`docs/media/showcase.gif`](docs/media/showcase.gif)
+(1.2 MB, built from real screenshots of the desktop renderer connected to the
+local sidecar). Full-size captures and the documentation of every UI surface
+and output format are in [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).
+
+| Guided workspace | Annotation & intent |
+|---|---|
+| ![Guided workspace](docs/media/screenshots/workspace.png) | ![Annotation editor](docs/media/screenshots/annotation.png) |
+| **Model Center** | **Workflow jobs** |
+| ![Model Center](docs/media/screenshots/model-center.png) | ![Workflow Jobs](docs/media/screenshots/jobs.png) |
+| **Dataset Studio** | **Source vs reconstructed output** |
+| ![Dataset Studio](docs/media/screenshots/datasets.png) | ![Source vs reconstructed vector](docs/media/screenshots/output-reconstruction.png) |
+
+Screenshots use demo catalog, dataset and job entries in an isolated local
+data directory; model weights are never bundled and no user data is shown.

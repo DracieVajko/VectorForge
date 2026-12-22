@@ -25,6 +25,34 @@ def _extra(data: Mapping[str, Any], known: set[str]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if k not in known}
 
 
+def _optional_str(value: Any, name: str) -> str | None:
+    """Optional string field: raw JSON must not leak into a str|None slot."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise DocumentError(f"{name} must be a string or null, got {type(value).__name__}")
+    return value
+
+
+def _optional_float(value: Any, name: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise DocumentError(f"{name} must be a number or null, got {type(value).__name__}")
+    return float(value)
+
+
+def _transform(value: Any) -> tuple[float, ...]:
+    """The affine matrix must be exactly six numbers."""
+    try:
+        matrix = tuple(float(v) for v in (value or [1, 0, 0, 1, 0, 0]))
+    except (TypeError, ValueError) as exc:
+        raise DocumentError(f"transform must be six numbers: {exc}") from exc
+    if len(matrix) != 6:
+        raise DocumentError(f"transform must have 6 values, got {len(matrix)}")
+    return matrix
+
+
 def _collection(data: Mapping[str, Any], key: str) -> list[Any]:
     """A project member that must be a list (a .vfd archive is untrusted)."""
     value = data.get(key, [])
@@ -108,15 +136,15 @@ class VectorObject:
                 object_id=str(data["object_id"]),
                 type=str(data["type"]),
                 name=str(data.get("name", "")),
-                parent_id=data.get("parent_id"),
+                parent_id=_optional_str(data.get("parent_id"), "parent_id"),
                 geometry=dict(data.get("geometry", {})),
                 style=dict(data.get("style", {})),
-                transform=tuple(float(v) for v in data.get("transform", [1, 0, 0, 1, 0, 0])),
+                transform=_transform(data.get("transform")),
                 z_index=int(data.get("z_index", 0)),
                 locked=bool(data.get("locked", False)),
                 visible=bool(data.get("visible", True)),
-                source_region_id=data.get("source_region_id"),
-                confidence=data.get("confidence"),
+                source_region_id=_optional_str(data.get("source_region_id"), "source_region_id"),
+                confidence=_optional_float(data.get("confidence"), "confidence"),
                 provenance=dict(data.get("provenance", {})),
                 extra=_extra(data, _known_fields(cls)),
             )

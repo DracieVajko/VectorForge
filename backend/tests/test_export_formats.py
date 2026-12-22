@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -118,10 +119,10 @@ class TestBaking:
 
     def test_bake_geometry_kinds(self) -> None:
         identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        assert bake_geometry({"type": "circle", "r": 1}, identity)[0] == "path"
-        assert bake_geometry({"type": "rect", "width": 1, "height": 1}, identity)[0] == "path"
-        assert bake_geometry({"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]]}, identity)[0] == "path"
-        assert bake_geometry({"type": "path", "commands": [{"cmd": "M", "x": 0, "y": 0}]}, identity)[0] == "path"
+        assert bake_geometry({"type": "circle", "r": 1}, identity) is not None
+        assert bake_geometry({"type": "rect", "width": 1, "height": 1}, identity) is not None
+        assert bake_geometry({"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]]}, identity) is not None
+        assert bake_geometry({"type": "path", "commands": [{"cmd": "M", "x": 0, "y": 0}]}, identity) is not None
 
     def test_bake_geometry_unknown_returns_none(self) -> None:
         assert bake_geometry({"type": "unknown"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) is None
@@ -130,13 +131,68 @@ class TestBaking:
         geometry = {"type": "path", "d": "M 0 0 L 10 0 Z"}
         baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 5.0, 5.0))
         assert baked is not None
-        assert baked[1] == "M 5 5 L 15 5 Z"
+        assert baked == "M 5 5 L 15 5 Z"
 
     def test_raw_path_data_identity_is_preserved(self) -> None:
         geometry = {"type": "path", "d": "M 0 0 C 1 2 3 4 5 6 Z"}
         baked = bake_geometry(geometry, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
         assert baked is not None
-        assert baked[1] == "M 0 0 C 1 2 3 4 5 6 Z"
+        assert baked == "M 0 0 C 1 2 3 4 5 6 Z"
+
+    def test_relative_path_commands_are_resolved(self) -> None:
+        identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        baked = bake_geometry({"type": "path", "d": "m 10 10 l 5 0 c 1 0 2 0 3 0"}, identity)
+        assert baked is not None
+        assert baked == "M 10 10 L 15 10 C 16 10 17 10 18 10"
+
+    def test_relative_moveto_keeps_implicit_lineto_relative(self) -> None:
+        baked = bake_geometry(
+            {"type": "path", "d": "m 5 5 2 0 3 0"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        )
+        assert baked is not None
+        assert baked == "M 5 5 L 7 5 L 10 5"
+
+    def test_horizontal_and_vertical_commands(self) -> None:
+        baked = bake_geometry(
+            {"type": "path", "d": "M 10 10 H 20 V 30 h -5 v 5"},
+            (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+        assert baked is not None
+        assert baked == "M 10 10 L 20 10 L 20 30 L 15 30 L 15 35"
+
+    def test_smooth_curves_reflect_the_previous_control_point(self) -> None:
+        identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        cubic = bake_geometry({"type": "path", "d": "M 0 0 C 1 1 2 2 3 3 S 4 4 5 5"}, identity)
+        assert cubic is not None
+        assert cubic == "M 0 0 C 1 1 2 2 3 3 C 4 4 4 4 5 5"
+        quad = bake_geometry({"type": "path", "d": "M 0 0 Q 2 2 4 0 T 8 0"}, identity)
+        assert quad is not None
+        assert quad == "M 0 0 Q 2 2 4 0 Q 6 -2 8 0"
+
+    def test_truncated_path_data_returns_none_instead_of_hanging(self) -> None:
+        result: list = []
+        worker = threading.Thread(
+            target=lambda: result.append(
+                bake_geometry({"type": "path", "d": "M 0 0 L 5"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+            ),
+            daemon=True,
+        )
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), "baking a truncated path must terminate"
+        assert result == [None]
+
+    def test_unsupported_path_command_returns_none(self) -> None:
+        assert (
+            bake_geometry({"type": "path", "d": "M 0 0 X 1 1"}, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+            is None
+        )
+
+    def test_raw_path_bounds_include_the_transform(self) -> None:
+        bounds = geometry_bounds(
+            {"type": "path", "d": "M 0 0 L 10 10"}, (1.0, 0.0, 0.0, 1.0, 100.0, 100.0)
+        )
+        assert bounds == (100.0, 100.0, 110.0, 110.0)
 
 
 class TestSvgProfiles:
@@ -313,6 +369,19 @@ class TestPdfOps:
     def test_moveto_is_y_flipped(self) -> None:
         assert path_to_pdf_ops("M 0 0", 100.0) == ["0 100 m"]
 
+    def test_neutral_commands_are_shared_by_the_writers(self) -> None:
+        from app.export.pdf import path_commands
+
+        assert path_commands("M 0 0 L 10 0", 100.0) == [
+            ("m", (0.0, 100.0)),
+            ("l", (10.0, 100.0)),
+        ]
+        assert path_commands("M 0 0 C 1 2 3 4 5 6 Z", 10.0) == [
+            ("m", (0.0, 10.0)),
+            ("c", (1.0, 8.0, 3.0, 6.0, 5.0, 4.0)),
+            ("h", ()),
+        ]
+
     def test_lineto_and_close(self) -> None:
         ops = path_to_pdf_ops("M 0 0 L 10 0 Z", 100.0)
         assert ops == ["0 100 m", "10 100 l", "h"]
@@ -350,6 +419,25 @@ class TestPdfExport:
     def test_pdf_uses_document_bounds_when_size_omitted(self) -> None:
         data = export_pdf(doc_with(circle_obj()))
         assert b"/MediaBox [0 0 40 40]" in data
+
+    def test_pdf_draws_text_with_the_default_fill(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            geometry={"type": "text", "x": 10, "y": 20, "content": "Hi"},
+        )
+        data = export_pdf(doc_with(text), width=100, height=100)
+        assert b"(Hi) Tj" in data
+
+    def test_pdf_skips_text_with_explicit_no_fill(self) -> None:
+        text = VectorObject(
+            object_id="t1",
+            type="text",
+            geometry={"type": "text", "x": 10, "y": 20, "content": "Hi"},
+            style={"fill": "none"},
+        )
+        data = export_pdf(doc_with(text), width=100, height=100)
+        assert b"(Hi) Tj" not in data
 
     def test_pdf_uses_even_odd_fill_for_compound_paths(self) -> None:
         data = export_pdf(doc_with(ring_obj()), width=100, height=100)
@@ -498,3 +586,38 @@ class TestPdfGradients:
         assert gradient is not None
         assert gradient.get("id") == "ramp"
         assert len(gradient) == 3
+
+
+class TestExportBoundary:
+    """export_document is the only place the writer shapes are normalized."""
+
+    def test_every_format_returns_bytes_and_its_media_type(self) -> None:
+        from app.export import MEDIA_TYPES, export_document
+
+        document = doc_with(circle_obj())
+        for fmt, media_type in MEDIA_TYPES.items():
+            content, returned = export_document(document, fmt, width=100.0, height=100.0)
+            assert isinstance(content, bytes) and content
+            assert returned == media_type
+        assert export_document(document, "svg", width=100.0, height=100.0)[0].startswith(b"<svg")
+        assert export_document(document, "pdf", width=100.0, height=100.0)[0].startswith(b"%PDF")
+        assert export_document(document, "eps", width=100.0, height=100.0)[0].startswith(b"%!PS")
+
+    def test_unknown_format_raises_export_error(self) -> None:
+        from app.export import export_document
+
+        with pytest.raises(ExportError):
+            export_document(doc_with(circle_obj()), "dwg")
+
+    def test_unknown_profile_raises_export_error(self) -> None:
+        from app.export import export_document
+
+        with pytest.raises(ExportError):
+            export_document(doc_with(circle_obj()), "svg", profile="bogus")
+
+    def test_fractional_page_size_is_accepted_everywhere(self) -> None:
+        from app.export import export_document
+
+        for fmt in ("svg", "pdf", "eps"):
+            content, _ = export_document(doc_with(circle_obj()), fmt, width=100.5, height=80.25)
+            assert content

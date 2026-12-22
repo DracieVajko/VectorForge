@@ -8,7 +8,7 @@
  *
  * Types are generated from the backend OpenAPI schema, never maintained by
  * hand:
- *   backend/.venv/Scripts/python scripts/export_openapi.py
+ *   backend/.venv/Scripts/python scripts/tools/export_openapi.py
  *   npx openapi-typescript openapi.json -o src/services/api-types.ts
  */
 import { invoke } from "@tauri-apps/api/core";

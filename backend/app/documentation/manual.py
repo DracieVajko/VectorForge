@@ -9,11 +9,10 @@ user to fill in - the generator never invents brand strategy or history.
 from __future__ import annotations
 
 import html
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from io import BytesIO
 
 from app.formats.paths import path_numbers
+from app.formats.svg import SvgError, local_name, parse_svg
 
 
 class ManualError(Exception):
@@ -76,10 +75,6 @@ class GridSpec:
         return self.unit * self.clear_space_units
 
 
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
 def _numbers(value: str | None) -> list[float]:
     return path_numbers(value or "")
 
@@ -101,11 +96,10 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
     found.
     """
     try:
-        raw = svg.encode("utf-8")
-        if b"<!doctype" in raw.lower():
-            raise ManualError("DOCTYPE declarations are not allowed (entity expansion risk)")
-        root = ET.parse(BytesIO(raw)).getroot()  # nosec B314 - DOCTYPE rejected above
-    except ET.ParseError as exc:
+        # The hardened formats/svg boundary: size and element limits, DOCTYPE
+        # and entity rejection, attribute sanitizing.
+        root = parse_svg(svg).root
+    except SvgError as exc:
         raise ManualError(f"invalid SVG: {exc}") from exc
 
     xs: list[float] = []
@@ -116,7 +110,7 @@ def svg_bounding_box(svg: str) -> tuple[float, float, float, float] | None:
         ys.append(y)
 
     for element in root.iter():
-        name = _local_name(element.tag)
+        name = local_name(element.tag)
         attrs = element.attrib
         if name == "circle":
             cx, cy, r = _attr_number(attrs, "cx"), _attr_number(attrs, "cy"), _attr_number(attrs, "r")

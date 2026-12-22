@@ -11,8 +11,9 @@ from __future__ import annotations
 import math
 import re
 
-IDENTITY: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-Transform = tuple[float, ...]
+# The one canonical affine matrix type: (a, b, c, d, e, f).
+Transform = tuple[float, float, float, float, float, float]
+IDENTITY: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 _TRANSFORM_RE = re.compile(r"([a-zA-Z]+)\s*\(([^)]*)\)")
 
@@ -46,7 +47,7 @@ def _arguments(raw: str) -> list[float]:
 def _single_transform(name: str, args: list[float]) -> Transform:
     match name:
         case "matrix" if len(args) == 6:
-            return tuple(args)
+            return (args[0], args[1], args[2], args[3], args[4], args[5])
         case "translate" if len(args) in (1, 2):
             return (1.0, 0.0, 0.0, 1.0, args[0], args[1] if len(args) == 2 else 0.0)
         case "scale" if len(args) in (1, 2):

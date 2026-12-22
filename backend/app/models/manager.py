@@ -166,7 +166,9 @@ class ModelManager:
     def _save_index(self, models: dict[str, dict]) -> None:
         self.models_dir.mkdir(parents=True, exist_ok=True)
         payload = json.dumps({"models": models}, ensure_ascii=False, indent=2, sort_keys=True)
-        self._index_path.write_text(payload, encoding="utf-8")
+        temporary = self._index_path.with_name(self._index_path.name + ".tmp")
+        temporary.write_text(payload, encoding="utf-8")
+        temporary.replace(self._index_path)
 
     # -- queries -------------------------------------------------------
 

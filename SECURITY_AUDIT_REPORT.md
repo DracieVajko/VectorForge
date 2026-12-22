@@ -1,6 +1,6 @@
 # Security Audit Report
 
-Date: 2026-12-20
+Date: 2026-12-20 (revalidated 2026-12-22)
 Scope: `D:\AI\Projekty\VectorForge` (branch `overnight/hardening`)
 Mode: local, static, read-only against source; no active exploitation, no external uploads.
 
@@ -25,8 +25,8 @@ Remediation applied after the initial pass:
 
 | Tool | Version | Scope | Result |
 |---|---|---|---|
-| Gitleaks | 8.30.1 | working tree + 107 commits | no leaks |
-| Semgrep | 1.x (p/python, p/rust, p/typescript, p/secrets) | 154 files, 272 rules | 3 findings, all reviewed as mitigated/false positive |
+| Gitleaks | 8.30.1 | working tree + 144 commits (revalidated 2026-12-22) | no leaks |
+| Semgrep | 1.x (p/python, p/rust, p/typescript, p/secrets) | 158 files, 272 rules (revalidated 2026-12-22) | 1 finding, reviewed false positive |
 | OSV-Scanner | 2.7.1 | npm lock, src-tauri Cargo.lock, native Cargo.lock | 1 advisory (chrono unmaintained, accepted in SECURITY.md) |
 | cargo-audit | 0.23.0 | `native/Cargo.lock` (14 deps) | 0 vulnerabilities |
 | Trivy (secret) | 0.77.0 | repo, dev dirs excluded | 0 secrets |
@@ -122,3 +122,39 @@ Commands run from the repository root; raw JSON results in
 1. Keep OSV-Scanner (and Trivy where its DB is available) as the dependency
    gate in CI.
 2. Re-check the `chrono` advisory on each Tauri upgrade.
+
+## I. Revalidation 2026-12-22
+
+Re-ran the static security stack and a browser accessibility audit on the
+current branch:
+
+- **Gitleaks 8.30.1** (`detect --source . --redact`): 144 commits scanned,
+  0 leaks.
+- **Semgrep** (`p/python`, `p/rust`, `p/typescript`, `p/secrets`, 272 rules,
+  158 files): 1 finding, `dangerous-subprocess-use-tainted-env-args` at
+  `scripts/tools/smoke_sidecar.py:83`. Reviewed false positive: `Popen` is
+  called with a single validated executable path in an argv list (no shell);
+  the environment only adds fixed `VECTORFORGE_*` values. Left unchanged.
+- **OSV-Scanner** (`scan source -r`): 1 advisory, `chrono 0.4.45`
+  (RUSTSEC-2026-0543), already accepted in `SECURITY.md`; no fixed release.
+- **cargo-audit** (`native/`): 0 vulnerabilities.
+- **Trivy 0.77.0** (`--scanners vuln,secret,misconfig`, package-lock,
+  src-tauri Cargo.lock, native Cargo.lock): 0 vulnerabilities, 0 secrets,
+  0 misconfigurations.
+- **Desloppify security smells**: `curved_text.py:24` and
+  `reconstruct.py:221` (B406) were reviewed as false positives
+  (`xml.sax.saxutils.escape` writes SVG/XML output); `scripts/fuzz/fuzz_probe4.py:166`
+  (B311) is a seeded deterministic geometry probe, not a security RNG. The
+  real `B101` assert in `curved_text.py` was replaced with an explicit
+  `OSError` in `0b435b6`.
+- **UI accessibility (Playwright + axe-core)**: built renderer served locally
+  and audited at 375, 768, 1280 and 1920 px, plus the open Settings dialog.
+  Initial run found 22 contrast nodes and 4 label-in-name nodes; fixed in
+  `fa0e44c` (text tokens, primary button fill, layer row accessible names,
+  1:1 zoom label, settings level hint opacity). Re-run: **0 axe violations**
+  at all widths, no horizontal overflow, and tool selection/settings
+  open-close/mode toggle/layer visibility interactions passed. Sidecar was
+  intentionally offline, so backend API flows were not part of this UI pass.
+- **Storage hygiene**: model index and generated training artifacts now use
+  same-directory temp file + replace (`0806992`), matching other stores.
+

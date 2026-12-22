@@ -487,7 +487,8 @@ def unwrap_arc(
     strip = Image.new(image.mode, (width, height), background)
     source = image.load()
     target = strip.load()
-    assert source is not None and target is not None
+    if source is None or target is None:
+        raise OSError("image pixel access is unavailable")
     image_width, image_height = image.size
     angle_start = sample_start if direction == "increasing" else sample_end
     angle_span = sample_span if direction == "increasing" else -sample_span

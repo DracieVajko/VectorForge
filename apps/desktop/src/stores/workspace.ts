@@ -1,7 +1,19 @@
 import { create } from "zustand";
 
 export type WorkflowMode = "autopilot" | "guided" | "interactive" | "expert";
-export type Tool = "select" | "move" | "pan";
+export type Tool =
+  | "select"
+  | "node"
+  | "pen"
+  | "brush"
+  | "lasso"
+  | "shape"
+  | "text"
+  | "eyedropper"
+  | "zoom"
+  | "measure"
+  | "move"
+  | "pan";
 
 /** One drawable layer. `svg` is a full-canvas SVG document for that shape. */
 export interface Shape {

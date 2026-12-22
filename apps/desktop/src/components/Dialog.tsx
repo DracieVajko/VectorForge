@@ -11,9 +11,9 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Modal dialog with backdrop, Escape handling, scrollable body and a focus
- * trap: focus moves into the dialog on open, cycles inside it with Tab and
- * returns to the element that opened it on close.
+ * Modal dialog with animated backdrop, Escape handling, scrollable body and
+ * a focus trap: focus moves into the dialog on open, cycles inside it with
+ * Tab and returns to the element that opened it on close.
  */
 export default function Dialog({ title, onClose, children, wide }: DialogProps) {
   const titleId = useId();
@@ -59,7 +59,7 @@ export default function Dialog({ title, onClose, children, wide }: DialogProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      className="vf-dialog-backdrop"
       onClick={onClose}
       role="presentation"
     >
@@ -69,24 +69,23 @@ export default function Dialog({ title, onClose, children, wide }: DialogProps) 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`flex max-h-[85vh] flex-col overflow-hidden rounded-lg border border-[var(--vf-border)] bg-[var(--vf-panel)] shadow-2xl focus:outline-none ${
-          wide ? "w-full max-w-4xl" : "w-full max-w-xl"
-        }`}
+        data-wide={wide ? "true" : "false"}
+        className="vf-dialog focus:outline-none"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b border-[var(--vf-border)] px-4 py-3">
-          <h2 id={titleId} className="text-sm font-semibold">
+        <header className="vf-dialog-head">
+          <h2 id={titleId} className="vf-dialog-title">
             {title}
           </h2>
           <button
             onClick={onClose}
-            className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:bg-white/10 hover:text-[var(--vf-text)]"
+            className="vf-icon-btn hover:bg-[var(--vf-panel-3)]"
             aria-label="Close dialog"
           >
             ✕
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="vf-dialog-body vf-scroll">{children}</div>
       </div>
     </div>
   );

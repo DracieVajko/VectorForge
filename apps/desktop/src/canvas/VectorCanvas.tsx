@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reconstructImage } from "../services/api";
 import { useWorkspace, type Shape } from "../stores/workspace";
+import { showToast } from "../stores/toast";
 import { boundsOfSvg } from "./bounds";
 import { composeScene } from "./scene";
 import { sanitizeSvgMarkup } from "./svgImport";
+import { TOOL_DEFS } from "./tools";
 
 const RASTER_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
@@ -123,6 +125,7 @@ export default function VectorCanvas() {
 
   function downloadSvg() {
     downloadBlob(new Blob([exportSource()], { type: "image/svg+xml" }), "vectorforge.svg");
+    showToast("Exported SVG");
   }
 
   async function downloadPng() {
@@ -131,6 +134,7 @@ export default function VectorCanvas() {
     try {
       const blob = await svgToPng(exportSource(), width, height);
       downloadBlob(blob, "vectorforge.png");
+      showToast("Exported PNG");
     } catch (err) {
       setError(err instanceof Error ? err.message : "PNG export failed.");
     } finally {
@@ -152,9 +156,40 @@ export default function VectorCanvas() {
     return () => node.removeEventListener("wheel", onWheel);
   }, [zoomBy]);
 
+  // Editor tool shortcuts (V/N/P/B/L/R/T/I/Z/U/M/H), ignored while typing.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      const toolDef = TOOL_DEFS.find(
+        (def) => def.shortcut.toLowerCase() === event.key.toLowerCase(),
+      );
+      if (!toolDef) return;
+      event.preventDefault();
+      setTool(toolDef.id);
+      showToast(`Tool: ${toolDef.label}`);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setTool]);
+
   const pointerDown = useCallback(
     (event: React.PointerEvent, shapeId?: string) => {
       const isPan = tool === "pan" || event.button === 1 || event.altKey;
+      if (tool === "zoom" && !isPan && event.button === 0) {
+        const rect = surface.current?.getBoundingClientRect();
+        if (rect) {
+          zoomBy(event.shiftKey ? 1 / 1.25 : 1.25, {
+            x: event.clientX - rect.left,
+            y: event.clientY - rect.top,
+          });
+        }
+        return;
+      }
       if (isPan) {
         drag.current = { kind: "pan", startX: event.clientX, startY: event.clientY };
         setTool("pan");
@@ -168,7 +203,7 @@ export default function VectorCanvas() {
       }
       (event.target as Element).setPointerCapture?.(event.pointerId);
     },
-    [tool, shapes, select, setTool],
+    [tool, shapes, select, setTool, zoomBy],
   );
 
   const pointerMove = useCallback(
@@ -227,6 +262,7 @@ export default function VectorCanvas() {
       setShapes(layers, w, h);
       setStats(`Imported SVG · ${layers.length} layers`);
       setError(null);
+      showToast(`SVG imported · ${layers.length} layers`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import the SVG file.");
     }
@@ -346,6 +382,7 @@ export default function VectorCanvas() {
         .map(([key, value]) => `${key} ${value}`)
         .join(", ");
       setStats(`${result.contour_count} contours · ${result.width}×${result.height} · ${summary}`);
+      showToast(`Traced ${layers.length} layers`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reconstruction failed.");
     } finally {
@@ -364,8 +401,11 @@ export default function VectorCanvas() {
   const visible = shapes.filter((s) => s.visible);
   const bounds = new Map(shapes.map((shape) => [shape.id, boundsOfSvg(shape.svg)]));
 
+  const activeTool = TOOL_DEFS.find((def) => def.id === tool) ?? TOOL_DEFS[0];
+  const cursorMode = tool === "pan" ? "grab" : tool === "move" ? "move" : tool === "select" || tool === "node" ? "default" : "crosshair";
+
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col bg-[#0b0e13]">
+    <main className="vf-stage">
       <input ref={vectorInput} type="file" accept=".svg,image/svg+xml" className="hidden" onChange={onSvgChange} />
       <input
         ref={rasterInput}
@@ -376,40 +416,39 @@ export default function VectorCanvas() {
       />
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--vf-border)] bg-[var(--vf-panel)] px-3 py-1.5">
-        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
-          {(["select", "move", "pan"] as const).map((name) => (
-            <button
-              key={name}
-              onClick={() => setTool(name)}
-              aria-pressed={tool === name}
-              className={`rounded px-2 py-1 text-xs capitalize ${
-                tool === name ? "bg-[var(--vf-accent)] text-white" : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
-              }`}
-              title={`${name} tool`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
-          <button onClick={() => zoomBy(1 / 1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom out" aria-label="Zoom out">
+      <div className="vf-toolbar">
+        <div className="vf-seg">
+          <button
+            onClick={() => zoomBy(1 / 1.25)}
+            className="vf-seg-btn"
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
             −
           </button>
-          <span className="w-12 text-center text-xs tabular-nums text-[var(--vf-muted)]">{zoomPercent}%</span>
-          <button onClick={() => zoomBy(1.25)} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Zoom in" aria-label="Zoom in">
+          <span className="vf-count w-11 text-center text-[10.5px]">{zoomPercent}%</span>
+          <button
+            onClick={() => zoomBy(1.25)}
+            className="vf-seg-btn"
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
             +
           </button>
-          <button onClick={fit} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Fit to view">
+          <button onClick={fit} className="vf-seg-btn" title="Fit to view">
             Fit
           </button>
-          <button onClick={resetView} className="rounded px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]" title="Reset zoom and pan" aria-label="Reset zoom and pan">
+          <button
+            onClick={resetView}
+            className="vf-seg-btn"
+            title="Reset zoom and pan"
+            aria-label="Reset zoom and pan"
+          >
             1:1
           </button>
         </div>
 
-        <div className="flex items-center gap-0.5 rounded border border-[var(--vf-border)] p-0.5">
+        <div className="vf-seg" role="group" aria-label="Render mode">
           {(
             [
               ["outline", "outline"],
@@ -419,13 +458,12 @@ export default function VectorCanvas() {
           ).map(([value, label]) => (
             <button
               key={value}
-              onClick={() => setRenderMode(value)}
+              onClick={() => {
+                setRenderMode(value);
+                showToast(`Render: ${label}`);
+              }}
               aria-pressed={renderMode === value}
-              className={`rounded px-2 py-1 text-xs capitalize ${
-                renderMode === value
-                  ? "bg-[var(--vf-accent)] text-white"
-                  : "text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
-              }`}
+              className="vf-seg-btn capitalize"
               title={
                 value === "outline"
                   ? "Stroke every contour"
@@ -441,7 +479,7 @@ export default function VectorCanvas() {
 
         {renderMode === "color" && (
           <label
-            className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]"
+            className="vf-field"
             title="0 chooses the palette size from image complexity"
           >
             colours
@@ -453,7 +491,7 @@ export default function VectorCanvas() {
               onChange={(e) =>
                 setColorCount(Math.min(64, Math.max(0, Number(e.target.value) || 0)))
               }
-              className="w-12 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-1 py-0.5 text-center"
+              className="w-11"
             />
             {colorCount === 0 && <span>auto</span>}
           </label>
@@ -461,20 +499,48 @@ export default function VectorCanvas() {
 
         {renderMode === "color" && (
           <>
-            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Cut the detected background out; PNG keeps real alpha">
-              <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="accent-[var(--vf-accent)]" />
+            <label
+              className="vf-field"
+              title="Cut the detected background out; PNG keeps real alpha"
+            >
+              <input
+                type="checkbox"
+                checked={transparent}
+                onChange={(e) => setTransparent(e.target.checked)}
+              />
               transparent
             </label>
-            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Fit a real linear/radial gradient for the background">
-              <input type="checkbox" checked={gradients} onChange={(e) => setGradients(e.target.checked)} className="accent-[var(--vf-accent)]" />
+            <label
+              className="vf-field"
+              title="Fit a real linear/radial gradient for the background"
+            >
+              <input
+                type="checkbox"
+                checked={gradients}
+                onChange={(e) => setGradients(e.target.checked)}
+              />
               gradients
             </label>
-            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Trace thin strokes as stroked centerlines instead of fat filled ribbons">
-              <input type="checkbox" checked={centerline} onChange={(e) => setCenterline(e.target.checked)} className="accent-[var(--vf-accent)]" />
+            <label
+              className="vf-field"
+              title="Trace thin strokes as stroked centerlines instead of fat filled ribbons"
+            >
+              <input
+                type="checkbox"
+                checked={centerline}
+                onChange={(e) => setCenterline(e.target.checked)}
+              />
               centerline
             </label>
-            <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]" title="Replace small ordinary text with the closest installed font instead of tracing it">
-              <input type="checkbox" checked={ocrText} onChange={(e) => setOcrText(e.target.checked)} className="accent-[var(--vf-accent)]" />
+            <label
+              className="vf-field"
+              title="Replace small ordinary text with the closest installed font instead of tracing it"
+            >
+              <input
+                type="checkbox"
+                checked={ocrText}
+                onChange={(e) => setOcrText(e.target.checked)}
+              />
               text → font
             </label>
             {ocrText && (
@@ -483,14 +549,14 @@ export default function VectorCanvas() {
                 onChange={(e) => setFontFamily(e.target.value)}
                 placeholder="font family (auto)"
                 title="Override the font matcher with an exact installed family name"
-                className="w-32 rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs"
+                className="vf-input h-[30px] w-32 rounded-lg border-[var(--vf-border-soft)] bg-[var(--vf-panel)] px-2 text-left text-xs"
               />
             )}
           </>
         )}
 
         <label
-          className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]"
+          className="vf-field"
           title="0 keeps every detail; 100 merges colours and smooths curves into fewer shapes"
         >
           smoothing
@@ -501,33 +567,33 @@ export default function VectorCanvas() {
             step={5}
             value={smoothing}
             onChange={(e) => setSmoothing(Number(e.target.value))}
-            className="w-20 accent-[var(--vf-accent)]"
+            className="w-20"
           />
-          <span className="w-6 text-center">{smoothing}</span>
+          <span className="w-5 text-center font-mono text-[10.5px]">{smoothing}</span>
         </label>
 
-        <label className="flex items-center gap-1 rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">
-          <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-[var(--vf-accent)]" />
+        <label className="vf-field">
+          <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} />
           invert
         </label>
 
         <button
           onClick={() => rasterInput.current?.click()}
           disabled={reconstructing}
-          className="rounded border border-[var(--vf-accent)] bg-[var(--vf-accent)]/20 px-2 py-1 text-xs text-[var(--vf-text)] disabled:opacity-40"
+          className="vf-btn vf-btn-primary disabled:opacity-40"
         >
           {reconstructing ? "Reconstructing…" : "Import image"}
         </button>
         <button
           onClick={() => vectorInput.current?.click()}
-          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+          className="vf-btn border-[var(--vf-border)]"
         >
           Import SVG
         </button>
         <button
           onClick={downloadSvg}
           disabled={!canExport}
-          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)] disabled:opacity-40"
+          className="vf-btn border-[var(--vf-border)] disabled:opacity-40"
           title="Download the current artwork as SVG"
         >
           Export SVG
@@ -535,7 +601,7 @@ export default function VectorCanvas() {
         <button
           onClick={downloadPng}
           disabled={!canExport || exporting}
-          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)] disabled:opacity-40"
+          className="vf-btn border-[var(--vf-border)] disabled:opacity-40"
           title="Download a 2x PNG with real transparency"
         >
           {exporting ? "PNG…" : "Export PNG"}
@@ -543,25 +609,27 @@ export default function VectorCanvas() {
         <button
           onClick={() => {
             clear();
+            showToast("Canvas cleared");
           }}
-          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+          className="vf-btn border-[var(--vf-border)]"
         >
           Clear
         </button>
 
-        {error && (
-          <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-300">{error}</span>
-        )}
+        {error && <span className="vf-canvas-error">{error}</span>}
         {stats && !error && (
-          <span className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)]">{stats}</span>
+          <span className="vf-pill vf-pill-info max-w-[320px] truncate" title={stats}>
+            {stats}
+          </span>
         )}
       </div>
 
       {/* Viewport */}
       <div
         ref={surface}
-        className="relative flex-1 overflow-hidden"
-        style={{ cursor: tool === "pan" ? "grab" : tool === "move" ? "move" : "default" }}
+        className="vf-canvas"
+        data-cursor={cursorMode === "default" ? undefined : cursorMode}
+        style={{ cursor: cursorMode }}
         onPointerDown={(e) => pointerDown(e)}
         onPointerMove={pointerMove}
         onPointerUp={pointerUp}
@@ -577,6 +645,35 @@ export default function VectorCanvas() {
           else void handleRasterFile(file);
         }}
       >
+        <span className="vf-artboard-badge">
+          Artboard · {width} × {height}
+        </span>
+
+        {/* Floating tool palette */}
+        <div
+          className="vf-tool-rail"
+          role="toolbar"
+          aria-label="Drawing tools"
+          aria-orientation="vertical"
+        >
+          {TOOL_DEFS.map((def, index) => (
+            <button
+              key={def.id}
+              onClick={() => {
+                setTool(def.id);
+                showToast(`Tool: ${def.label}`);
+              }}
+              className="vf-tool-rail-btn"
+              style={{ animationDelay: `${0.18 + index * 0.03}s` }}
+              aria-pressed={tool === def.id}
+              aria-label={def.label}
+              title={`${def.label} (${def.shortcut})`}
+            >
+              {def.icon}
+            </button>
+          ))}
+        </div>
+
         <svg width="100%" height="100%" className="block select-none">
           <defs>
             <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -622,8 +719,10 @@ export default function VectorCanvas() {
 
         {shapes.length === 0 && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
-            <div className="rounded-lg border border-dashed border-[var(--vf-border)] bg-[var(--vf-panel)]/85 px-8 py-6 text-center text-sm text-[var(--vf-muted)]">
-              <div className="mb-1 text-base text-[var(--vf-text)]">Drop an image or SVG anywhere on the canvas</div>
+            <div className="max-w-sm rounded-xl border border-dashed border-[var(--vf-border)] bg-[var(--vf-panel)]/90 px-8 py-6 text-center text-sm text-[var(--vf-muted)] shadow-[0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur">
+              <div className="mb-1 text-base text-[var(--vf-text)]">
+                Drop an image or SVG anywhere on the canvas
+              </div>
               <div>
                 or use <strong>Import image</strong> in the toolbar - it traces the artwork into
                 editable geometry you can refine.
@@ -631,7 +730,14 @@ export default function VectorCanvas() {
             </div>
           </div>
         )}
-        <div className="pointer-events-none absolute bottom-2 left-2 rounded border border-[var(--vf-border)] bg-[var(--vf-panel)]/90 px-2 py-1 text-xs text-[var(--vf-muted)]">
+
+        <div className="vf-tool-hint" title={activeTool.hint}>
+          <strong>{activeTool.label}</strong>
+          <span>·</span>
+          <span className="truncate">{activeTool.hint}</span>
+        </div>
+
+        <div className="vf-canvas-meta">
           {width} × {height} · {Math.round(cursor.x)} , {Math.round(cursor.y)} · {visible.length}/{shapes.length} layers
         </div>
       </div>

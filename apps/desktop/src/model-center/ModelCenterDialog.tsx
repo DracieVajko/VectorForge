@@ -98,26 +98,26 @@ Error: ${state.error}`}
             </div>
           )}
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--vf-muted)]">
+            <h3 className="vf-eyebrow mb-2">
               Hardware
             </h3>
             <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
-              <div className="rounded border border-[var(--vf-border)] p-2">
+              <div className="vf-card p-2.5">
                 <div className="text-xs text-[var(--vf-muted)]">CPU</div>
                 <div className="truncate" title={state.hardware.cpu}>
                   {state.hardware.cpu}
                 </div>
                 <div className="text-xs text-[var(--vf-muted)]">{state.hardware.cores} cores</div>
               </div>
-              <div className="rounded border border-[var(--vf-border)] p-2">
+              <div className="vf-card p-2.5">
                 <div className="text-xs text-[var(--vf-muted)]">RAM</div>
                 <div>{state.hardware.ram_gb} GB</div>
               </div>
-              <div className="rounded border border-[var(--vf-border)] p-2">
+              <div className="vf-card p-2.5">
                 <div className="text-xs text-[var(--vf-muted)]">GPU</div>
                 <div>{state.hardware.max_vram_gb > 0 ? `${state.hardware.max_vram_gb} GB` : "None detected"}</div>
               </div>
-              <div className="rounded border border-[var(--vf-border)] p-2">
+              <div className="vf-card p-2.5">
                 <div className="text-xs text-[var(--vf-muted)]">Free disk</div>
                 <div>{state.hardware.storage_free_gb} GB</div>
               </div>
@@ -132,7 +132,7 @@ Error: ${state.error}`}
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--vf-muted)]">
+            <h3 className="vf-eyebrow mb-2">
               Installed models ({state.models.installed.length})
             </h3>
             {state.models.installed.length === 0 ? (
@@ -144,7 +144,7 @@ Error: ${state.error}`}
                 {state.models.installed.map((model) => (
                   <li
                     key={model.id}
-                    className="flex items-center justify-between rounded border border-[var(--vf-border)] px-3 py-2"
+                    className="vf-card flex items-center justify-between px-3 py-2"
                   >
                     <span>{model.id}</span>
                     <span className="flex items-center gap-2 text-xs text-[var(--vf-muted)]">
@@ -152,7 +152,7 @@ Error: ${state.error}`}
                       <button
                         disabled={busy !== null}
                         onClick={() => runAction(model.id, "remove")}
-                        className="rounded border border-[var(--vf-border)] px-2 py-0.5 hover:text-red-300 disabled:opacity-50"
+                        className="vf-btn vf-btn-danger h-7 px-2 py-0.5 disabled:opacity-50"
                       >
                         {busy === model.id ? "…" : "Remove"}
                       </button>
@@ -164,7 +164,7 @@ Error: ${state.error}`}
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--vf-muted)]">
+            <h3 className="vf-eyebrow mb-2">
               Available models ({state.models.available.length})
             </h3>
             {state.models.available.length === 0 ? (
@@ -179,7 +179,7 @@ Error: ${state.error}`}
                   return (
                     <li
                       key={model.id}
-                      className="flex items-center justify-between gap-3 rounded border border-[var(--vf-border)] px-3 py-2"
+                      className="vf-card flex items-center justify-between gap-3 px-3 py-2"
                     >
                       <div className="min-w-0">
                         <div className="truncate">{model.name}</div>
@@ -203,7 +203,7 @@ Error: ${state.error}`}
                         <button
                           disabled={busy !== null}
                           onClick={() => runAction(model.id, "install")}
-                          className="shrink-0 rounded border border-[var(--vf-border)] px-2 py-0.5 text-xs hover:text-emerald-300 disabled:opacity-50"
+                          className="vf-btn vf-btn-soft h-7 shrink-0 px-2 py-0.5 disabled:opacity-50"
                         >
                           {busy === model.id ? "…" : "Install"}
                         </button>

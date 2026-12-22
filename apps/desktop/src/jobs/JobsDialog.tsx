@@ -216,14 +216,14 @@ export default function JobsDialog({ onClose }: { onClose: () => void }) {
                           <button
                             onClick={() => run("approve", (id) => approveJob(id, true))}
                             disabled={busy !== null}
-                            className="rounded bg-emerald-600 px-2 py-1 text-xs text-white disabled:opacity-50"
+                            className="vf-btn vf-btn-primary px-2 py-1 disabled:opacity-50"
                           >
                             Approve
                           </button>
                           <button
                             onClick={() => run("reject", (id) => approveJob(id, false))}
                             disabled={busy !== null}
-                            className="rounded border border-red-500/50 px-2 py-1 text-xs text-red-300 disabled:opacity-50"
+                            className="vf-btn vf-btn-danger px-2 py-1 disabled:opacity-50"
                           >
                             Reject
                           </button>
@@ -233,7 +233,7 @@ export default function JobsDialog({ onClose }: { onClose: () => void }) {
                         <button
                           onClick={() => run("resume", resumeJob)}
                           disabled={busy !== null}
-                          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs disabled:opacity-50"
+                          className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
                         >
                           Resume
                         </button>
@@ -244,7 +244,7 @@ export default function JobsDialog({ onClose }: { onClose: () => void }) {
                         <button
                           onClick={() => run("cancel", cancelJob)}
                           disabled={busy !== null}
-                          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs disabled:opacity-50"
+                          className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
                         >
                           Cancel
                         </button>
@@ -255,7 +255,7 @@ export default function JobsDialog({ onClose }: { onClose: () => void }) {
                         <button
                           onClick={() => run("delete", deleteJob)}
                           disabled={busy !== null}
-                          className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] disabled:opacity-50"
+                          className="vf-btn border-[var(--vf-border)] px-2 py-1 text-[var(--vf-muted)] disabled:opacity-50"
                         >
                           Delete
                         </button>
@@ -270,15 +270,15 @@ export default function JobsDialog({ onClose }: { onClose: () => void }) {
                       </span>
                       <span>{percent}%</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded bg-white/10">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--vf-panel-3)]">
                       <div
-                        className="h-full bg-[var(--vf-accent)]"
+                        className="vf-progress-fill h-full"
                         style={{ width: `${percent}%` }}
                       />
                     </div>
                   </div>
 
-                  <div className="overflow-hidden rounded border border-[var(--vf-border)]">
+                  <div className="overflow-hidden rounded-lg border border-[var(--vf-border)]">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-white/5 text-[var(--vf-muted)]">
                         <tr>

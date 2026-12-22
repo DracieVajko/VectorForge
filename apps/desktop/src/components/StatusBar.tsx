@@ -14,22 +14,38 @@ export default function StatusBar() {
     };
   }, []);
 
-  const color =
-    status === "online" ? "bg-emerald-400" : status === "offline" ? "bg-red-400" : "bg-amber-400";
-
   const label =
-    status === "online" ? "Engine connected" : status === "offline" ? "Engine offline" : "Checking engine…";
+    status === "online"
+      ? "Engine connected"
+      : status === "offline"
+        ? "Engine offline"
+        : "Checking engine…";
 
   return (
-    <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--vf-border)] bg-[var(--vf-panel)] px-4 py-1 text-xs text-[var(--vf-muted)]">
+    <footer className="vf-statusbar">
       <span className="flex items-center gap-1.5">
-        <span className={`h-1.5 w-1.5 rounded-full ${color}`} />
+        <span className="vf-status-dot" data-status={status} aria-hidden="true" />
         {label}
       </span>
       {status === "offline" && (
-        <span>Start VectorForge's local backend to trace, annotate and export.</span>
+        <span className="truncate">
+          Start VectorForge's local backend to trace, annotate and export.
+        </span>
       )}
-      <span className="ml-auto">Local processing · your files stay on this machine</span>
+      <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap">
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6l-8-3Z" />
+        </svg>
+        Local processing · your files stay on this machine
+      </span>
     </footer>
   );
 }

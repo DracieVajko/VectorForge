@@ -42,19 +42,18 @@ function ChoiceGroup<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-medium uppercase tracking-wider text-[var(--vf-muted)]">
-        {label}
-      </div>
-      <div className="flex flex-wrap gap-1">
+    <div className="space-y-1.5">
+      <div className="vf-eyebrow">{label}</div>
+      <div className="flex flex-wrap gap-1.5">
         {options.map((option) => (
           <button
             key={option}
             onClick={() => onChange(option)}
-            className={`rounded border px-2 py-1 text-xs ${
+            aria-pressed={value === option}
+            className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
               value === option
                 ? "border-[var(--vf-accent)] bg-[var(--vf-accent)]/20 text-[var(--vf-text)]"
-                : "border-[var(--vf-border)] text-[var(--vf-muted)] hover:text-[var(--vf-text)]"
+                : "border-[var(--vf-border)] text-[var(--vf-muted)] hover:border-[var(--vf-accent)]/40 hover:text-[var(--vf-text)]"
             }`}
           >
             {option}
@@ -98,34 +97,55 @@ export default function AnnotationEditor() {
   }
 
   return (
-    <div className="space-y-3 border-t border-[var(--vf-border)] p-3">
+    <div className="space-y-3 border-t border-[var(--vf-border-soft)] pt-3">
       <div className="flex items-center justify-between">
-        <div className="text-xs font-medium uppercase tracking-wider text-[var(--vf-muted)]">
-          Annotation
-        </div>
-        <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-300">
-          AI suggestion · not verified
-        </span>
+        <span className="vf-eyebrow">Annotation</span>
+        <span className="vf-pill vf-pill-warn">AI suggestion · not verified</span>
       </div>
 
-      <ChoiceGroup label="What is this element?" options={CLASSIFICATIONS} value={classification} onChange={setClassification} />
-      <ChoiceGroup label="Relationship" options={RELATIONSHIPS} value={relationship} onChange={setRelationship} />
-      <ChoiceGroup label="Geometric intent" options={INTENTS} value={intent} onChange={setIntent} />
-      <ChoiceGroup label="What should happen?" options={ACTIONS} value={action} onChange={setAction} />
+      <div className="rounded-[10px] border border-[var(--vf-border-soft)] bg-[var(--vf-panel-2)] px-2.5 py-2 text-[11.5px] leading-relaxed text-[var(--vf-muted)]">
+        Pin a note to any curve or region to correct the AI. Annotations become editable geometry
+        on the next reconstruction pass.
+      </div>
 
-      <label className="flex items-center gap-2 text-xs text-[var(--vf-muted)]">
+      <ChoiceGroup
+        label="What is this element?"
+        options={CLASSIFICATIONS}
+        value={classification}
+        onChange={setClassification}
+      />
+      <ChoiceGroup
+        label="Relationship"
+        options={RELATIONSHIPS}
+        value={relationship}
+        onChange={setRelationship}
+      />
+      <ChoiceGroup
+        label="Geometric intent"
+        options={INTENTS}
+        value={intent}
+        onChange={setIntent}
+      />
+      <ChoiceGroup
+        label="What should happen?"
+        options={ACTIONS}
+        value={action}
+        onChange={setAction}
+      />
+
+      <label className="flex items-center gap-2 text-[11.5px] text-[var(--vf-muted)]">
         <input
           type="checkbox"
           checked={trainingEligible}
           onChange={(event) => setTrainingEligible(event.target.checked)}
-          className="accent-[var(--vf-accent)]"
+          className="vf-checkbox"
         />
         Eligible for training data (opt-in)
       </label>
 
       <button
         onClick={confirm}
-        className="w-full rounded bg-[var(--vf-accent)] px-2 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+        className="vf-btn vf-btn-primary w-full"
         disabled={!classification && !relationship && !intent && !action}
       >
         Confirm annotation
@@ -137,7 +157,7 @@ export default function AnnotationEditor() {
             {objectRecords.length} annotation(s) recorded for {selected.name}
           </div>
           {objectRecords.slice(-3).map((r) => (
-            <div key={r.annotation_id} className="truncate">
+            <div key={r.annotation_id} className="truncate font-mono text-[10.5px]">
               {r.action}: {String(r.new_value)}
               {r.training_eligible ? " · training" : ""}
             </div>

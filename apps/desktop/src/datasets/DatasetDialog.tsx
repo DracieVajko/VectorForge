@@ -143,20 +143,20 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
 
         {state.status === "ready" && (
           <>
-            <div className="flex flex-wrap items-end gap-2 rounded border border-[var(--vf-border)] p-2">
+            <div className="vf-card flex flex-wrap items-end gap-2">
               <label className="flex flex-1 flex-col gap-1 text-xs text-[var(--vf-muted)]">
                 New dataset
                 <input
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="Logo corpus"
-                  className="rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-sm text-[var(--vf-text)]"
+                  className="vf-input h-8 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-sm"
                 />
               </label>
               <button
                 onClick={create}
                 disabled={busy !== null || !name.trim()}
-                className="rounded bg-[var(--vf-accent)] px-2 py-1 text-xs text-white disabled:opacity-50"
+                className="vf-btn vf-btn-primary px-2 py-1 disabled:opacity-50"
               >
                 Create
               </button>
@@ -229,7 +229,7 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
                               })
                             }
                             disabled={busy !== null || samples.length === 0}
-                            className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs disabled:opacity-50"
+                            className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
                           >
                             Export JSONL
                           </button>
@@ -249,27 +249,27 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
                               });
                             }}
                             disabled={busy !== null}
-                            className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs text-[var(--vf-muted)] disabled:opacity-50"
+                            className="vf-btn border-[var(--vf-border)] px-2 py-1 text-[var(--vf-muted)] disabled:opacity-50"
                           >
                             Delete
                           </button>
                         </div>
                       </div>
 
-                      <div className="space-y-2 rounded border border-[var(--vf-border)] p-2">
+                      <div className="vf-card space-y-2">
                         <div className="text-xs font-semibold">Save current artwork</div>
                         <label className="flex flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
                           Prompt
                           <input
                             value={prompt}
                             onChange={(event) => setPrompt(event.target.value)}
-                            className="rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs text-[var(--vf-text)]"
+                            className="vf-input h-7 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-xs"
                           />
                         </label>
                         <button
                           onClick={saveCurrent}
                           disabled={busy !== null || !prompt.trim()}
-                          className="rounded bg-[var(--vf-accent)] px-2 py-1 text-xs text-white disabled:opacity-50"
+                          className="vf-btn vf-btn-primary px-2 py-1 disabled:opacity-50"
                         >
                           Save current raster + SVG
                         </button>
@@ -323,7 +323,7 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
                         </table>
                       </div>
 
-                      <div className="space-y-2 rounded border border-[var(--vf-border)] p-2">
+                      <div className="vf-card space-y-2">
                         <div className="text-xs font-semibold">Unsloth training bundle</div>
                         <div className="flex flex-wrap items-end gap-2">
                           <label className="flex flex-1 flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
@@ -331,7 +331,7 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
                             <input
                               value={baseModel}
                               onChange={(event) => setBaseModel(event.target.value)}
-                              className="rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs text-[var(--vf-text)]"
+                              className="vf-input h-7 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-xs"
                             />
                           </label>
                           <label className="flex w-20 flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
@@ -359,7 +359,7 @@ export default function DatasetDialog({ onClose }: { onClose: () => void }) {
                               })
                             }
                             disabled={busy !== null || samples.length === 0}
-                            className="rounded border border-[var(--vf-border)] px-2 py-1 text-xs disabled:opacity-50"
+                            className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
                           >
                             Generate
                           </button>

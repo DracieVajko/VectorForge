@@ -78,7 +78,7 @@ function SettingControl({ setting }: { setting: SettingDef }) {
           </button>
         </div>
       </div>
-      <div className="mt-1 text-[10px] uppercase tracking-wider text-[var(--vf-faint)]/70">
+      <div className="mt-1 text-[10px] uppercase tracking-wider text-[var(--vf-faint)]">
         {setting.level}
       </div>
     </div>

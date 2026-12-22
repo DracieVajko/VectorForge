@@ -9,10 +9,10 @@
   --vf-border: #243044;
   --vf-border-soft: #1a2332;
   --vf-text: #e9eef9;
-  --vf-muted: #8a97ad;
-  --vf-faint: #5f6d84;
+  --vf-muted: #a7b3c6;
+  --vf-faint: #8d9bb1;
   --vf-accent: #77a7ff;
-  --vf-accent-strong: #4f86f7;
+  --vf-accent-strong: #3468d8;
   --vf-accent-soft: rgba(119, 167, 255, 0.14);
   --vf-success: #49d38a;
   --vf-warn: #f0b453;
@@ -609,12 +609,17 @@ button:disabled {
   opacity: 0.4;
 }
 
-.vf-layer-select {
+.vf-layer-info {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.vf-layer-select {
+  align-self: flex-start;
+  max-width: 100%;
   text-align: left;
   border: 0;
   padding: 0;

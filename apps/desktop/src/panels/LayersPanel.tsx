@@ -78,21 +78,22 @@ export default function LayersPanel() {
                 }}
                 aria-hidden="true"
               />
-              <button
-                onClick={(event) => {
-                  event.stopPropagation();
-                  select(shape.id);
-                }}
-                className="vf-layer-select"
-                title={`${shape.name} · ${shape.method}${shape.points ? ` · ${shape.points} points` : ""}`}
-                aria-label={shape.name}
-              >
-                <span className="vf-layer-name">{shape.name}</span>
+              <span className="vf-layer-info">
+                <button
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    select(shape.id);
+                  }}
+                  className="vf-layer-select"
+                  title={`${shape.name} · ${shape.method}${shape.points ? ` · ${shape.points} points` : ""}`}
+                >
+                  <span className="vf-layer-name">{shape.name}</span>
+                </button>
                 <span className="vf-layer-meta">
                   {shape.method}
                   {shape.points > 0 ? ` · ${shape.points} pts` : ""}
                 </span>
-              </button>
+              </span>
 
               <span className="ml-1 flex shrink-0 items-center gap-1">
                 <button

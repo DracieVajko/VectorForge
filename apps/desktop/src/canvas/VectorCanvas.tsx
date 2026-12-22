@@ -442,7 +442,6 @@ export default function VectorCanvas() {
             onClick={resetView}
             className="vf-seg-btn"
             title="Reset zoom and pan"
-            aria-label="Reset zoom and pan"
           >
             1:1
           </button>

@@ -366,7 +366,10 @@ const TARGET = process.env.TARGET_URL;
 const EXPECT_APP = process.env.EXPECT_APP === '1';
 const API = process.env.API_URL || '';
 const TOKEN = process.env.API_TOKEN || '';
-const SEED = process.env.SEED_FILE ? JSON.parse(fs.readFileSync(process.env.SEED_FILE, 'utf8')) : {};
+const SEED =
+  process.env.SEED_FILE && fs.existsSync(process.env.SEED_FILE)
+    ? JSON.parse(fs.readFileSync(process.env.SEED_FILE, 'utf8'))
+    : {};
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function axeViolations(page) {

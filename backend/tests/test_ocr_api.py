@@ -79,18 +79,22 @@ class FakeOcr:
 
 def test_regions_are_returned(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("app.api.ocr_routes.TesseractOcr", FakeOcr)
-    fonts = system_font_paths()
-    body: dict = {"image": IMAGE}
-    if fonts:  # rank one real font, not the whole system, to stay fast
-        body["fonts"] = [str(fonts[0])]
+    # The first file in system_font_paths() is not guaranteed to be a font the
+    # parser can read (macOS ships several formats in overlapping directories).
+    # Pick one readable installed font instead, and rank only that candidate.
+    font_path, _family = readable_test_font()
+    body = {"image": IMAGE, "fonts": [str(font_path)]}
     response = client(tmp_path).post("/api/v1/ocr", json=body, headers=HEADERS)
     assert response.status_code == 200
     regions = response.json()["regions"]
     assert [region["text"] for region in regions] == ["HELLO", "WORLD"]
     assert regions[0]["confidence"] == 0.915
     assert regions[0]["plain_text"] is True
-    if fonts:
-        assert Path(regions[0]["fonts"][0]["path"]).resolve() == fonts[0].resolve()
+    assert regions[0]["fonts"], "the readable test font should be ranked"
+    assert (
+        Path(regions[0]["fonts"][0]["path"]).resolve()
+        == font_path.resolve()
+    )
 
 
 def test_large_lettering_is_not_plain_text(monkeypatch, tmp_path) -> None:

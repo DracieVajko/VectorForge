@@ -14,6 +14,7 @@ path in ``reconstruct._text_replacements``.
 
 from __future__ import annotations
 
+import logging
 import math
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
@@ -24,6 +25,8 @@ from typing import cast
 from xml.sax.saxutils import escape
 
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 from app.benchmark.metrics import kasa_circle
 from app.engines.typography import (
@@ -387,7 +390,8 @@ def _candidate_arcs(
     for triple in combinations(points, 3):
         try:
             cx, cy, radius = kasa_circle(triple)
-        except ValueError:
+        except ValueError as exc:
+            logger.debug("skipping collinear triple: %s", exc)
             continue
         if not min_radius <= radius <= max_radius:
             continue

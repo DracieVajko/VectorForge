@@ -7,6 +7,7 @@ validated to prevent path traversal (docs/08, docs/14).
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from collections.abc import Mapping
@@ -15,6 +16,8 @@ from pathlib import Path
 
 from app.formats.document import DocumentError, ProjectDocument
 from app.formats.vfd import VfdError, read_vfd, write_vfd
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 PROJECT_EXTENSION = ".vfd"
@@ -125,8 +128,9 @@ class ProjectStore:
             try:
                 archive = read_vfd(path, verify_integrity=False)
                 document = ProjectDocument.from_dict(archive.project)
-            except (VfdError, DocumentError):
-                continue  # unreadable projects are not listed, never guessed at
+            except (VfdError, DocumentError) as exc:
+                logger.warning("skipping unreadable project %s: %s", path, exc)
+                continue
             infos.append(
                 ProjectInfo(
                     project_id=document.project_id,

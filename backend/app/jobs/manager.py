@@ -477,7 +477,8 @@ class JobManager:
                     continue
                 try:
                     event = json.loads(line)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as exc:
+                    logger.warning("skipping malformed job event line in %s: %s", path, exc)
                     continue
                 if int(event.get("seq", 0)) <= after:
                     continue

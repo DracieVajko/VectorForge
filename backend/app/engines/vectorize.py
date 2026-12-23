@@ -52,8 +52,18 @@ class ReconstructionBatch:
 Runner = Callable[[Sequence[str], str], subprocess.CompletedProcess]
 
 
+CLI_TIMEOUT_SECONDS = 120
+
+
 def _default_runner(args: Sequence[str], stdin: str) -> subprocess.CompletedProcess:
-    return subprocess.run(list(args), input=stdin, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        list(args),
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=CLI_TIMEOUT_SECONDS,
+    )
 
 
 def find_cli_executable() -> Path | None:
@@ -97,7 +107,12 @@ def reconstruct_contours(
                 "or set VECTORFORGE_CLI"
             )
 
-    result = (runner or _default_runner)([str(executable)], request)
+    try:
+        result = (runner or _default_runner)([str(executable)], request)
+    except subprocess.TimeoutExpired as exc:
+        raise VectorizeError(
+            f"vectorforge CLI timed out after {CLI_TIMEOUT_SECONDS}s"
+        ) from exc
     if result.returncode != 0:
         raise VectorizeError(f"vectorforge CLI failed: {(result.stderr or '').strip()}")
 

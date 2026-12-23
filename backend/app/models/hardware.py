@@ -8,6 +8,7 @@ than guessing, and the Model Center offers CPU-compatible options.
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import platform
 import shutil
@@ -19,6 +20,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.models.catalog import ModelManifest
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -84,8 +87,8 @@ def _total_ram_gb() -> float:
             page = os.sysconf("SC_PAGE_SIZE")
             pages = os.sysconf("SC_PHYS_PAGES")
             return round(page * pages / 1024**3, 1)
-    except (OSError, ValueError, AttributeError):
-        pass
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.debug("physical memory detection unavailable: %s", exc)
     return 0.0
 
 
@@ -123,8 +126,8 @@ def _detect_gpus() -> tuple[GpuInfo, ...]:
                 gpus.append(GpuInfo(name=name, vram_gb=round(vram, 1), backend=backend))
         elif sys.platform == "darwin":
             gpus.append(GpuInfo(name="Apple GPU", vram_gb=0.0, backend="metal"))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.debug("GPU detection unavailable: %s", exc)
     return tuple(gpus)
 
 
@@ -232,8 +235,8 @@ def detect_hardware(storage_path: str | Path | None = None) -> HardwareProfile:
         while not target.exists() and target != target.parent:
             target = target.parent
         free = round(shutil.disk_usage(target).free / 1024**3, 1)
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.debug("free disk detection unavailable: %s", exc)
 
     base = _hardware_without_storage()
     return replace(base, storage_free_gb=free)

@@ -7,6 +7,7 @@ of the geometry docs. Font files stay local; nothing is uploaded.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from collections.abc import Iterable
@@ -17,6 +18,8 @@ from typing import cast
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+
+logger = logging.getLogger(__name__)
 
 
 class FontError(Exception):
@@ -203,7 +206,8 @@ def rank_fonts(
     for font_path in font_paths:
         try:
             scored.append((Path(font_path), score_font(font_path, region)))
-        except FontError:
+        except FontError as exc:
+            logger.debug("skipping unreadable font %s: %s", font_path, exc)
             continue
     scored.sort(key=lambda item: item[1])
     if crop is None:
@@ -228,7 +232,8 @@ def find_font_by_family(
         try:
             if read_font_info(path).family.casefold() == wanted:
                 return Path(path)
-        except FontError:
+        except FontError as exc:
+            logger.debug("skipping unreadable font %s: %s", path, exc)
             continue
     return None
 

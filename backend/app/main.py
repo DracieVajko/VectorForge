@@ -103,10 +103,11 @@ def create_app(
         declared = request.headers.get("content-length")
         if declared:
             try:
-                if int(declared) > MAX_REQUEST_BYTES:
-                    return JSONResponse(status_code=413, content={"detail": "request body too large"})
+                declared_size = int(declared)
             except ValueError:
-                pass
+                declared_size = None
+            if declared_size is not None and declared_size > MAX_REQUEST_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "request body too large"})
         if len(await request.body()) > MAX_REQUEST_BYTES:
             return JSONResponse(status_code=413, content={"detail": "request body too large"})
         return await call_next(request)

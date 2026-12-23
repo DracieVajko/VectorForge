@@ -58,7 +58,22 @@ def main() -> int:
             command = ["npm.cmd" if os.name == "nt" else "npm", *args[1:]]
         else:
             command = [str(PYTHON), *args]
-        process = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+        try:
+            process = subprocess.run(
+                command,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=1800,
+            )
+        except subprocess.TimeoutExpired as exc:
+            process = subprocess.CompletedProcess(
+                command,
+                124,
+                exc.stdout or "",
+                f"timed out after 1800s: {exc.cmd}",
+            )
         elapsed = time.perf_counter() - start
         passed = process.returncode == 0
         tail = (process.stdout or process.stderr or "").strip().splitlines()

@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import math
 import re
-import xml.etree.ElementTree as ET
 from itertools import pairwise
 from pathlib import Path
+
+from defusedxml import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -77,11 +78,14 @@ def gradient_definitions(root: ET.Element) -> dict[str, dict]:
             "stops": stops,
         }
         for key in ("x1", "y1", "x2", "y2", "cx", "cy", "r"):
-            if key in element.attrib:
-                try:
-                    data[key] = float(element.attrib[key])
-                except ValueError:
-                    pass
+            raw = element.attrib.get(key)
+            if raw is None:
+                continue
+            try:
+                number = float(raw)
+            except ValueError:
+                continue
+            data[key] = number
         definitions[element.attrib.get("id", "")] = data
     return definitions
 

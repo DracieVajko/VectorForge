@@ -11,8 +11,9 @@ Usage: backend/.venv/Scripts/python scripts/checks/measure_fidelity.py
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from defusedxml import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 

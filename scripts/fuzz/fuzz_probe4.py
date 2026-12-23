@@ -209,7 +209,7 @@ def main() -> None:
 
     def cli_returns_error_code_on_bad_json() -> None:
         result = subprocess.run(
-            [str(exe)], input="[]", capture_output=True, text=True, check=False
+            [str(exe)], input="[]", capture_output=True, text=True, check=False, timeout=60
         )
         assert result.returncode == 1, result.returncode
 

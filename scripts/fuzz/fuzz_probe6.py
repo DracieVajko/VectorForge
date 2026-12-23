@@ -213,7 +213,7 @@ def main() -> None:
         import subprocess
 
         result = subprocess.run(
-            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=False
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60
         )
         files = result.stdout.splitlines()
         forbidden = [f for f in files if f.endswith((".env", ".pem", ".key")) or "id_rsa" in f]

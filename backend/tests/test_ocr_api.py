@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.config import SidecarConfig
 from app.engines.ocr import TesseractOcr, TextRegion
-from app.engines.typography import FONT_SUFFIXES, system_font_paths
+from app.engines.typography import FONT_SUFFIXES, _canonical_font_paths, system_font_paths
 from app.main import create_app
 
 TOKEN = "ocr-test-token-0123456789"
@@ -90,7 +90,7 @@ def test_regions_are_returned(monkeypatch, tmp_path) -> None:
     assert regions[0]["confidence"] == 0.915
     assert regions[0]["plain_text"] is True
     if fonts:
-        assert regions[0]["fonts"][0]["path"] == str(fonts[0])
+        assert Path(regions[0]["fonts"][0]["path"]).resolve() == fonts[0].resolve()
 
 
 def test_large_lettering_is_not_plain_text(monkeypatch, tmp_path) -> None:
@@ -108,6 +108,30 @@ def test_system_fonts_are_font_files() -> None:
     for path in system_font_paths():
         assert path.is_file()
         assert path.suffix.lower() in FONT_SUFFIXES
+
+
+def test_system_font_paths_are_unique_by_resolved_path() -> None:
+    resolved = [str(path.resolve()).casefold() for path in system_font_paths()]
+    assert len(resolved) == len(set(resolved))
+
+
+def test_canonical_font_paths_dedupes_and_filters(tmp_path: Path) -> None:
+    font = tmp_path / "Demo.ttf"
+    font.write_bytes(b"")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    alias = nested / ".." / "Demo.ttf"
+    directory_with_suffix = tmp_path / "folder.ttf"
+    directory_with_suffix.mkdir()
+    candidates = [
+        font,
+        alias,
+        font,
+        tmp_path / "notes.txt",
+        tmp_path / "missing.ttf",
+        directory_with_suffix,
+    ]
+    assert _canonical_font_paths(candidates) == [font.resolve()]
 
 
 def test_font_paths_outside_the_installed_set_are_rejected(monkeypatch, tmp_path) -> None:

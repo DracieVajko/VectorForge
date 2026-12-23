@@ -30,6 +30,7 @@ def _requested_fonts(requested: list[str]) -> list[str]:
         return [str(font) for font in system_font_paths()]
     installed = {_normalized(path): str(path) for path in system_font_paths()}
     selected: list[str] = []
+    seen: set[str] = set()
     for raw in requested:
         key = _normalized(Path(raw))
         if not key or key not in installed:
@@ -37,6 +38,9 @@ def _requested_fonts(requested: list[str]) -> list[str]:
                 status_code=422,
                 detail=f"font is not an installed system font: {raw!r}",
             )
+        if key in seen:
+            continue
+        seen.add(key)
         selected.append(installed[key])
     return selected
 

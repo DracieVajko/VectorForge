@@ -184,6 +184,6 @@ dynamic gap, the project now ships two loopback-only checks:
 - Verification SVG scripts now parse SVG through `defusedxml` like the backend
   (no raw `xml.etree` parsing), and `vectorforge` CLI calls now carry a 120 s
   timeout. Backend tests cover the timeout and the HTTP smoke helpers; full
-  backend suite: 618 passed, 3 skipped.
+  backend suite: 620 passed, 3 skipped.
 
 Raw reports are kept under gitignored `artifacts/testing-on-demand/`.

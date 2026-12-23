@@ -189,11 +189,12 @@ def main() -> None:
             # Unknown glyphs are skipped.
             assert text_advance(font, "Z", 100.0) == 0.0
             # Empty region cannot be scored.
+            scored_empty = True
             try:
                 score_font(font, FontRegion(text="A", width=0.0, height=10.0))
             except FontError:
-                pass
-            else:
+                scored_empty = False
+            if scored_empty:
                 raise AssertionError("zero-width region scored")
             # Ranking an empty list is empty, not an error.
             assert rank_fonts(FontRegion(text="A", width=1.0, height=1.0), []) == []

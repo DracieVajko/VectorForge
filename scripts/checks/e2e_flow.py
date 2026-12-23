@@ -174,7 +174,7 @@ def main() -> int:
 
 
 def _geometry_from_markup(markup: str) -> dict | None:
-    import xml.etree.ElementTree as ET
+    from defusedxml import ElementTree as ET
 
     try:
         element = ET.fromstring(markup)

@@ -170,6 +170,13 @@ def commands_to_path(commands: list[PathCommand], transform: Transform) -> str:
     return " ".join(parts)
 
 
+def _numeric_token(token: str) -> float | None:
+    try:
+        return float(token)
+    except ValueError:
+        return None
+
+
 def path_numbers(data: str) -> list[float]:
     """All numeric tokens in SVG path data or a points attribute.
 
@@ -177,10 +184,9 @@ def path_numbers(data: str) -> list[float]:
     """
     values: list[float] = []
     for token in data.replace(",", " ").split():
-        try:
-            values.append(float(token))
-        except ValueError:
-            continue
+        number = _numeric_token(token)
+        if number is not None:
+            values.append(number)
     return values
 
 

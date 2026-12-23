@@ -10,8 +10,9 @@ Usage: backend/.venv/Scripts/python scripts/checks/check_svg_quality.py
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from defusedxml import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 RECONSTRUCTED = ROOT / "testdata" / "reconstructed"

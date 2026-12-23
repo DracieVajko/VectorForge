@@ -20,9 +20,10 @@ import math
 import re
 import sys
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from defusedxml import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -337,14 +338,22 @@ def render_source(scene: Scene, size: int = SIZE) -> Image.Image:
     return canvas.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def _try_truetype(name: str, size: int):
+    from PIL import ImageFont
+
+    try:
+        return ImageFont.truetype(name, size)
+    except OSError:
+        return None
+
+
 def _font(size: int):
     from PIL import ImageFont
 
     for name in ("arialbd.ttf", "arial.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf"):
-        try:
-            return ImageFont.truetype(name, size)
-        except OSError:
-            continue
+        font = _try_truetype(name, size)
+        if font is not None:
+            return font
     return ImageFont.load_default(size=size)
 
 

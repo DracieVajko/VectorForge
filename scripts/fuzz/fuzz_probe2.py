@@ -63,11 +63,13 @@ def main() -> None:
 
     def threshold_bounds() -> None:
         for value in (-1, 256):
+            rejected = False
             try:
                 binary_mask(Image.new("L", (2, 2)), threshold=value)
             except ValueError:
-                continue
-            raise AssertionError(f"threshold {value} accepted")
+                rejected = True
+            if not rejected:
+                raise AssertionError(f"threshold {value} accepted")
 
 
     h.check("threshold outside 0..255 rejected", threshold_bounds)
@@ -131,7 +133,9 @@ def main() -> None:
 
     def cli_case(payload: str) -> subprocess.CompletedProcess:
         assert exe is not None
-        return subprocess.run([str(exe)], input=payload, capture_output=True, text=True, check=False)
+        return subprocess.run(
+            [str(exe)], input=payload, capture_output=True, text=True, check=False, timeout=60
+        )
 
 
     if exe is None:

@@ -48,12 +48,17 @@ def main() -> int:
     print(f"Blender: {blender}")
     print(f"importing {len(files)} files\n")
 
-    process = subprocess.run(
-        [blender, "--background", "--factory-startup", "--python", str(SCRIPT), "--", *map(str, files)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        process = subprocess.run(
+            [blender, "--background", "--factory-startup", "--python", str(SCRIPT), "--", *map(str, files)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        print("FAIL Blender timed out after 300s")
+        return 1
     output = process.stdout + process.stderr
 
     for line in output.splitlines():

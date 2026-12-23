@@ -122,6 +122,7 @@ def run_tauri(executable: Path, port: int, timeout: float) -> dict:
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 capture_output=True,
                 check=False,
+                timeout=15,
             )
 
 

@@ -88,6 +88,28 @@ class TestReconstructContours:
         with pytest.raises(VectorizeError, match="not found"):
             reconstruct_contours([[[0.0, 0.0]]])
 
+    def test_default_runner_passes_a_timeout(self, monkeypatch) -> None:
+        import app.engines.vectorize as module
+
+        recorded: dict[str, object] = {}
+
+        def fake_run(args, **kwargs):
+            recorded.update(kwargs)
+            return completed(stdout=CANNED)
+
+        monkeypatch.setattr(module.subprocess, "run", fake_run)
+        reconstruct_contours([[[0.0, 0.0]]], executable="vectorforge")
+        assert recorded["timeout"] == module.CLI_TIMEOUT_SECONDS
+
+    def test_cli_timeout_raises_clear_error(self) -> None:
+        import app.engines.vectorize as module
+
+        def timeout_runner(args, stdin):
+            raise subprocess.TimeoutExpired(args, module.CLI_TIMEOUT_SECONDS)
+
+        with pytest.raises(VectorizeError, match="timed out"):
+            reconstruct_contours([], executable="vectorforge", runner=timeout_runner)
+
 
 @pytest.mark.requires_cli
 class TestAgainstRealCli:

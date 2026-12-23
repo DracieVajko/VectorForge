@@ -139,6 +139,7 @@ def main() -> int:
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 capture_output=True,
                 check=False,
+                timeout=15,
             )
         else:
             os.killpg(process.pid, signal.SIGTERM)

@@ -176,10 +176,16 @@ comparison against vtracer.
 
 - Vitest/Testing Library cover the shell, layers, canvas, dialogs and stores
   (`cd apps/desktop && npm test`: 46 tests across 13 files).
-- The built renderer was also audited with Playwright + axe-core at 375, 768,
-  1280 and 1920 px and with Settings open: **0 axe violations**, no horizontal
+- The built renderer is audited with Playwright + axe-core at 375, 768, 1280
+  and 1920 px and with Settings open: **0 axe violations**, no horizontal
   overflow, and tool selection, toast, dialog open/close, mode switching and
   layer visibility interactions pass.
+- Dynamic sidecar integration now runs against a live isolated sidecar:
+  connection status, tool/layer/annotation actions, Model Center catalog,
+  Jobs approval mutation, Dataset Studio creation and bearer-token rejection
+  (3 Playwright tests, 1 generic-URL test skipped in local mode). Run it with
+  `./scripts/testing-suite-on-demand.sh web`; no permanent test dependencies
+  are installed (`artifacts/testing-on-demand/` is gitignored).
 - Dialogs trap focus and expose accessible names; toggles use `aria-pressed`;
   text and accent tokens meet WCAG AA contrast; `prefers-reduced-motion`
   disables entrance animations.
@@ -187,11 +193,22 @@ comparison against vtracer.
 ## 10. Capturing the media
 
 The screenshots and GIF were captured with Playwright driving system Microsoft
-Edge against `npm run dev` (Vite on `127.0.0.1:1420`) and the real sidecar on
-`127.0.0.1:8765`, with `VITE_SIDECAR_TOKEN` / `VECTORFORGE_SESSION_TOKEN`
+Edge against the built renderer served on `127.0.0.1:1420` and the real
+isolated sidecar, with `VITE_SIDECAR_TOKEN` / `VECTORFORGE_SESSION_TOKEN`
 matching. The backend used a throwaway data directory under the gitignored
 `artifacts/` tree, so the repository contains only the resulting images in
 `docs/media/`. The animated GIF is assembled from the eight static captures
 plus one annotation-in-progress state and a title card.
+
+To reproduce the UI run, seeded demo stores and browser checks:
+
+```bash
+./scripts/testing-suite-on-demand.sh web --keep
+```
+
+The same script's `api`/`security` mode runs 17 loopback-only dynamic HTTP
+checks (auth, CORS, disabled docs, malformed JSON, 32 MB body cap, path
+traversal, non-ASCII token) against an ephemeral sidecar; it is not an active
+pentest and never targets a non-loopback host.
 
 Related: [README](../README.md) · [Install guide](INSTALL.md) · [Docs index](README.md)

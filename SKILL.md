@@ -25,7 +25,7 @@ Intelligent Vector Reconstruction Studio: raster in, editable vector out.
 ## Working on it
 
 ```bash
-(cd backend && pytest)                         # 608 backend tests
+(cd backend && pytest)                         # 618 backend tests
 npm test --prefix apps/desktop                 # 46 Vitest UI tests
 (cd native && cargo test)                      # Rust geometry core
 backend/.venv/Scripts/python scripts/debug_all.py  # the 22-suite gate

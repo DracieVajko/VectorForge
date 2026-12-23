@@ -94,6 +94,9 @@ cd backend && ../backend/.venv/Scripts/python -m pytest -q
 cd native && cargo test --offline --locked
 cd apps/desktop && npm test && npm run build
 backend/.venv/Scripts/python scripts/debug_all.py   # all 22 suites
+
+# On-demand isolated browser + sidecar suite and local HTTP security smoke:
+./scripts/testing-suite-on-demand.sh all
 ```
 
 ## Building the installers

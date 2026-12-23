@@ -89,7 +89,7 @@ and [`SECURITY_AUDIT_REPORT.md`](../SECURITY_AUDIT_REPORT.md).
 | `app/jobs/` | Persistent job manager (`JobManager`) |
 | `app/projects/`, `app/datasets/`, `app/models/` | Atomic local stores, training bundle writer, catalog/hardware/model manager |
 | `app/providers/` | OpenAI-compatible provider and routing table |
-| `tests/` | pytest suites (608 passed / 3 skipped on the last full run) |
+| `tests/` | pytest suites (618 passed / 3 skipped on the last full run) |
 
 ## Tests and checks
 
@@ -99,7 +99,7 @@ activated venv:
 ```bash
 python -m ruff check . ../scripts
 python -m mypy                 # 63 source files, zero issues
-python -m pytest -q            # 608 passed, 3 skipped (requires native CLI for the skipped ones)
+python -m pytest -q            # 618 passed, 3 skipped (requires native CLI for the skipped ones)
 ```
 
 The full cross-language gate is run from the repo root:

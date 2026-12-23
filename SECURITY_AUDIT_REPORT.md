@@ -1,6 +1,6 @@
 # Security Audit Report
 
-Date: 2026-12-20 (revalidated 2026-12-22)
+Date: 2026-12-20 (revalidated 2026-12-23)
 Scope: `D:\AI\Projekty\VectorForge` (branch `overnight/hardening`)
 Mode: local, static, read-only against source; no active exploitation, no external uploads.
 
@@ -158,3 +158,32 @@ current branch:
 - **Storage hygiene**: model index and generated training artifacts now use
   same-directory temp file + replace (`0806992`), matching other stores.
 
+
+
+## J. Local dynamic verification 2026-12-23
+
+No external target was configured (`ACTIVE_PENTEST = no`, `TARGET_URL = none`),
+so no active/external penetration test was performed. To close the local
+dynamic gap, the project now ships two loopback-only checks:
+
+- `scripts/testing-suite-on-demand.sh web` builds the desktop renderer against
+  an isolated sidecar with throwaway demo data, runs Playwright + axe-core
+  (0 WCAG 2.2 A/AA violations at 375/768/1280/1920 px and with Settings open,
+  no horizontal overflow) and exercises dynamic UI/API flows: connection
+  status, tool/layer/annotation state, Model Center catalog, Jobs approval
+  mutation, Dataset Studio creation and direct 401/200 bearer-token checks.
+  Result on 2026-12-23: 3 passed, 1 skipped (generic URL mode); 0 failures.
+- `scripts/tools/http_security_smoke.py` (via
+  `scripts/testing-suite-on-demand.sh api|security`) checks a real isolated
+  sidecar over loopback: `/health` public, `/api/*` requires the bearer token,
+  wrong/non-ASCII tokens are 401, allowed-origin CORS preflight and 401 CORS
+  headers, foreign-origin preflight is not allowed, dev docs return 404 when
+  disabled, unknown paths are 401/404, malformed JSON is 422, a declared body
+  over the 32 MB cap is 413, and encoded path traversal in project/job/dataset
+  ids is rejected without 5xx. Result: **17/17 passed**.
+- Verification SVG scripts now parse SVG through `defusedxml` like the backend
+  (no raw `xml.etree` parsing), and `vectorforge` CLI calls now carry a 120 s
+  timeout. Backend tests cover the timeout and the HTTP smoke helpers; full
+  backend suite: 618 passed, 3 skipped.
+
+Raw reports are kept under gitignored `artifacts/testing-on-demand/`.

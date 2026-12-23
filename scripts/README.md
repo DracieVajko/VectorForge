@@ -1,9 +1,18 @@
 # Verification and research scripts
 
-All scripts run from the repository root with the project virtualenv:
+All Python scripts run from the repository root with the project virtualenv:
 
 ```bash
 backend/.venv/Scripts/python scripts/<group>/<name>.py   # checks/, fuzz/ or tools/
+```
+
+For a throwaway UI/API test run that installs its own Playwright/axe tooling
+in gitignored `artifacts/` and cleans up afterwards:
+
+```bash
+./scripts/testing-suite-on-demand.sh web        # built renderer + isolated sidecar + axe/interactions
+./scripts/testing-suite-on-demand.sh api        # local loopback HTTP security smoke
+./scripts/testing-suite-on-demand.sh all --keep # both, keep reports in artifacts/
 ```
 
 `scripts/debug_all.py` is the single gate; it runs every suite below in
@@ -53,6 +62,8 @@ suite itself.
 | `tools/blender_import_test.py` | Blender-side import helper used by `checks/blender_verify.py` |
 | `tools/blender_fill_test.py` | Manual fill/overlap probe for one SVG |
 | `tools/check_upstream_models.py` | Network check for Qwen-SVG weights/licence and Unlimited-SVG/ONNX releases; not in `debug_all` |
+| `tools/http_security_smoke.py` | Loopback-only dynamic HTTP security checks (auth, CORS, docs, JSON/body caps, traversal, non-ASCII token); run by `testing-suite-on-demand.sh api` |
+| `testing-suite-on-demand.sh` | Ephemeral Playwright + axe UI/API integration (`web`) and local HTTP security smoke (`api`/`security`) with isolated demo data; supports `all`, `--keep`, `--headed` |
 
 ## Generated output
 

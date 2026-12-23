@@ -276,6 +276,28 @@ def resolve_font(
 FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc"})
 
 
+def _canonical_font_paths(paths: Iterable[Path]) -> list[Path]:
+    """Keep existing font files, deduplicated by their canonical path.
+
+    macOS ships overlapping font directories with symlinked entries (for
+    example ``/Library/Fonts`` and ``/System/Library/Fonts/Supplemental``).
+    Returning both spellings breaks callers that compare or re-resolve paths,
+    so keep one resolved path per real file.
+    """
+    found: dict[str, Path] = {}
+    for path in paths:
+        if path.suffix.lower() not in FONT_SUFFIXES:
+            continue
+        try:
+            canonical = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if not canonical.is_file():
+            continue
+        found.setdefault(str(canonical).casefold(), canonical)
+    return sorted(found.values())
+
+
 def system_font_paths() -> list[Path]:
     """Font files installed on this machine (best effort; may be empty)."""
     roots: list[Path] = []
@@ -296,11 +318,11 @@ def system_font_paths() -> list[Path]:
             Path("/usr/local/share/fonts"),
             Path.home() / ".local" / "share" / "fonts",
         ]
-    found = {
+    candidates = [
         path
         for root in roots
         if root.is_dir()
         for path in root.rglob("*")
         if path.suffix.lower() in FONT_SUFFIXES
-    }
-    return sorted(found)
+    ]
+    return _canonical_font_paths(candidates)

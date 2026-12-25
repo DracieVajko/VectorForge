@@ -5,7 +5,7 @@
 VectorForge must ship as a real installed desktop application for:
 - Windows x86_64 (Windows 10/11; confirm minimum version during implementation).
 - Linux x86_64 (initially AppImage and `.deb`; evaluate `.rpm`/Flatpak).
-- macOS Apple Silicon; Intel macOS only if all dependencies and support policy permit.
+- macOS Apple Silicon (arm64) and Intel (x86_64), minimum macOS 10.15/11 per bundle config.
 
 The app is not distributed as a website or a browser-only UI.
 
@@ -22,7 +22,7 @@ Do not bundle large AI model weights. Do bundle essential runtime dependencies n
 | Platform | Initial artifact | Additional artifact |
 |---|---|---|
 | Windows | NSIS setup `.exe` | MSI |
-| macOS | Signed and notarized `.dmg` | `.app` bundle |
+| macOS | Signed and notarized `.dmg` (Apple Silicon and Intel) | `.app` bundle |
 | Linux | AppImage | `.deb`; later `.rpm`/Flatpak |
 
 Windows signing is strongly recommended to reduce SmartScreen warnings and establish publisher identity. macOS distribution outside the App Store requires code signing and notarization. Linux packages should be signed where the repository/distribution mechanism supports it.
@@ -36,6 +36,12 @@ Windows signing is strongly recommended to reduce SmartScreen warnings and estab
 - Model downloads occur in Model Center after explicit selection.
 - Project and model directories survive app updates/uninstall by default.
 - Uninstaller clearly offers (but does not silently perform) optional removal of user data and model weights.
+- The app registers a searchable system entry (Start Menu shortcut, macOS
+  Applications alias, or XDG `.desktop` entry) so typing its name opens it,
+  and Settings can create a visible per-user start-at-login entry (Windows
+  Startup folder shortcut, macOS LaunchAgent, Linux XDG autostart). Packaged
+  builds repair a missing search entry once on first launch; an explicit
+  opt-out in Settings is preserved.
 
 ## 5. Model storage
 
@@ -52,9 +58,10 @@ Update manifest must be signed. Verify update artifacts before applying. Support
 ## 7. CI build matrix
 
 Use GitHub Actions or equivalent with native runners:
-- Windows runner: build NSIS and MSI.
-- macOS runner: build Apple Silicon and Intel targets as supported; sign/notarize release.
-- Linux runner: build AppImage and package targets.
+- Windows runner: build NSIS and MSI (per-user NSIS install).
+- macOS runners: build Apple Silicon (`macos-latest`) and Intel
+  (`macos-15-intel`) DMGs; sign/notarize release.
+- Linux runner: build AppImage, `.deb`, `.rpm` and archive targets.
 
 Build reproducibly where practical. Pin dependencies and record build metadata.
 
@@ -88,4 +95,4 @@ Build reproducibly where practical. Pin dependencies and record build metadata.
 
 ## 10. Current implementation status
 
-Installers for Windows (NSIS/MSI), Linux (AppImage/deb/rpm) and macOS (dmg) are built in CI. Each runner builds the PyInstaller sidecar and the native geometry CLI, smoke-tests the packaged sidecar, and then bundles both through Tauri `externalBin`. Code signing/notarization credentials and clean-machine launch tests are still pending; the artifacts are currently unsigned.
+Installers for Windows (NSIS/MSI), Linux (AppImage/deb/rpm/tar.gz) and macOS (Apple Silicon and Intel DMG) are built in CI. Each runner builds the PyInstaller sidecar and the native geometry CLI, smoke-tests the packaged sidecar, and then bundles both through Tauri `externalBin`. Pushing a `v*` tag publishes all installers plus `SHA256SUMS` to GitHub Releases after every test job passes. The shell's system-integration commands manage the search/launcher entry and the start-at-login entry per platform, and the shell and Python sidecar share the same platform data directory (see `docs/INSTALL.md`). Local one-command setup and installer builds are available through `scripts/setup_dev.py` and `scripts/package_local.py`. Code signing/notarization credentials and clean-machine launch tests are still pending; the artifacts are currently unsigned.

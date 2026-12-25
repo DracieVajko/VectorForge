@@ -16,17 +16,30 @@
 - **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
 - **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
 - **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
-- **Verification:** 620 backend tests, Rust unit tests, 46 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
+- **Verification:** 620 backend tests, Rust unit tests, 53 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
 - **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/tools/check_upstream_models.py` to refresh their status.
 - **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
 - **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
 
 ## Install
 
-Prebuilt installers for Windows, macOS and Linux bundle the desktop shell, the
-Python sidecar and the native geometry CLI, so nothing else has to be
-installed. See [`docs/INSTALL.md`](docs/INSTALL.md) for the artifact names,
-first-launch behaviour, platform notes and troubleshooting.
+Prebuilt installers for Windows 10/11 (x64), macOS 11+ (Apple Silicon and
+Intel) and Linux (x64) bundle the desktop shell, the Python sidecar and the
+native geometry CLI, so Python, Node and Rust are not needed on the target
+machine. Release artifacts and `SHA256SUMS` are published on the GitHub
+Releases page.
+
+- **Windows:** run `VectorForge_0.1.0_x64-setup.exe` (per-user, no admin);
+  SmartScreen → *More info → Run anyway* for the unsigned build.
+- **macOS:** open the `aarch64` or `x64` `.dmg`, drag VectorForge to
+  *Applications*, then right-click → *Open* once.
+- **Linux:** run the `.AppImage` directly, or install the `.deb`/`.rpm`.
+
+After installation, type **VectorForge** in Windows Search, Spotlight,
+Launchpad or the Linux app menu to open it; Settings → General → System
+integration also manages the search and start-at-login entries. Full
+instructions, troubleshooting and OCR notes are in
+[`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## What this is
 
@@ -79,12 +92,20 @@ VectorForge/
 
 ## Development quick start
 
-Backend (Python 3.12+):
+One command sets up the backend virtualenv, desktop dependencies and native
+CLI on Windows, macOS and Linux (Python 3.12+, Node.js 22.19+, Rust stable):
+
+```bash
+python scripts/setup_dev.py          # add --with-packaging to build installers
+cd apps/desktop && npm run tauri dev
+```
+
+Manual backend setup (Python 3.12+):
 
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate      # Windows
+.venv\Scripts\activate      # Windows; source .venv/bin/activate on macOS/Linux
 # Reproducible install (the exact versions used for frozen builds):
 pip install -c requirements.lock -e ".[dev]"
 uvicorn --factory app.main:create_app --port 8765

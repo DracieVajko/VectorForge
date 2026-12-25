@@ -7,15 +7,17 @@ Installer strategy and build notes for VectorForge (see
 
 | Platform | Artifacts |
 |---|---|
-| Windows x64 | NSIS setup `.exe` + `.msi` |
-| macOS Apple Silicon | `.dmg` (unsigned/unnotarized in the current CI configuration) |
+| Windows 10/11 x64 | NSIS per-user setup `.exe` + `.msi` |
+| macOS 11+ Apple Silicon | `aarch64.dmg` (unsigned/unnotarized in the current CI configuration) |
+| macOS 11+ Intel | `x64.dmg` (unsigned/unnotarized in the current CI configuration) |
 | Linux x64 | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` |
 | Release bundle | desktop shell + frozen Python sidecar + native `vectorforge` CLI |
 
 ## How CI builds them
 
 The `tauri` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-runs on each native runner:
+runs on four native runners — `windows-latest`, `ubuntu-latest`,
+`macos-latest` (Apple Silicon) and `macos-15-intel` (Intel):
 
 1. Installs Python sidecar dependencies and builds the frozen executable with
    PyInstaller (`backend/vectorforge-sidecar.spec`, entry
@@ -32,6 +34,10 @@ runs on each native runner:
    `*.pt`, `*.pth`) appear in the bundle, then uploads the installers as CI
    artifacts.
 
+Pushing a `v*` tag publishes all installer artifacts and a combined
+`SHA256SUMS` file as a GitHub Release after the Python, Rust, frontend and
+installer jobs pass.
+
 ## Principles
 
 - The installer contains the runtime and application code, **never model
@@ -42,12 +48,22 @@ runs on each native runner:
   survives updates and uninstall.
 - Unsigned builds may trigger SmartScreen (Windows) or Gatekeeper (macOS);
   see [`docs/INSTALL.md`](../docs/INSTALL.md) for user-facing notes.
+- Installers are per-user on Windows (no admin prompt), the desktop shell
+  uses the documented platform data directories, and installed/portable
+  builds register themselves for system search on first launch.
 - Release artifacts ship with checksums, SBOM/license notices and release
   notes when a release is cut; current CI artifacts are development builds.
 
 ## Local build
 
-Stage the sidecar and CLI binaries first (see steps 1–3 above), then:
+On Windows, macOS or Linux (after `python scripts/setup_dev.py --with-packaging`):
+
+```bash
+python scripts/package_local.py
+```
+
+It performs steps 1–5 for the current host and prints the bundle directory.
+Manual equivalent after staging the two binaries:
 
 ```bash
 cd apps/desktop

@@ -35,6 +35,19 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "VectorForge",
+    "homepage": "https://github.com/DracieVajko/VectorForge",
+    "copyright": "Copyright © 2026 VectorForge",
+    "license": "MIT",
+    "longDescription": "Local-first AI-assisted vector reconstruction studio for turning raster and AI-generated artwork into editable vector geometry.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    }
   }
 }

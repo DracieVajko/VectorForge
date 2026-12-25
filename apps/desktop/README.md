@@ -15,6 +15,16 @@ with screenshots.
 
 ## Install and run
 
+From the repository root, one command sets up the backend virtualenv, desktop
+dependencies and native CLI on Windows, macOS or Linux:
+
+```bash
+python scripts/setup_dev.py
+cd apps/desktop && npm run tauri dev
+```
+
+Or work on the UI alone:
+
 ```bash
 cd apps/desktop
 npm install
@@ -56,7 +66,7 @@ npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ## Tests
 
 ```bash
-npm test           # Vitest run — currently 46 tests in 13 files
+npm test           # Vitest run — currently 53 tests in 15 files
 npm run build      # type-check + production bundle
 ```
 
@@ -79,7 +89,8 @@ npx openapi-typescript openapi.json -o src/services/api-types.ts
 | `src/canvas/tools.tsx` | 12 tool definitions with shortcuts, hints and icons |
 | `src/inspector/InspectorPanel.tsx` | Selected layer properties, colour, nudge offsets |
 | `src/annotations/AnnotationEditor.tsx` | Classification/relationship/intent/action workflow |
-| `src/settings/` | Settings schema, levels (basic/advanced/expert), sections, persistence |
+| `src/settings/` | Settings schema, levels (basic/advanced/expert), sections, persistence, System integration toggles |
+| `src/services/integration.ts` | Tauri commands for system search and start-at-login entries (Windows Start Menu/Startup shortcuts, macOS alias/LaunchAgent, Linux XDG desktop/autostart) |
 | `src/model-center/ModelCenterDialog.tsx` | Hardware summary and explicit model catalog installs |
 | `src/jobs/JobsDialog.tsx` | Persistent job list, node table, progress, events, approvals |
 | `src/datasets/DatasetDialog.tsx` | Local training pairs, JSONL export, Unsloth bundle |

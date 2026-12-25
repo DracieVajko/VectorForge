@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Dialog from "../components/Dialog";
+import SystemIntegrationSettings from "./SystemIntegrationSettings";
 import {
   SECTION_LABELS,
   settingsBySection,
@@ -129,6 +130,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
+          {activeSection === "general" && <SystemIntegrationSettings />}
           {activeSection &&
             grouped.get(activeSection)?.map((setting) => (
               <SettingControl key={setting.id} setting={setting} />

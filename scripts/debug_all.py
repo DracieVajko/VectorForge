@@ -2,7 +2,12 @@
 
 Exit code 0 only when all suites pass.
 
-Usage: backend/.venv/Scripts/python scripts/debug_all.py
+Usage (any OS, from the repository root)::
+
+    python scripts/debug_all.py
+
+Uses ``backend/.venv`` when present (Windows ``Scripts/`` or POSIX ``bin/``)
+and falls back to the Python running this script.
 """
 
 from __future__ import annotations
@@ -14,9 +19,20 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = ROOT / "backend" / ".venv" / "Scripts" / "python.exe"
-if not PYTHON.exists():
-    PYTHON = Path(sys.executable)
+
+
+def _venv_python() -> Path:
+    for candidate in (
+        ROOT / "backend" / ".venv" / "Scripts" / "python.exe",
+        ROOT / "backend" / ".venv" / "bin" / "python",
+        ROOT / "backend" / ".venv" / "bin" / "python3",
+    ):
+        if candidate.exists():
+            return candidate
+    return Path(sys.executable)
+
+
+PYTHON = _venv_python()
 
 SUITES: list[tuple[str, list[str], Path]] = [
     ("pytest", ["-m", "pytest", "-q"], ROOT / "backend"),

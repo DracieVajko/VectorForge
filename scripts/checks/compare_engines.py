@@ -26,6 +26,14 @@ PATH = re.compile(r"<path\b")
 FILL = re.compile(r'fill="(#[0-9a-fA-F]{3,8}|url\(#[^)]+\))"')
 
 
+def atomic_write(target: Path, payload: bytes) -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_bytes(payload)
+    temp.replace(target)
+
+
 def stats(svg: str) -> tuple[int, int]:
     return len(PATH.findall(svg)), len(set(FILL.findall(svg)))
 
@@ -56,7 +64,7 @@ def main() -> int:
         vtracer_svg = (OUT / f"_vtracer-{path.stem}.svg").read_text(encoding="utf-8")
         vtracer_shapes, _vtracer_fills = stats(vtracer_svg)
 
-        (OUT / f"_ours-{path.stem}.svg").write_text(ours.svg, encoding="utf-8")
+        atomic_write(OUT / f"_ours-{path.stem}.svg", ours.svg.encode("utf-8"))
         print(
             f"{path.name:<44} {ours.total_shapes:>10} {ours_shapes:>10} {vtracer_shapes:>9} "
             f"{len(ours.svg.encode()) // 1024:>8} {len(vtracer_svg.encode()) // 1024:>7}"
@@ -98,7 +106,7 @@ def main() -> int:
         + "".join(rows)
         + "</body></html>"
     )
-    (OUT / "engines.html").write_text(page, encoding="utf-8")
+    atomic_write(OUT / "engines.html", page.encode("utf-8"))
     print(f"\nwrote {OUT / 'engines.html'}")
     return 0
 

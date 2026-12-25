@@ -48,6 +48,14 @@ JSON_OUT = ROOT / "artifacts" / "benchmark_v2.json"
 WHITE = (255, 255, 255)
 COMMAND = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]")
 
+
+def atomic_write(target: Path, payload: bytes) -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_bytes(payload)
+    temp.replace(target)
+
 THRESHOLDS = {
     "mean_iou": 0.90,
     "mean_mae": 8.0,
@@ -559,13 +567,13 @@ def evaluate(scene: Scene) -> dict[str, object]:
     svg_path = OUT / f"{scene.name}-source.svg"
     source = render_source(scene)
     source.save(png_path)
-    svg_path.write_text(source_svg(scene), encoding="utf-8")
+    atomic_write(svg_path, source_svg(scene).encode("utf-8"))
 
     started = time.perf_counter()
     result = trace_colors(png_path, ColorTraceOptions(colors=16, max_side=SIZE, **scene.options))
     elapsed = time.perf_counter() - started
     traced_path = OUT / f"{scene.name}-traced.svg"
-    traced_path.write_text(result.svg, encoding="utf-8")
+    atomic_write(traced_path, result.svg.encode("utf-8"))
 
     width, height = result.width, result.height
     rendered = rasterize(result.svg, width, height, 1.0)
@@ -793,7 +801,7 @@ def main() -> int:
         "scenes": rendered,
     }
     JSON_OUT.parent.mkdir(parents=True, exist_ok=True)
-    JSON_OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    atomic_write(JSON_OUT, json.dumps(payload, indent=2).encode("utf-8"))
 
     if not keep:
         for path in OUT.glob("*.png"):

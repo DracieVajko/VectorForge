@@ -6,7 +6,7 @@ headless WebView2/Chromium engine, then check that the app rendered and no
 CSP violation was reported. The fallback works without the MSVC linker that
 the local Tauri build needs.
 
-    backend/.venv/Scripts/python scripts/checks/csp_window_smoke.py
+    python scripts/checks/csp_window_smoke.py
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -29,17 +30,25 @@ ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "apps" / "desktop" / "dist"
 CONFIG = ROOT / "apps" / "desktop" / "src-tauri" / "tauri.conf.json"
 OUT = ROOT / "artifacts" / "csp_window_smoke.json"
-CANDIDATES = (
-    "apps/desktop/src-tauri/target/debug/vectorforge.exe",
-    "apps/desktop/src-tauri/target/debug/VectorForge.exe",
-    "apps/desktop/src-tauri/target/release/vectorforge.exe",
-    "apps/desktop/src-tauri/target/release/VectorForge.exe",
+CANDIDATES = tuple(
+    f"apps/desktop/src-tauri/target/{profile}/{name}{suffix}"
+    for profile in ("debug", "release")
+    for name in ("vectorforge-desktop", "VectorForge", "vectorforge")
+    for suffix in ("", ".exe")
 )
 BROWSERS = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/snap/bin/chromium",
 )
 
 
@@ -58,7 +67,15 @@ def find_browser() -> Path | None:
     for candidate in BROWSERS:
         if Path(candidate).is_file():
             return Path(candidate)
-    for name in ("msedge", "chrome"):
+    for name in (
+        "msedge",
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge",
+    ):
         found = shutil.which(name)
         if found:
             return Path(found)
@@ -80,6 +97,11 @@ def run_tauri(executable: Path, port: int, timeout: float) -> dict:
     environment = os.environ.copy()
     environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
     log_path = ROOT / "artifacts" / "csp_window_app.log"
+    popen_extra = (
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
     with open(log_path, "w", encoding="utf-8") as log:
         process = subprocess.Popen(
             [str(executable)],
@@ -87,7 +109,7 @@ def run_tauri(executable: Path, port: int, timeout: float) -> dict:
             env=environment,
             stdout=log,
             stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            **popen_extra,
         )
     pages: list[dict] = []
     deadline = time.monotonic() + timeout
@@ -118,12 +140,20 @@ def run_tauri(executable: Path, port: int, timeout: float) -> dict:
         }
     finally:
         if process.poll() is None:
-            subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                capture_output=True,
-                check=False,
-                timeout=15,
-            )
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True,
+                    check=False,
+                    timeout=15,
+                )
+            else:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
 
 
 class _Handler(SimpleHTTPRequestHandler):
@@ -203,14 +233,14 @@ def main() -> int:
 
     payload: dict
     executable = find_executable(args.exe)
-    if executable is not None:
+    if executable is not None and sys.platform == "win32":
         payload = run_tauri(executable, args.port, args.timeout)
     else:
         browser = find_browser()
         if browser is None:
             payload = {
                 "status": "skipped",
-                "reason": "no built Tauri executable and no Edge/Chrome for the fallback",
+                "reason": "no built Tauri executable on Windows and no Chrome/Chromium/Edge for the fallback",
             }
         else:
             payload = run_browser(browser, args.timeout)

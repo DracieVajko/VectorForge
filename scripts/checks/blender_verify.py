@@ -3,7 +3,7 @@
 Runs Blender headless on every `*-blender*.svg` and reports curve counts.
 Skips with a clear message when Blender is not on PATH.
 
-Usage: backend/.venv/Scripts/python scripts/checks/blender_verify.py
+Usage (any OS, from the repository root): python scripts/checks/blender_verify.py
 """
 
 from __future__ import annotations
@@ -22,14 +22,20 @@ def find_blender() -> str | None:
     if found:
         return found
     for candidate in (
-        Path(r"C:\Program Files\Blender Foundation"),
-        Path(r"C:\Program Files\Blender"),
+        Path("C:/Program Files/Blender Foundation"),
+        Path("C:/Program Files/Blender"),
+        Path("/Applications/Blender.app/Contents/MacOS"),
         Path.home() / "Applications",
+        Path("/usr/bin"),
+        Path("/usr/local/bin"),
+        Path("/snap/bin"),
     ):
         if not candidate.exists():
             continue
-        for exe in sorted(candidate.rglob("blender.exe"), reverse=True):
-            return str(exe)
+        for name in ("blender.exe", "blender", "Blender"):
+            matches = sorted(candidate.rglob(name), reverse=True)
+            if matches:
+                return str(matches[0])
     return None
 
 

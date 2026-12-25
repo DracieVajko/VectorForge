@@ -1,9 +1,19 @@
 # Verification and research scripts
 
-All Python scripts run from the repository root with the project virtualenv:
+All Python scripts run from the repository root with the project virtualenv
+(Windows: `backend\.venv\Scripts\python.exe`, macOS/Linux:
+`backend/.venv/bin/python`). One command creates that virtualenv, installs the
+desktop dependencies and builds the native CLI on every OS:
 
 ```bash
-backend/.venv/Scripts/python scripts/<group>/<name>.py   # checks/, fuzz/ or tools/
+python scripts/setup_dev.py          # add --with-packaging to build installers
+python scripts/setup_dev.py --help
+```
+
+Then run a script with the virtualenv interpreter or an activated venv:
+
+```bash
+python scripts/<group>/<name>.py     # checks/, fuzz/ or tools/
 ```
 
 For a throwaway UI/API test run that installs its own Playwright/axe tooling
@@ -24,7 +34,7 @@ suite itself.
 
 | Script | What it checks | Needs |
 |---|---|---|
-| `debug_all.py` | Runs the whole gate and prints PASS/FAIL per suite | Python, npm |
+| `debug_all.py` | Runs the whole gate on Windows, macOS or Linux and prints PASS/FAIL per suite | Python, npm |
 | `checks/analyze_samples.py` | Sample corpus inventory and basic geometry | Pillow |
 | `checks/verify_pipeline.py` | Contour -> native core -> SVG pipeline on every sample | native CLI |
 | `checks/check_svg_quality.py` | Every coordinate is inside the canvas | — |
@@ -56,6 +66,8 @@ suite itself.
 
 | Script | Purpose |
 |---|---|
+| `setup_dev.py` | One-command cross-platform dev setup: backend venv + locked deps, npm install, native CLI |
+| `package_local.py` | Builds the Windows/macOS/Linux installer for the current host through Tauri |
 | `tools/export_openapi.py` | Writes `apps/desktop/openapi.json` for TypeScript generation |
 | `tools/lock_backend_requirements.py` | Regenerates `backend/requirements.lock` |
 | `tools/smoke_sidecar.py` | Health/auth/reconstruction smoke test for a packaged sidecar (CI) |

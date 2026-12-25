@@ -34,6 +34,14 @@ OUTPUT = ROOT / "testdata" / "exports"
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 
+def atomic_write(target: Path, payload: bytes) -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_bytes(payload)
+    temp.replace(target)
+
+
 def document_from_contours(contours, width: int, height: int) -> ProjectDocument:
     batch = reconstruct_contours(contours)
     document = ProjectDocument(project_id="export", name="sample")
@@ -171,7 +179,7 @@ def main() -> int:
                     height=height,
                     view_box=f"0 0 {width} {height}",
                 )
-                (OUTPUT / f"{stem}{suffix}.svg").write_text(svg_text, encoding="utf-8")
+                atomic_write(OUTPUT / f"{stem}{suffix}.svg", svg_text.encode("utf-8"))
                 written.append(f"{suffix or 'std'}:{validate_svg(svg_text)}")
 
             # Filled Blender variant: closed contours become filled faces there.
@@ -183,15 +191,15 @@ def main() -> int:
                 height=height,
                 view_box=f"0 0 {width} {height}",
             )
-            (OUTPUT / f"{stem}-blender-filled.svg").write_text(filled_svg, encoding="utf-8")
+            atomic_write(OUTPUT / f"{stem}-blender-filled.svg", filled_svg.encode("utf-8"))
             written.append(f"filled:{validate_svg(filled_svg)}")
 
             pdf_bytes = export_pdf(document, width=width, height=height)
-            (OUTPUT / f"{stem}.pdf").write_bytes(pdf_bytes)
+            atomic_write(OUTPUT / f"{stem}.pdf", pdf_bytes)
             written.append(f"pdf:{validate_pdf(pdf_bytes)}")
 
             eps_text = export_eps(document, width=width, height=height)
-            (OUTPUT / f"{stem}.eps").write_text(eps_text, encoding="utf-8")
+            atomic_write(OUTPUT / f"{stem}.eps", eps_text.encode("utf-8"))
             written.append(f"eps:{validate_eps(eps_text)}")
 
             print(f"OK   {stem:<45} " + "  ".join(written))

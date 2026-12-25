@@ -4,12 +4,13 @@ Starts the sidecar, imports a sample image through the geometry pipeline,
 saves the result as a project, then downloads it in every export format and
 verifies each response.
 
-Usage: backend/.venv/Scripts/python scripts/checks/e2e_flow.py
+Usage (any OS, from the repository root): python scripts/checks/e2e_flow.py
 """
 
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -26,6 +27,14 @@ TOKEN = "e2e-token-0123456789"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 SAMPLES = ROOT / "testdata" / "samples"
 OUT = ROOT / "testdata" / "e2e"
+
+
+def atomic_write(target: Path, payload: bytes) -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_bytes(payload)
+    temp.replace(target)
 
 
 def call(method: str, path: str, body: dict | None = None, raw: bool = False):
@@ -62,7 +71,7 @@ def main() -> int:
     env["VECTORFORGE_MODELS_DIR"] = str(ROOT / "testdata" / "e2e-models")
     server = subprocess.Popen(
         [
-            str(ROOT / "backend" / ".venv" / "Scripts" / "python.exe"),
+            sys.executable,
             "-m",
             "uvicorn",
             "--factory",
@@ -104,7 +113,7 @@ def main() -> int:
             f"2. reconstruct         {result['contour_count']} contours "
             f"-> {result['summary'].get('total', 0)} shapes, {len(result['svg'])} B SVG"
         )
-        (OUT / "reconstructed.svg").write_text(result["svg"], encoding="utf-8")
+        atomic_write(OUT / "reconstructed.svg", result["svg"].encode("utf-8"))
 
         contours = contours_from_image(sample, simplify_tolerance=0.5, min_area=20.0)
         batch = reconstruct_contours(contours)
@@ -140,7 +149,7 @@ def main() -> int:
         for fmt in ("svg", "pdf", "eps"):
             payload = call("GET", f"/api/v1/projects/{project_id}/export/{fmt}", raw=True)
             target = OUT / f"e2e.{fmt}"
-            target.write_bytes(payload)
+            atomic_write(target, payload)
             print(f"7. export {fmt:<4}         {len(payload):>7} bytes -> {target.name}")
 
         for profile in ("standard", "flattened", "blender"):
@@ -150,11 +159,11 @@ def main() -> int:
                 raw=True,
             )
             target = OUT / f"e2e-{profile}.svg"
-            target.write_bytes(payload)
+            atomic_write(target, payload)
             print(f"8. profile {profile:<9}   {len(payload):>7} bytes")
 
         manual = call("POST", f"/api/v1/projects/{project_id}/manual", {"tagline": "E2E"}, raw=True)
-        (OUT / "e2e-manual.html").write_bytes(manual)
+        atomic_write(OUT / "e2e-manual.html", manual)
         print(f"9. brand manual        {len(manual):>7} bytes")
 
         listing = call("GET", "/api/v1/projects")

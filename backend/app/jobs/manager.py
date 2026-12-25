@@ -666,14 +666,8 @@ class JobManager:
             self._apply_run_outcome(current, run, rejected=rejected)
             current.updated_at = _now()
             self._persist(current)
-            self._append_event(
-                current,
-                {
-                    "type": "job_finished",
-                    "status": current.status.value,
-                    "error": current.error,
-                },
-            )
+            # job_finished was already published atomically in _handle_event
+            # when run_finished COMPLETED was received; do not duplicate here.
 
     async def _execute(self, job_id: str, token: CancellationToken) -> None:
         with self._lock:
@@ -776,3 +770,18 @@ class JobManager:
             record.updated_at = _now()
             self._persist(record)
             self._append_event(record, payload)
+            # Publish job_finished atomically with run_finished COMPLETED so
+            # readers never observe COMPLETED without job_finished (race
+            # condition between event handler and _record_run_outcome).
+            if (
+                event_type == "run_finished"
+                and str(payload.get("status", "")) == RunStatus.COMPLETED.value
+            ):
+                self._append_event(
+                    record,
+                    {
+                        "type": "job_finished",
+                        "status": record.status.value,
+                        "error": record.error,
+                    },
+                )

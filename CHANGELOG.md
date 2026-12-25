@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop shell: the startup check now reads the whole `/health` answer. It could read the headers alone, never accept the sidecar, and stop it after 45 seconds, leaving the app without an engine.
+
 ### Added
 
 - System integration on Windows, macOS and Linux: typing “VectorForge” in OS search opens the app through a Start Menu shortcut, Applications alias with Launch Services registration, or XDG desktop entry; packaged builds repair a missing search entry once on first launch. Settings → General → System integration shows the entry path and toggles both search registration and a visible per-user start-at-login entry (Startup folder shortcut, LaunchAgent, XDG autostart). Entries left behind by a moved app are repaired on launch, the Windows switch follows Task Manager's enabled/disabled state, and shortcuts work with any letters in the path.

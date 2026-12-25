@@ -131,6 +131,26 @@ fn health_response_is_ok(response: &[u8]) -> bool {
     text.starts_with("HTTP/1.1 200") && text.contains("\"status\":\"ok\"")
 }
 
+/// Read one `/health` answer to the end.
+///
+/// The server may send headers and body separately, so a single `read` can
+/// return the headers alone. The request asks for `Connection: close`, which
+/// makes end-of-stream the end of the answer; size and time stay bounded.
+fn read_health_response(stream: &mut impl Read, deadline: Instant) -> Vec<u8> {
+    const MAX_RESPONSE: usize = 16 * 1024;
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 1024];
+    while response.len() < MAX_RESPONSE && Instant::now() < deadline {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => response.extend_from_slice(&chunk[..count]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    response
+}
+
 /// Wait for a real `/health` answer, not just an open TCP port.
 fn wait_for_health(port: u16, timeout: Duration) -> bool {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
@@ -140,11 +160,8 @@ fn wait_for_health(port: u16, timeout: Duration) -> bool {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
             let request = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
             if stream.write_all(request).is_ok() {
-                let mut response = [0u8; 1024];
-                if let Ok(count) = stream.read(&mut response) {
-                    if health_response_is_ok(&response[..count]) {
-                        return true;
-                    }
+                if health_response_is_ok(&read_health_response(&mut stream, deadline)) {
+                    return true;
                 }
             }
         }
@@ -257,7 +274,28 @@ pub fn start_sidecar(data_dir: Option<&Path>) -> Option<SidecarHandle> {
 
 #[cfg(test)]
 mod tests {
-    use super::{health_response_is_ok, session_token};
+    use super::{health_response_is_ok, session_token, wait_for_health};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    #[test]
+    fn health_probe_accepts_headers_and_body_sent_separately() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = [0u8; 256];
+            let _ = stream.read(&mut request);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+                .expect("headers");
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = stream.write_all(b"{\"status\":\"ok\"}");
+        });
+        assert!(wait_for_health(port, Duration::from_secs(3)));
+        server.join().expect("server");
+    }
 
     #[test]
     fn session_tokens_are_fresh_hex_and_unguessable() {

@@ -76,6 +76,26 @@ class TestAuth:
         assert response.status_code == 200
         assert response.headers.get("access-control-allow-origin") == "http://localhost:1420"
 
+    @pytest.mark.parametrize(
+        "origin", ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
+    )
+    def test_cors_allows_the_packaged_app_window(self, origin: str) -> None:
+        # Tauri 2 serves the Windows window from http://tauri.localhost.
+        response = make_client().options(
+            "/api/v1/reconstruct",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == origin
+
+    def test_cors_rejects_other_origins(self) -> None:
+        response = make_client().get("/health", headers={"Origin": "http://evil.example"})
+        assert "access-control-allow-origin" not in response.headers
+
     def test_unauthorized_response_carries_cors_headers(self) -> None:
         # The browser UI must be able to read the 401 body.
         response = make_client().get(

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ### Fixed
 
+- Windows: the sidecar now accepts requests from the packaged window (`http://tauri.localhost`, the Tauri 2 default). It only allowed the `https` origin, so the installed app always showed “Engine offline”.
 - Desktop shell: the startup check now reads the whole `/health` answer. It could read the headers alone, never accept the sidecar, and stop it after 45 seconds, leaving the app without an engine.
 
 ### Added

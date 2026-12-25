@@ -19,7 +19,8 @@ DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://localhost:1420",  # Vite dev server
     "http://127.0.0.1:1420",
     "tauri://localhost",  # Tauri production origin (macOS/Linux)
-    "https://tauri.localhost",  # Tauri production origin (Windows)
+    "http://tauri.localhost",  # Tauri 2 default production origin (Windows)
+    "https://tauri.localhost",  # Windows with useHttpsScheme enabled
 )
 
 

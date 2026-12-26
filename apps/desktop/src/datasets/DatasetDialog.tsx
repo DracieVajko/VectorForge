@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
-import Dialog from "../components/Dialog";
 import { composeScene } from "../canvas/scene";
-import { useWorkspace } from "../stores/workspace";
+import Dialog from "../components/Dialog";
+import { Button, Empty, ErrorNote, Field, IconButton } from "../components/controls";
+import { useT } from "../i18n";
 import {
   addDatasetSample,
   createDataset,
@@ -14,372 +15,224 @@ import {
   generateTraining,
   type Dataset,
   type DatasetSummary,
-  type TrainingBundle,
 } from "../services/api";
+import { isDesktopShell, openPlace } from "../services/desktop";
+import { describe, type Problem } from "../services/errors";
+import { showError } from "../stores/toast";
+import { ask } from "../stores/ui";
+import { useWorkspace } from "../stores/workspace";
 
-type State =
-  | { status: "loading" }
-  | { status: "offline"; error: string }
-  | { status: "ready"; datasets: DatasetSummary[]; warnings: string[] };
+const BASE_MODEL = "unsloth/Qwen2.5-VL-7B-Instruct";
 
-/**
- * Dataset Studio: local (image, SVG, prompt) pairs for fine-tuning. No uploads
- * and no training run here: the dialog exports JSONL and generates an Unsloth
- * bundle that the user runs when they choose.
- */
+/** Pairs of picture and vector for people who train their own model. */
 export default function DatasetDialog({ onClose }: { onClose: () => void }) {
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<Dataset | null>(null);
+  const { t, tn } = useT();
+  const artwork = useWorkspace((state) => state.artwork);
+  const source = useWorkspace((state) => state.source);
+  const [sets, setSets] = useState<DatasetSummary[] | null>(null);
+  const [open, setOpen] = useState<Dataset | null>(null);
   const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("Convert this logo to clean, editable SVG.");
-  const [baseModel, setBaseModel] = useState("unsloth/Qwen2.5-VL-7B-Instruct");
+  const [prompt, setPrompt] = useState("Convert this picture to a clean, editable SVG.");
+  const [model, setModel] = useState(BASE_MODEL);
   const [epochs, setEpochs] = useState(1);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [bundle, setBundle] = useState<TrainingBundle | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<string[]>([]);
+  const [problem, setProblem] = useState<Problem | null>(null);
 
-  async function refresh(select?: string | null) {
-    const payload = await fetchDatasets();
-    setState({ status: "ready", datasets: payload.datasets, warnings: payload.warnings });
-    const next = select ?? selectedId ?? payload.datasets[0]?.id ?? null;
-    setSelectedId(next);
-    if (next) {
-      setDetail(await fetchDataset(next));
-    } else {
-      setDetail(null);
-    }
-  }
-
-  useEffect(() => {
-    let active = true;
-    fetchDatasets()
-      .then(async (payload) => {
-        if (!active) return;
-        setState({ status: "ready", datasets: payload.datasets, warnings: payload.warnings });
-        const first = payload.datasets[0]?.id ?? null;
-        setSelectedId(first);
-        if (first) setDetail(await fetchDataset(first));
-      })
-      .catch((error: unknown) => {
-        if (active)
-          setState({
-            status: "offline",
-            error: error instanceof Error ? error.message : "sidecar unavailable",
-          });
-      });
-    return () => {
-      active = false;
-    };
+  const refresh = useCallback(async (id?: string) => {
+    const { datasets } = await fetchDatasets();
+    setSets(datasets);
+    const chosen = datasets.find((entry) => entry.id === id) ?? datasets[0];
+    setOpen(chosen ? await fetchDataset(chosen.id) : null);
   }, []);
 
-  async function run(label: string, action: () => Promise<void>) {
-    setBusy(label);
-    setActionError(null);
+  useEffect(() => {
+    refresh().catch((error: unknown) => setProblem(describe(error)));
+  }, [refresh]);
+
+  /** Run one action, then show what the engine has now. */
+  async function run(action: () => Promise<string | undefined>) {
+    setBusy(true);
+    setFiles([]);
+    setProblem(null);
     try {
-      await action();
-    } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : String(error));
+      await refresh(await action());
+    } catch (error) {
+      setProblem(describe(error));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
-  async function create() {
+  function create(event: FormEvent) {
+    event.preventDefault();
     if (!name.trim()) return;
-    await run("create", async () => {
-      const dataset = await createDataset(name.trim());
+    void run(async () => {
+      const { id } = await createDataset(name.trim());
       setName("");
-      setMessage(`Created ${dataset.name}.`);
-      await refresh(dataset.id);
+      return id;
     });
   }
 
-  async function select(id: string) {
-    setSelectedId(id);
-    setBundle(null);
-    setMessage(null);
-    setDetail(await fetchDataset(id));
-  }
-
-  async function saveCurrent() {
-    if (!selectedId) return;
-    const workspace = useWorkspace.getState();
-    if (!workspace.sourceImage || !workspace.canvas) {
-      setActionError("Reconstruct an image first; the dataset needs the original raster.");
-      return;
-    }
-    const svg = composeScene(
-      workspace.shapes,
-      workspace.canvas.width,
-      workspace.canvas.height,
-    );
-    await run("save", async () => {
-      await addDatasetSample(selectedId, workspace.sourceImage!, svg, prompt.trim());
-      setMessage("Saved the current artwork as a training pair.");
-      await refresh(selectedId);
+  async function remove(set: Dataset) {
+    const answer = await ask({
+      title: t("datasets.delete_title"),
+      text: t("datasets.delete_text", { name: set.name }),
+      action: t("common.delete"),
+      danger: true,
+    });
+    if (answer !== "action") return;
+    await run(async () => {
+      await deleteDataset(set.id);
+      return undefined;
     });
   }
 
-  const samples = detail?.samples ?? [];
-
+  const samples = open?.samples ?? [];
   return (
-    <Dialog title="Dataset Studio" onClose={onClose} wide>
-      <div className="space-y-4 p-4">
-        {state.status === "loading" && (
-          <div className="p-6 text-sm text-[var(--vf-muted)]">Loading datasets…</div>
-        )}
-        {state.status === "offline" && (
-          <div className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            The local engine isn't running, so datasets can't load. Start VectorForge's
-            backend and reopen this panel.
-            <details className="mt-1 text-[var(--vf-muted)]">
-              <summary className="cursor-pointer">Technical details</summary>
-              <pre className="mt-1 overflow-auto">{state.error}</pre>
-            </details>
-          </div>
-        )}
-
-        {state.status === "ready" && (
+    <Dialog title={t("datasets.title")} onClose={onClose} wide>
+      <div className="stack">
+        <p className="hint">{t("datasets.about")}</p>
+        <form className="row row-form" onSubmit={create}>
+          <Field label={t("datasets.new")}>
+            {(ids) => (
+              <input {...ids} className="input" maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
+            )}
+          </Field>
+          <Button type="submit" icon="plus" disabled={busy || !name.trim()}>
+            {t("datasets.create")}
+          </Button>
+        </form>
+        {problem && <ErrorNote {...problem} title={t("common.details")} />}
+        {sets?.length === 0 && <Empty icon="datasets"><p>{t("datasets.none")}</p></Empty>}
+        {open && sets && (
           <>
-            <div className="vf-card flex flex-wrap items-end gap-2">
-              <label className="flex flex-1 flex-col gap-1 text-xs text-[var(--vf-muted)]">
-                New dataset
-                <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Logo corpus"
-                  className="vf-input h-8 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-sm"
-                />
-              </label>
-              <button
-                onClick={create}
-                disabled={busy !== null || !name.trim()}
-                className="vf-btn vf-btn-primary px-2 py-1 disabled:opacity-50"
-              >
-                Create
-              </button>
-            </div>
-
-            {state.datasets.length === 0 && (
-              <div className="text-sm text-[var(--vf-muted)]">
-                No datasets yet. Create one, reconstruct a logo, then save the pair here.
-              </div>
-            )}
-
-            {state.datasets.length > 0 && (
-              <div className="grid gap-4 md:grid-cols-[240px_1fr]">
-                <div className="space-y-1">
-                  {state.datasets.map((dataset) => (
-                    <button
-                      key={dataset.id}
-                      onClick={() => select(dataset.id)}
-                      aria-label={`Select dataset ${dataset.id}`}
-                      className={`w-full rounded border px-2 py-1.5 text-left text-xs ${
-                        dataset.id === selectedId
-                          ? "border-[var(--vf-accent)] bg-white/10"
-                          : "border-[var(--vf-border)] hover:bg-white/5"
-                      }`}
-                    >
-                      <div className="font-semibold">{dataset.name || dataset.id}</div>
-                      <div className="text-[var(--vf-muted)]">
-                        {dataset.samples} samples
-                      </div>
-                    </button>
+            <Field label={t("datasets.open")} inline>
+              {(ids) => (
+                <select
+                  {...ids}
+                  className="input"
+                  value={open.id}
+                  onChange={(event) => void run(async () => event.target.value)}
+                >
+                  {sets.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {`${entry.name} (${entry.samples})`}
+                    </option>
                   ))}
-                  {state.warnings.length > 0 && (
-                    <div className="pt-2 text-[11px] text-amber-300">
-                      {state.warnings.length} unreadable dataset(s) skipped.
-                    </div>
+                </select>
+              )}
+            </Field>
+            <Field label={t("datasets.prompt")} hint={t("datasets.prompt_hint")}>
+              {(ids) => (
+                <input {...ids} className="input" maxLength={2000} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              )}
+            </Field>
+            <div className="row">
+              <Button
+                icon="plus"
+                kind="primary"
+                disabled={busy || !artwork || !source}
+                onClick={() =>
+                  artwork &&
+                  source &&
+                  void run(async () => {
+                    await addDatasetSample(open.id, source.image, composeScene(artwork), prompt);
+                    return open.id;
+                  })
+                }
+              >
+                {t("datasets.add")}
+              </Button>
+              <Button kind="danger" icon="trash" disabled={busy} onClick={() => void remove(open)}>
+                {t("datasets.delete")}
+              </Button>
+            </div>
+            {(!artwork || !source) && <p className="hint">{t("datasets.add_hint")}</p>}
+            <h3>{tn("count.pairs", samples.length)}</h3>
+            <ul className="list">
+              {samples.map((sample, index) => (
+                <li key={sample.id}>
+                  <div className="list-main">
+                    <strong>{t("datasets.pair", { number: index + 1 })}</strong>
+                    <span className="hint">{`${sample.width} × ${sample.height} px · ${sample.prompt}`}</span>
+                  </div>
+                  <IconButton
+                    icon="trash"
+                    label={t("datasets.pair_delete", { number: index + 1 })}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await deleteDatasetSample(open.id, sample.id);
+                        return open.id;
+                      })
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+            <details>
+              <summary>{t("datasets.training")}</summary>
+              <div className="stack">
+                <p className="hint">{t("datasets.training_about")}</p>
+                <Field label={t("datasets.model")}>
+                  {(ids) => (
+                    <input {...ids} className="input" maxLength={200} value={model} onChange={(event) => setModel(event.target.value)} />
                   )}
+                </Field>
+                <Field label={t("datasets.epochs")} inline>
+                  {(ids) => (
+                    <input
+                      {...ids}
+                      type="number"
+                      className="input input-short"
+                      min={1}
+                      max={100}
+                      value={epochs}
+                      onChange={(event) => setEpochs(Math.min(100, Math.max(1, Number(event.target.value) || 1)))}
+                    />
+                  )}
+                </Field>
+                <div className="row">
+                  <Button
+                    icon="export"
+                    disabled={busy || samples.length === 0}
+                    onClick={() =>
+                      void run(async () => {
+                        const { path } = await exportDataset(open.id);
+                        setFiles([path]);
+                        return open.id;
+                      })
+                    }
+                  >
+                    {t("datasets.export")}
+                  </Button>
+                  <Button
+                    disabled={busy || samples.length === 0}
+                    onClick={() =>
+                      void run(async () => {
+                        const made = await generateTraining(open.id, { base_model: model, epochs });
+                        setFiles([made.config_path, made.script_path, made.requirements_path]);
+                        return open.id;
+                      })
+                    }
+                  >
+                    {t("datasets.make_training")}
+                  </Button>
                 </div>
-
-                <div className="min-w-0 space-y-3">
-                  {actionError && (
-                    <div className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                      {actionError}
-                    </div>
-                  )}
-                  {message && (
-                    <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                      {message}
-                    </div>
-                  )}
-
-                  {detail && (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-semibold">
-                            {detail.name || detail.id}
-                          </div>
-                          <div className="text-xs text-[var(--vf-muted)]">
-                            {samples.length} samples · {detail.id}
-                          </div>
-                        </div>
-                        <div className="flex gap-1.5">
-                          <button
-                            onClick={() =>
-                              run("export", async () => {
-                                const result = await exportDataset(detail.id);
-                                setMessage(
-                                  `Exported ${result.samples} rows to ${result.path}`,
-                                );
-                              })
-                            }
-                            disabled={busy !== null || samples.length === 0}
-                            className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
-                          >
-                            Export JSONL
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (
-                                !window.confirm(
-                                  `Delete dataset ${detail.name || detail.id} and all its samples?`,
-                                )
-                              )
-                                return;
-                              void run("delete", async () => {
-                                await deleteDataset(detail.id);
-                                setDetail(null);
-                                setSelectedId(null);
-                                await refresh(null);
-                              });
-                            }}
-                            disabled={busy !== null}
-                            className="vf-btn border-[var(--vf-border)] px-2 py-1 text-[var(--vf-muted)] disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="vf-card space-y-2">
-                        <div className="text-xs font-semibold">Save current artwork</div>
-                        <label className="flex flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
-                          Prompt
-                          <input
-                            value={prompt}
-                            onChange={(event) => setPrompt(event.target.value)}
-                            className="vf-input h-7 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-xs"
-                          />
-                        </label>
-                        <button
-                          onClick={saveCurrent}
-                          disabled={busy !== null || !prompt.trim()}
-                          className="vf-btn vf-btn-primary px-2 py-1 disabled:opacity-50"
-                        >
-                          Save current raster + SVG
-                        </button>
-                      </div>
-
-                      <div className="max-h-40 overflow-y-auto rounded border border-[var(--vf-border)]">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-white/5 text-[var(--vf-muted)]">
-                            <tr>
-                              <th className="px-2 py-1">Sample</th>
-                              <th className="px-2 py-1">Size</th>
-                              <th className="px-2 py-1">Prompt</th>
-                              <th className="px-2 py-1" />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {samples.map((sample) => (
-                              <tr key={sample.id} className="border-t border-[var(--vf-border)]">
-                                <td className="px-2 py-1 font-mono">{sample.id.slice(0, 12)}</td>
-                                <td className="px-2 py-1 text-[var(--vf-muted)]">
-                                  {sample.width}×{sample.height}
-                                </td>
-                                <td className="px-2 py-1 text-[var(--vf-muted)]">
-                                  {sample.prompt.slice(0, 48)}
-                                </td>
-                                <td className="px-2 py-1">
-                                  <button
-                                    onClick={() =>
-                                      run("remove-sample", async () => {
-                                        await deleteDatasetSample(detail.id, sample.id);
-                                        await refresh(detail.id);
-                                      })
-                                    }
-                                    disabled={busy !== null}
-                                    className="text-[var(--vf-muted)] hover:text-red-300 disabled:opacity-50"
-                                    aria-label={`Delete sample ${sample.id}`}
-                                  >
-                                    ✕
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                            {samples.length === 0 && (
-                              <tr>
-                                <td colSpan={4} className="px-2 py-2 text-[var(--vf-muted)]">
-                                  No samples yet.
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      <div className="vf-card space-y-2">
-                        <div className="text-xs font-semibold">Unsloth training bundle</div>
-                        <div className="flex flex-wrap items-end gap-2">
-                          <label className="flex flex-1 flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
-                            Base model
-                            <input
-                              value={baseModel}
-                              onChange={(event) => setBaseModel(event.target.value)}
-                              className="vf-input h-7 rounded-lg border-[var(--vf-border)] bg-[var(--vf-panel)] px-2 text-left text-xs"
-                            />
-                          </label>
-                          <label className="flex w-20 flex-col gap-1 text-[11px] text-[var(--vf-muted)]">
-                            Epochs
-                            <input
-                              type="number"
-                              min={1}
-                              max={50}
-                              value={epochs}
-                              onChange={(event) =>
-                                setEpochs(Math.max(1, Math.min(50, Number(event.target.value) || 1)))
-                              }
-                              className="rounded border border-[var(--vf-border)] bg-[var(--vf-bg)] px-2 py-1 text-xs"
-                            />
-                          </label>
-                          <button
-                            onClick={() =>
-                              run("training", async () => {
-                                const result = await generateTraining(detail.id, {
-                                  base_model: baseModel,
-                                  epochs,
-                                });
-                                setBundle(result);
-                                setMessage(`Training bundle written to ${result.script_path}`);
-                              })
-                            }
-                            disabled={busy !== null || samples.length === 0}
-                            className="vf-btn border-[var(--vf-border)] px-2 py-1 disabled:opacity-50"
-                          >
-                            Generate
-                          </button>
-                        </div>
-                        {bundle && (
-                          <div className="space-y-1 text-[11px] text-[var(--vf-muted)]">
-                            <div>script: {bundle.script_path}</div>
-                            <div>config: {bundle.config_path}</div>
-                            <div>
-                              Run <code>python train_unsloth.py --dry-run</code> first; the
-                              real run needs CUDA and downloads the model.
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
+                {files.length > 0 && (
+                  <div className="note" role="status">
+                    <p>{t("datasets.files")}</p>
+                    {files.map((file) => <code key={file}>{file}</code>)}
+                    {isDesktopShell() && (
+                      <Button icon="open" onClick={() => openPlace("data").catch(showError)}>
+                        {t("privacy.open_data")}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
-            )}
+            </details>
           </>
         )}
       </div>

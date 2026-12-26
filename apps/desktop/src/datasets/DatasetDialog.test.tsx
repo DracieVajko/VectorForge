@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,8 @@ import {
   generateTraining,
 } from "../services/api";
 import { useWorkspace } from "../stores/workspace";
+import { artwork, SOURCE } from "../test/artwork";
+import { useUi } from "../stores/ui";
 import type { Dataset, DatasetSummary } from "../services/api";
 
 vi.mock("../services/api", () => ({
@@ -52,24 +54,7 @@ const detail = {
 } as unknown as Dataset;
 
 beforeEach(() => {
-  useWorkspace.setState({
-    shapes: [
-      {
-        id: "shape-1",
-        name: "shape",
-        method: "demo",
-        points: 0,
-        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="#c81e28"/></svg>',
-        visible: true,
-        locked: false,
-        dx: 0,
-        dy: 0,
-        color: "#c81e28",
-      },
-    ],
-    canvas: { width: 100, height: 100 },
-    sourceImage: "data:image/png;base64,AAAA",
-  });
+  useWorkspace.getState().load(artwork(), SOURCE);
   vi.mocked(fetchDatasets).mockResolvedValue({ datasets: [summary], warnings: [] });
   vi.mocked(fetchDataset).mockResolvedValue(detail);
   vi.mocked(createDataset).mockResolvedValue({
@@ -95,60 +80,44 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.clearAllMocks();
 });
 
 describe("DatasetDialog", () => {
-  it("lists datasets and their samples", async () => {
-    render(<DatasetDialog onClose={() => {}} />);
-
-    expect((await screen.findAllByText("Logos")).length).toBeGreaterThan(0);
-    expect(await screen.findByText("1 samples · ds-1")).toBeInTheDocument();
-    expect(await screen.findByText("Convert this logo to editable SVG.")).toBeInTheDocument();
+  it("creates a collection only with a name", async () => {
+    render(<DatasetDialog onClose={vi.fn()} />);
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("New collection"), "Icons");
+    await userEvent.click(create);
+    expect(createDataset).toHaveBeenCalledWith("Icons");
   });
 
-  it("creates a dataset only on click", async () => {
-    render(<DatasetDialog onClose={() => {}} />);
-    await screen.findAllByText("Logos");
-    expect(vi.mocked(createDataset)).not.toHaveBeenCalled();
-
-    await userEvent.type(screen.getByPlaceholderText("Logo corpus"), "Icons");
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-
-    await waitFor(() => expect(vi.mocked(createDataset)).toHaveBeenCalledWith("Icons"));
+  it("stores the opened picture with exactly what is on the canvas", async () => {
+    render(<DatasetDialog onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add the open picture" }));
+    await waitFor(() => expect(addDatasetSample).toHaveBeenCalled());
+    const [id, image, svg] = vi.mocked(addDatasetSample).mock.calls[0];
+    expect([id, image]).toEqual(["ds-1", SOURCE.image]);
+    expect(svg).toContain('fill="#ff0000"');
   });
 
-  it("saves the current raster and composed SVG as a pair", async () => {
-    render(<DatasetDialog onClose={() => {}} />);
-    await screen.findAllByText("Logos");
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Save current raster + SVG" }),
-    );
-
-    await waitFor(() =>
-      expect(vi.mocked(addDatasetSample)).toHaveBeenCalledWith(
-        "ds-1",
-        "data:image/png;base64,AAAA",
-        expect.stringContaining("<svg"),
-        "Convert this logo to clean, editable SVG.",
-      ),
-    );
+  it("creates files and shows where they are", async () => {
+    render(<DatasetDialog onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText("Files for training"));
+    await userEvent.click(screen.getByRole("button", { name: "Export pairs" }));
+    expect(await screen.findByText("/datasets/ds-1/dataset.jsonl")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create training script" }));
+    expect(await screen.findByText("/datasets/ds-1/training/train_unsloth.py")).toBeInTheDocument();
   });
 
-  it("generates an offline training bundle for the selected dataset", async () => {
-    render(<DatasetDialog onClose={() => {}} />);
-    await screen.findAllByText("Logos");
-
-    await userEvent.click(screen.getByRole("button", { name: "Generate" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(generateTraining)).toHaveBeenCalledWith("ds-1", {
-        base_model: "unsloth/Qwen2.5-VL-7B-Instruct",
-        epochs: 1,
-      }),
-    );
-    expect((await screen.findAllByText(/train_unsloth.py/)).length).toBeGreaterThan(0);
+  it("deletes a collection only after a confirmation, a pair at once", async () => {
+    render(<DatasetDialog onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete pair 1" }));
+    expect(deleteDatasetSample).toHaveBeenCalledWith("ds-1", "sample-1");
+    await userEvent.click(screen.getByRole("button", { name: "Delete collection" }));
+    expect(deleteDataset).not.toHaveBeenCalled();
+    useUi.getState().question!.answer("action");
+    await waitFor(() => expect(deleteDataset).toHaveBeenCalledWith("ds-1"));
   });
 });

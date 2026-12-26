@@ -70,6 +70,7 @@ suite itself.
 | `package_local.py` | Builds the Windows/macOS/Linux installer for the current host through Tauri |
 | `tools/collect_release.py` | Checks tag, version and installer names, writes `SHA256SUMS` and release notes (CI) |
 | `tools/export_openapi.py` | Writes `apps/desktop/openapi.json` for TypeScript generation |
+| `tools/make_sample.py` | Draws the sample logo that ships with the app (`apps/desktop/public/sample.png`). |
 | `tools/lock_backend_requirements.py` | Regenerates `backend/requirements.lock` |
 | `tools/smoke_sidecar.py` | Health/auth/reconstruction smoke test for a packaged sidecar (CI) |
 | `tools/blender_import_test.py` | Blender-side import helper used by `checks/blender_verify.py` |

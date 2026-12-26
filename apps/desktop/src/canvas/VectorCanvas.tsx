@@ -1,745 +1,400 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { reconstructImage } from "../services/api";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+
+import { useT } from "../i18n";
+import { useSetting } from "../stores/settings";
+import { showError, showToast } from "../stores/toast";
 import { useWorkspace, type Shape } from "../stores/workspace";
-import { showToast } from "../stores/toast";
-import { boundsOfSvg } from "./bounds";
-import { composeScene } from "./scene";
-import { sanitizeSvgMarkup } from "./svgImport";
-import { TOOL_DEFS } from "./tools";
+import { boundsOfSvg, snap, type Bounds, type Snap } from "./bounds";
+import { brush, ellipse, rectangle, text, type Point } from "./draw";
+import { colorAt, svgUrl } from "./scene";
+import { layerDocument } from "./svgImport";
 
-const RASTER_TYPES = ["image/png", "image/jpeg", "image/webp"];
+/** How far from a thin line a click still counts, in screen pixels. */
+const REACH = 4;
+const MIN_DRAG = 2;
 
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Could not read the file."));
-    reader.readAsDataURL(file);
-  });
+type Gesture =
+  | { kind: "pan"; from: Point; x: number; y: number }
+  | { kind: "move"; from: Point; id: string; dx: number; dy: number; box: Bounds | null; others: Bounds[]; step: string }
+  | { kind: "draw"; tool: "rectangle" | "ellipse" | "brush" | "measure"; points: Point[] };
+
+function moved(box: Bounds, dx: number, dy: number): Bounds {
+  return { ...box, x: box.x + dx, y: box.y + dy };
 }
 
-function toDataUrl(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** Does the layer paint something near this point? */
+function paints(image: HTMLImageElement | undefined, at: Point, zoom: number, w: number, h: number) {
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!image?.complete || !context) return true;
+  const size = REACH * 2 + 1;
+  context.canvas.width = size;
+  context.canvas.height = size;
+  context.setTransform(zoom, 0, 0, zoom, REACH - at.x * zoom, REACH - at.y * zoom);
+  context.drawImage(image, 0, 0, w, h);
+  const { data } = context.getImageData(0, 0, size, size);
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 40) return true;
+  return false;
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-/** Rasterise an SVG at up to 2x (capped at 4096 px) with real alpha. */
-async function svgToPng(
-  svg: string,
-  fallbackWidth: number,
-  fallbackHeight: number,
-): Promise<Blob> {
-  const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
-  const width = Number(parsed.documentElement.getAttribute("width")) || fallbackWidth;
-  const height = Number(parsed.documentElement.getAttribute("height")) || fallbackHeight;
-  const scale = Math.min(2, 4096 / Math.max(width, height, 1));
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error("The SVG could not be rendered for PNG export."));
-      image.src = url;
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas is not available for PNG export.");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed."))),
-        "image/png",
-      );
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-interface DragState {
-  kind: "pan" | "move" | null;
-  startX: number;
-  startY: number;
-  shapeId?: string;
-}
-
-/**
- * Vector canvas with zoom, pan and move, modelled on a desktop vector editor.
- *
- * Layers are real: each row in the Layers panel is one shape here, so
- * visibility and lock toggles change what is drawn.
- */
 export default function VectorCanvas() {
-  const shapes = useWorkspace((s) => s.shapes);
-  const selectedId = useWorkspace((s) => s.selectedId);
-  const select = useWorkspace((s) => s.select);
-  const tool = useWorkspace((s) => s.tool);
-  const setTool = useWorkspace((s) => s.setTool);
-  const viewport = useWorkspace((s) => s.viewport);
-  const setViewport = useWorkspace((s) => s.setViewport);
-  const zoomBy = useWorkspace((s) => s.zoomBy);
-  const resetView = useWorkspace((s) => s.resetView);
-  const moveShape = useWorkspace((s) => s.moveShape);
-  const canvas = useWorkspace((s) => s.canvas);
-  const setShapes = useWorkspace((s) => s.setShapes);
-  const setSourceImage = useWorkspace((s) => s.setSourceImage);
-  const setReconstructing = useWorkspace((s) => s.setReconstructing);
-  const reconstructing = useWorkspace((s) => s.reconstructing);
-  const setStats = useWorkspace((s) => s.setStats);
-  const stats = useWorkspace((s) => s.stats);
-  const clear = useWorkspace((s) => s.clear);
+  const { t, number } = useT();
+  const { artwork, source, showSource, selectedId, tool, pen, viewport, fitRequest } =
+    useWorkspace();
+  const { select, update, addShape, setPen, setViewport, zoomBy } = useWorkspace.getState();
+  const tolerance = useSetting("geometry.snap_tolerance");
+  const area = useRef<HTMLDivElement>(null);
+  const images = useRef(new Map<string, HTMLImageElement>());
+  const [gesture, setGesture] = useState<Gesture | null>(null);
+  const [guides, setGuides] = useState<Snap | null>(null);
+  const [draftText, setDraftText] = useState("");
 
-  const vectorInput = useRef<HTMLInputElement>(null);
-  const rasterInput = useRef<HTMLInputElement>(null);
-  const surface = useRef<HTMLDivElement>(null);
-  const drag = useRef<DragState>({ kind: null, startX: 0, startY: 0 });
+  const width = artwork?.width ?? source?.width ?? 1;
+  const height = artwork?.height ?? source?.height ?? 1;
+  const picture = showSource || !artwork ? source : null;
 
-  const [error, setError] = useState<string | null>(null);
-  const [invert, setInvert] = useState(false);
-  const [renderMode, setRenderMode] = useState<"outline" | "filled" | "color">("color");
-  const [colorCount, setColorCount] = useState(16);
-  const [transparent, setTransparent] = useState(false);
-  const [gradients, setGradients] = useState(true);
-  const [centerline, setCenterline] = useState(false);
-  const [ocrText, setOcrText] = useState(false);
-  const [fontFamily, setFontFamily] = useState("");
-  const [smoothing, setSmoothing] = useState(50);
-  const [exporting, setExporting] = useState(false);
-  const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const fitNow = useCallback(() => {
+    const box = area.current?.getBoundingClientRect();
+    if (!box || box.width === 0) return;
+    const margin = Math.min(48, box.width * 0.06);
+    const zoom = Math.min((box.width - 2 * margin) / width, (box.height - 2 * margin) / height, 8);
+    setViewport({
+      zoom,
+      x: (box.width - width * zoom) / 2,
+      y: (box.height - height * zoom) / 2,
+    });
+  }, [width, height, setViewport]);
 
-  const width = canvas?.width ?? 400;
-  const height = canvas?.height ?? 400;
+  useEffect(fitNow, [fitNow, fitRequest]);
 
-  const canExport = shapes.length > 0;
-  const exportSource = () => composeScene(shapes, width, height);
-
-  function downloadSvg() {
-    downloadBlob(new Blob([exportSource()], { type: "image/svg+xml" }), "vectorforge.svg");
-    showToast("Exported SVG");
-  }
-
-  async function downloadPng() {
-    setExporting(true);
-    setError(null);
-    try {
-      const blob = await svgToPng(exportSource(), width, height);
-      downloadBlob(blob, "vectorforge.png");
-      showToast("Exported PNG");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "PNG export failed.");
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  // Wheel = zoom at the cursor (like every editor).
   useEffect(() => {
-    const node = surface.current;
+    const node = area.current;
     if (!node) return;
+    // React registers wheel listeners as passive, which cannot stop scrolling.
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      const rect = node.getBoundingClientRect();
-      const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12, point);
+      const box = node.getBoundingClientRect();
+      zoomBy(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0022), {
+        x: event.clientX - box.left,
+        y: event.clientY - box.top,
+      });
     };
     node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  }, [zoomBy]);
-
-  // Editor tool shortcuts (V/N/P/B/L/R/T/I/Z/U/M/H), ignored while typing.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
-        return;
-      }
-      const toolDef = TOOL_DEFS.find(
-        (def) => def.shortcut.toLowerCase() === event.key.toLowerCase(),
-      );
-      if (!toolDef) return;
-      event.preventDefault();
-      setTool(toolDef.id);
-      showToast(`Tool: ${toolDef.label}`);
+    let last = node.clientWidth;
+    const observer =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => {
+            if (Math.abs(node.clientWidth - last) > 1) {
+              last = node.clientWidth;
+              fitNow();
+            }
+          })
+        : null;
+    observer?.observe(node);
+    return () => {
+      node.removeEventListener("wheel", onWheel);
+      observer?.disconnect();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setTool]);
+  }, [zoomBy, fitNow]);
 
-  const pointerDown = useCallback(
-    (event: React.PointerEvent, shapeId?: string) => {
-      const isPan = tool === "pan" || event.button === 1 || event.altKey;
-      if (tool === "zoom" && !isPan && event.button === 0) {
-        const rect = surface.current?.getBoundingClientRect();
-        if (rect) {
-          zoomBy(event.shiftKey ? 1 / 1.25 : 1.25, {
-            x: event.clientX - rect.left,
-            y: event.clientY - rect.top,
-          });
-        }
-        return;
-      }
-      if (isPan) {
-        drag.current = { kind: "pan", startX: event.clientX, startY: event.clientY };
-        setTool("pan");
-      } else if (shapeId && tool === "move") {
-        const shape = shapes.find((s) => s.id === shapeId);
-        if (shape?.locked) return;
-        drag.current = { kind: "move", startX: event.clientX, startY: event.clientY, shapeId };
-        select(shapeId);
-      } else if (shapeId) {
-        select(shapeId);
-      }
-      (event.target as Element).setPointerCapture?.(event.pointerId);
-    },
-    [tool, shapes, select, setTool, zoomBy],
-  );
-
-  const pointerMove = useCallback(
-    (event: React.PointerEvent) => {
-      const rect = surface.current?.getBoundingClientRect();
-      if (rect) setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top });
-
-      const state = drag.current;
-      if (!state.kind) return;
-      const dx = event.clientX - state.startX;
-      const dy = event.clientY - state.startY;
-      state.startX = event.clientX;
-      state.startY = event.clientY;
-
-      if (state.kind === "pan") {
-        setViewport({ x: viewport.x + dx, y: viewport.y + dy });
-      } else if (state.kind === "move" && state.shapeId) {
-        moveShape(state.shapeId, dx / viewport.zoom, dy / viewport.zoom);
-      }
-    },
-    [viewport, setViewport, moveShape],
-  );
-
-  const pointerUp = useCallback(() => {
-    const wasPanning = drag.current.kind === "pan";
-    drag.current = { kind: null, startX: 0, startY: 0 };
-    if (wasPanning && tool === "pan") setTool("select");
-  }, [tool, setTool]);
-
-  async function onSvgChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    await handleSvgFile(file);
+  function onScreen(event: PointerEvent): Point {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  async function handleSvgFile(file: File) {
-    try {
-      const markup = sanitizeSvgMarkup(await file.text());
-      const parsed = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
-      const viewBox = parsed.getAttribute("viewBox")?.split(/\s+/).map(Number);
-      const w = Number(parsed.getAttribute("width")) || viewBox?.[2] || 512;
-      const h = Number(parsed.getAttribute("height")) || viewBox?.[3] || 512;
-      const layers: Shape[] = Array.from(parsed.children).map((child, index) => ({
-        id: `svg-${index}`,
-        name: child.getAttribute("id") || `${child.tagName.toLowerCase()} ${index + 1}`,
-        method: child.tagName.toLowerCase(),
-        points: 0,
-        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${new XMLSerializer().serializeToString(child)}</svg>`,
-        visible: true,
-        locked: false,
-        dx: 0,
-        dy: 0,
-        color: "#111111",
-      }));
-      setShapes(layers, w, h);
-      setStats(`Imported SVG · ${layers.length} layers`);
-      setError(null);
-      showToast(`SVG imported · ${layers.length} layers`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not import the SVG file.");
-    }
+  function toCanvas(point: Point): Point {
+    return { x: (point.x - viewport.x) / viewport.zoom, y: (point.y - viewport.y) / viewport.zoom };
   }
 
-  async function onRasterChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    await handleRasterFile(file);
+  function layerAt(point: Point): Shape | undefined {
+    return [...(artwork?.shapes ?? [])].reverse().find((shape) => {
+      if (!shape.visible || shape.locked) return false;
+      const local = { x: point.x - shape.dx, y: point.y - shape.dy };
+      return paints(images.current.get(shape.id), local, viewport.zoom, width, height);
+    });
   }
 
-  async function handleRasterFile(file: File) {
-    if (!RASTER_TYPES.includes(file.type)) {
-      setError("Supported raster formats: PNG, JPEG, WEBP.");
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button === 2) return;
+    const screen = onScreen(event);
+    const point = toCanvas(screen);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (tool === "pan" || event.button === 1 || picture) {
+      setGesture({ kind: "pan", from: screen, x: viewport.x, y: viewport.y });
       return;
     }
-    setReconstructing(true);
-    setError(null);
-    try {
-      const dataUrl = await readAsDataUrl(file);
-      setSourceImage(dataUrl);
-      // Each mode only accepts its own option group (the API rejects the
-      // other one with 422), so build the request for the selected mode.
-      const result =
-        renderMode === "color"
-          ? await reconstructImage(dataUrl, {
-              mode: "color",
-              colors: colorCount,
-              max_side: 2048,
-              transparent_background: transparent,
-              gradients,
-              centerline,
-              centerline_max_width: 0.04,
-              smoothing: smoothing / 100,
-              ocr_text: ocrText,
-              font_family: fontFamily || undefined,
-            })
-          : await reconstructImage(dataUrl, {
-              mode: "mono",
-              invert,
-              fill: renderMode === "filled",
-              max_side: 2048,
-              smoothing: smoothing / 100,
-            });
-
-      let layers: Shape[];
-      if (renderMode === "color") {
-        const background: Shape | null = result.background
-          ? {
-              id: "background",
-              name: "Background",
-              method: "background",
-              points: 0,
-              svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${result.background}</svg>`,
-              visible: true,
-              locked: true,
-              dx: 0,
-              dy: 0,
-              color: "#000000",
-            }
-          : null;
-        const colourLayers: Shape[] = (result.layers ?? []).map((layer, index) => {
-          const defs = layer.defs ? `<defs>${layer.defs}</defs>` : "";
-          const paint =
-            layer.element ||
-            `<path d="${layer.path_data}" fill="${layer.fill || layer.color}" fill-rule="evenodd"/>`;
-          return {
-            id: `color-${index}`,
-            name: `${layer.color} · ${layer.shapes} shapes`,
-            method: "colour",
-            points: layer.rings,
-            svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}">${defs}${paint}</svg>`,
-            visible: true,
-            locked: false,
-            dx: 0,
-            dy: 0,
-            color: layer.color,
-          };
+    switch (tool) {
+      case "zoom":
+        zoomBy(event.altKey || event.shiftKey ? 1 / 1.5 : 1.5, screen);
+        return;
+      case "select": {
+        const shape = layerAt(point);
+        select(shape?.id ?? null);
+        if (!shape || !artwork) return;
+        const others = artwork.shapes
+          .filter((other) => other.visible && other.id !== shape.id)
+          .map((other) => {
+            const box = boundsOfSvg(other.svg);
+            return box && moved(box, other.dx, other.dy);
+          })
+          .filter((box) => box !== null);
+        setGesture({
+          kind: "move",
+          from: point,
+          id: shape.id,
+          dx: shape.dx,
+          dy: shape.dy,
+          box: boundsOfSvg(shape.svg),
+          others: [{ x: 0, y: 0, width, height }, ...others],
+          step: `move-${event.timeStamp}`,
         });
-        layers = background ? [background, ...colourLayers] : colourLayers;
-      } else if (renderMode === "filled") {
-        layers = [
-          {
-            // The backend returns one compound path with even-odd holes;
-            // keep it whole, otherwise the holes would be lost.
-            id: "layer-filled",
-            name: `filled artwork (${result.shapes.length} shapes)`,
-            method: "compound",
-            points: result.shapes.reduce((sum, s) => sum + s.points, 0),
-            svg: result.svg,
-            visible: true,
-            locked: false,
-            dx: 0,
-            dy: 0,
-            color: "#111111",
-          },
-        ];
-      } else {
-        layers = result.shapes.map((shape, index) => ({
-          id: `layer-${index}`,
-          name: `${shape.method} ${index + 1}`,
-          method: shape.method,
-          points: shape.points,
-          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${result.width} ${result.height}" fill="none" stroke="#111111" stroke-width="1.5">${shape.svg}</svg>`,
-          visible: true,
-          locked: false,
-          dx: 0,
-          dy: 0,
-          color: "#111111",
-        }));
+        return;
       }
-
-      setShapes(layers, result.width, result.height);
-      const summary = Object.entries(result.summary)
-        .filter(([key]) => key !== "total")
-        .map(([key, value]) => `${key} ${value}`)
-        .join(", ");
-      setStats(`${result.contour_count} contours · ${result.width}×${result.height} · ${summary}`);
-      showToast(`Traced ${layers.length} layers`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Reconstruction failed.");
-    } finally {
-      setReconstructing(false);
+      case "text":
+        if (!draftText.trim()) {
+          showToast(t("text.write_first"));
+          document.getElementById("draft-text")?.focus();
+          return;
+        }
+        addShape({
+          name: draftText.trim(),
+          method: "drawing",
+          points: 0,
+          svg: layerDocument(text(point, draftText.trim(), pen), width, height),
+          color: pen.color,
+        });
+        return;
+      case "eyedropper":
+        if (!artwork) return;
+        colorAt(artwork, point.x, point.y)
+          .then((color) => {
+            if (color) setPen({ color });
+            showToast(color ? t("eyedropper.picked", { color }) : t("eyedropper.empty"));
+          })
+          .catch(showError);
+        return;
+      default:
+        setGesture({ kind: "draw", tool, points: [point] });
     }
   }
 
-  const fit = () => {
-    const rect = surface.current?.getBoundingClientRect();
-    if (!rect) return;
-    const zoom = Math.min(rect.width / width, rect.height / height) * 0.9;
-    setViewport({ zoom, x: (rect.width - width * zoom) / 2, y: (rect.height - height * zoom) / 2 });
-  };
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!gesture) return;
+    const screen = onScreen(event);
+    if (gesture.kind === "pan") {
+      setViewport({
+        x: gesture.x + screen.x - gesture.from.x,
+        y: gesture.y + screen.y - gesture.from.y,
+      });
+      return;
+    }
+    const point = toCanvas(screen);
+    if (gesture.kind === "draw") {
+      const points =
+        gesture.tool === "brush" ? [...gesture.points, point] : [gesture.points[0], point];
+      setGesture({ ...gesture, points });
+      return;
+    }
+    let dx = gesture.dx + point.x - gesture.from.x;
+    let dy = gesture.dy + point.y - gesture.from.y;
+    const far = Math.hypot(point.x - gesture.from.x, point.y - gesture.from.y) * viewport.zoom;
+    if (far < MIN_DRAG) return;
+    if (gesture.box && !event.altKey) {
+      const found = snap(moved(gesture.box, dx, dy), gesture.others, tolerance / viewport.zoom);
+      dx += found.dx;
+      dy += found.dy;
+      setGuides(found);
+    }
+    update(gesture.id, { dx: Math.round(dx * 100) / 100, dy: Math.round(dy * 100) / 100 }, gesture.step);
+  }
 
-  const zoomPercent = Math.round(viewport.zoom * 100);
-  const visible = shapes.filter((s) => s.visible);
-  const bounds = new Map(shapes.map((shape) => [shape.id, boundsOfSvg(shape.svg)]));
+  function onPointerUp() {
+    setGuides(null);
+    setGesture(null);
+    if (gesture?.kind !== "draw" || gesture.tool === "measure") return;
+    const [first] = gesture.points;
+    const last = gesture.points[gesture.points.length - 1];
+    if (gesture.tool === "brush") {
+      add("brush", brush(gesture.points, pen));
+    } else if (Math.abs(last.x - first.x) > 1 && Math.abs(last.y - first.y) > 1) {
+      add(gesture.tool, (gesture.tool === "rectangle" ? rectangle : ellipse)(first, last, pen));
+    }
+  }
 
-  const activeTool = TOOL_DEFS.find((def) => def.id === tool) ?? TOOL_DEFS[0];
-  const cursorMode = tool === "pan" ? "grab" : tool === "move" ? "move" : tool === "select" || tool === "node" ? "default" : "crosshair";
+  function add(kind: "rectangle" | "ellipse" | "brush", markup: string) {
+    addShape({
+      name: t(`tool.${kind}`),
+      method: "drawing",
+      points: 0,
+      svg: layerDocument(markup, width, height),
+      color: pen.color,
+    });
+  }
+
+  const selected = artwork?.shapes.find((shape) => shape.id === selectedId);
+  const selection = useMemo(() => {
+    const box = selected && boundsOfSvg(selected.svg);
+    return box ? moved(box, selected.dx, selected.dy) : null;
+  }, [selected]);
+
+  const place = (x: number, y: number) => ({
+    x: x * viewport.zoom + viewport.x,
+    y: y * viewport.zoom + viewport.y,
+  });
+  const size = { width: width * viewport.zoom, height: height * viewport.zoom };
+  const drawing = gesture?.kind === "draw" ? gesture : null;
+  const end = drawing?.points[drawing.points.length - 1];
 
   return (
-    <main className="vf-stage">
-      <input ref={vectorInput} type="file" accept=".svg,image/svg+xml" className="hidden" onChange={onSvgChange} />
-      <input
-        ref={rasterInput}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={onRasterChange}
-      />
-
-      {/* Toolbar */}
-      <div className="vf-toolbar">
-        <div className="vf-seg">
-          <button
-            onClick={() => zoomBy(1 / 1.25)}
-            className="vf-seg-btn"
-            title="Zoom out"
-            aria-label="Zoom out"
-          >
-            −
-          </button>
-          <span className="vf-count w-11 text-center text-[10.5px]">{zoomPercent}%</span>
-          <button
-            onClick={() => zoomBy(1.25)}
-            className="vf-seg-btn"
-            title="Zoom in"
-            aria-label="Zoom in"
-          >
-            +
-          </button>
-          <button onClick={fit} className="vf-seg-btn" title="Fit to view">
-            Fit
-          </button>
-          <button
-            onClick={resetView}
-            className="vf-seg-btn"
-            title="Reset zoom and pan"
-          >
-            1:1
-          </button>
-        </div>
-
-        <div className="vf-seg" role="group" aria-label="Render mode">
-          {(
-            [
-              ["outline", "outline"],
-              ["filled", "filled"],
-              ["color", "color"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => {
-                setRenderMode(value);
-                showToast(`Render: ${label}`);
-              }}
-              aria-pressed={renderMode === value}
-              className="vf-seg-btn capitalize"
-              title={
-                value === "outline"
-                  ? "Stroke every contour"
-                  : value === "filled"
-                    ? "Fill the contours with even-odd holes"
-                    : "Quantize into colour layers and fill them"
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {renderMode === "color" && (
-          <label
-            className="vf-field"
-            title="0 chooses the palette size from image complexity"
-          >
-            colours
+    <div className="canvas">
+      {!picture && ["rectangle", "ellipse", "brush", "text", "eyedropper"].includes(tool) && (
+        <div className="tool-options" role="group" aria-label={t("pen.title")}>
+          <label>
+            {t("pen.color")}
             <input
-              type="number"
-              min={0}
-              max={64}
-              value={colorCount}
-              onChange={(e) =>
-                setColorCount(Math.min(64, Math.max(0, Number(e.target.value) || 0)))
-              }
-              className="w-11"
+              type="color"
+              value={pen.color}
+              onChange={(event) => setPen({ color: event.target.value })}
             />
-            {colorCount === 0 && <span>auto</span>}
           </label>
-        )}
-
-        {renderMode === "color" && (
-          <>
-            <label
-              className="vf-field"
-              title="Cut the detected background out; PNG keeps real alpha"
-            >
+          {tool === "brush" && (
+            <label>
+              {t("pen.width")}
               <input
-                type="checkbox"
-                checked={transparent}
-                onChange={(e) => setTransparent(e.target.checked)}
+                type="number"
+                className="input input-short"
+                min={1}
+                max={200}
+                value={pen.width}
+                onChange={(event) =>
+                  setPen({ width: Math.min(200, Math.max(1, Number(event.target.value) || 1)) })
+                }
               />
-              transparent
             </label>
-            <label
-              className="vf-field"
-              title="Fit a real linear/radial gradient for the background"
-            >
-              <input
-                type="checkbox"
-                checked={gradients}
-                onChange={(e) => setGradients(e.target.checked)}
-              />
-              gradients
-            </label>
-            <label
-              className="vf-field"
-              title="Trace thin strokes as stroked centerlines instead of fat filled ribbons"
-            >
-              <input
-                type="checkbox"
-                checked={centerline}
-                onChange={(e) => setCenterline(e.target.checked)}
-              />
-              centerline
-            </label>
-            <label
-              className="vf-field"
-              title="Replace small ordinary text with the closest installed font instead of tracing it"
-            >
-              <input
-                type="checkbox"
-                checked={ocrText}
-                onChange={(e) => setOcrText(e.target.checked)}
-              />
-              text → font
-            </label>
-            {ocrText && (
-              <input
-                value={fontFamily}
-                onChange={(e) => setFontFamily(e.target.value)}
-                placeholder="font family (auto)"
-                title="Override the font matcher with an exact installed family name"
-                className="vf-input h-[30px] w-32 rounded-lg border-[var(--vf-border-soft)] bg-[var(--vf-panel)] px-2 text-left text-xs"
-              />
-            )}
-          </>
-        )}
-
-        <label
-          className="vf-field"
-          title="0 keeps every detail; 100 merges colours and smooths curves into fewer shapes"
-        >
-          smoothing
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={smoothing}
-            onChange={(e) => setSmoothing(Number(e.target.value))}
-            className="w-20"
-          />
-          <span className="w-5 text-center font-mono text-[10.5px]">{smoothing}</span>
-        </label>
-
-        <label className="vf-field">
-          <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} />
-          invert
-        </label>
-
-        <button
-          onClick={() => rasterInput.current?.click()}
-          disabled={reconstructing}
-          className="vf-btn vf-btn-primary disabled:opacity-40"
-        >
-          {reconstructing ? "Reconstructing…" : "Import image"}
-        </button>
-        <button
-          onClick={() => vectorInput.current?.click()}
-          className="vf-btn border-[var(--vf-border)]"
-        >
-          Import SVG
-        </button>
-        <button
-          onClick={downloadSvg}
-          disabled={!canExport}
-          className="vf-btn border-[var(--vf-border)] disabled:opacity-40"
-          title="Download the current artwork as SVG"
-        >
-          Export SVG
-        </button>
-        <button
-          onClick={downloadPng}
-          disabled={!canExport || exporting}
-          className="vf-btn border-[var(--vf-border)] disabled:opacity-40"
-          title="Download a 2x PNG with real transparency"
-        >
-          {exporting ? "PNG…" : "Export PNG"}
-        </button>
-        <button
-          onClick={() => {
-            clear();
-            showToast("Canvas cleared");
-          }}
-          className="vf-btn border-[var(--vf-border)]"
-        >
-          Clear
-        </button>
-
-        {error && <span className="vf-canvas-error">{error}</span>}
-        {stats && !error && (
-          <span className="vf-pill vf-pill-info max-w-[320px] truncate" title={stats}>
-            {stats}
-          </span>
-        )}
-      </div>
-
-      {/* Viewport */}
+          )}
+          {tool === "text" && (
+            <>
+              <label>
+                {t("pen.text")}
+                <input
+                  id="draft-text"
+                  className="input"
+                  maxLength={200}
+                  value={draftText}
+                  onChange={(event) => setDraftText(event.target.value)}
+                />
+              </label>
+              <label>
+                {t("pen.font_size")}
+                <input
+                  type="number"
+                  className="input input-short"
+                  min={4}
+                  max={1000}
+                  value={pen.fontSize}
+                  onChange={(event) =>
+                    setPen({
+                      fontSize: Math.min(1000, Math.max(4, Number(event.target.value) || 4)),
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
+        </div>
+      )}
       <div
-        ref={surface}
-        className="vf-canvas"
-        data-cursor={cursorMode === "default" ? undefined : cursorMode}
-        style={{ cursor: cursorMode }}
-        onPointerDown={(e) => pointerDown(e)}
-        onPointerMove={pointerMove}
-        onPointerUp={pointerUp}
-        onPointerLeave={pointerUp}
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const file = e.dataTransfer.files?.[0];
-          if (!file) return;
-          if (file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg")) void handleSvgFile(file);
-          else void handleRasterFile(file);
-        }}
+        ref={area}
+        id="canvas"
+        className="canvas-area"
+        data-tool={picture ? "pan" : tool}
+        data-active={gesture ? "true" : undefined}
+        tabIndex={0}
+        role="application"
+        aria-label={picture ? t("canvas.source") : t("canvas.label")}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
       >
-        <span className="vf-artboard-badge">
-          Artboard · {width} × {height}
-        </span>
-
-        {/* Floating tool palette */}
-        <div
-          className="vf-tool-rail"
-          role="toolbar"
-          aria-label="Drawing tools"
-          aria-orientation="vertical"
-        >
-          {TOOL_DEFS.map((def, index) => (
-            <button
-              key={def.id}
-              onClick={() => {
-                setTool(def.id);
-                showToast(`Tool: ${def.label}`);
-              }}
-              className="vf-tool-rail-btn"
-              style={{ animationDelay: `${0.18 + index * 0.03}s` }}
-              aria-pressed={tool === def.id}
-              aria-label={def.label}
-              title={`${def.label} (${def.shortcut})`}
-            >
-              {def.icon}
-            </button>
-          ))}
+        <div className="sheet" style={{ ...size, left: viewport.x, top: viewport.y }}>
+          {picture ? (
+            <img src={picture.image} alt={t("canvas.source")} draggable={false} style={size} />
+          ) : (
+            artwork?.shapes.map(
+              (shape) =>
+                shape.visible && (
+                  <img
+                    key={shape.id}
+                    ref={(node) => {
+                      if (node) images.current.set(shape.id, node);
+                      else images.current.delete(shape.id);
+                    }}
+                    src={svgUrl(shape.svg)}
+                    alt=""
+                    draggable={false}
+                    style={{
+                      ...size,
+                      left: shape.dx * viewport.zoom,
+                      top: shape.dy * viewport.zoom,
+                    }}
+                  />
+                ),
+            )
+          )}
+          {drawing && drawing.tool !== "measure" && end && (
+            <img
+              alt=""
+              style={size}
+              src={svgUrl(
+                layerDocument(
+                  drawing.tool === "brush"
+                    ? brush(drawing.points, pen)
+                    : (drawing.tool === "rectangle" ? rectangle : ellipse)(drawing.points[0], end, pen),
+                  width,
+                  height,
+                ),
+              )}
+            />
+          )}
         </div>
-
-        <svg width="100%" height="100%" className="block select-none">
-          <defs>
-            <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1b212b" strokeWidth="1" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#grid)" />
-
-          <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.zoom})`}>
-            {/* Artwork sheet: dark strokes need a light background. */}
-            <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
-
-            {visible.map((shape) => {
-              const box = bounds.get(shape.id);
-              const hit = box ?? { x: 0, y: 0, width, height };
-              return (
-                <g key={shape.id} transform={`translate(${shape.dx} ${shape.dy})`}>
-                  <image
-                    href={toDataUrl(shape.svg)}
-                    x={0}
-                    y={0}
-                    width={width}
-                    height={height}
-                    style={{ pointerEvents: "none" }}
-                  />
-                  {/* Selection outline follows the layer geometry, not the canvas. */}
-                  <rect
-                    x={hit.x}
-                    y={hit.y}
-                    width={Math.max(hit.width, 2 / viewport.zoom)}
-                    height={Math.max(hit.height, 2 / viewport.zoom)}
-                    fill="transparent"
-                    stroke={selectedId === shape.id ? "#5b8cff" : "transparent"}
-                    strokeWidth={selectedId === shape.id ? 2 / viewport.zoom : 0}
-                    style={{ pointerEvents: "all", cursor: tool === "move" ? "move" : "pointer" }}
-                    onPointerDown={(e) => pointerDown(e, shape.id)}
-                  />
-                </g>
-              );
-            })}
-          </g>
+        <svg className="overlay" aria-hidden="true">
+          {selection && !picture && (
+            <rect
+              className="selection"
+              {...place(selection.x, selection.y)}
+              width={selection.width * viewport.zoom}
+              height={selection.height * viewport.zoom}
+            />
+          )}
+          {guides?.x != null && (
+            <line className="guide" x1={place(guides.x, 0).x} x2={place(guides.x, 0).x} y1="0" y2="100%" />
+          )}
+          {guides?.y != null && (
+            <line className="guide" y1={place(0, guides.y).y} y2={place(0, guides.y).y} x1="0" x2="100%" />
+          )}
+          {drawing?.tool === "measure" && end && (
+            <line
+              className="ruler"
+              x1={place(drawing.points[0].x, 0).x}
+              y1={place(0, drawing.points[0].y).y}
+              x2={place(end.x, 0).x}
+              y2={place(0, end.y).y}
+            />
+          )}
         </svg>
-
-        {shapes.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
-            <div className="max-w-sm rounded-xl border border-dashed border-[var(--vf-border)] bg-[var(--vf-panel)]/90 px-8 py-6 text-center text-sm text-[var(--vf-muted)] shadow-[0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur">
-              <div className="mb-1 text-base text-[var(--vf-text)]">
-                Drop an image or SVG anywhere on the canvas
-              </div>
-              <div>
-                or use <strong>Import image</strong> in the toolbar - it traces the artwork into
-                editable geometry you can refine.
-              </div>
-            </div>
-          </div>
+        {drawing?.tool === "measure" && end && (
+          <output
+            className="ruler-label"
+            style={{ left: place(end.x, 0).x + 12, top: place(0, end.y).y + 12 }}
+          >
+            {t("measure.result", {
+              length: number(Math.hypot(end.x - drawing.points[0].x, end.y - drawing.points[0].y)),
+              width: number(Math.abs(end.x - drawing.points[0].x)),
+              height: number(Math.abs(end.y - drawing.points[0].y)),
+            })}
+          </output>
         )}
-
-        <div className="vf-tool-hint" title={activeTool.hint}>
-          <strong>{activeTool.label}</strong>
-          <span>·</span>
-          <span className="truncate">{activeTool.hint}</span>
-        </div>
-
-        <div className="vf-canvas-meta">
-          {width} × {height} · {Math.round(cursor.x)} , {Math.round(cursor.y)} · {visible.length}/{shapes.length} layers
-        </div>
       </div>
-    </main>
+    </div>
   );
 }

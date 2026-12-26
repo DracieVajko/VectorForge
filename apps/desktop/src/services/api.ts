@@ -14,17 +14,18 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type { components } from "./api-types";
+import { isDesktopShell } from "./desktop";
+import { AppError } from "./errors";
 
 type Schemas = components["schemas"];
 
-export type Health = Schemas["HealthResponse"];
 export type HardwareProfile = Schemas["HardwareResponse"];
 export type ModelEntry = Schemas["ModelEntryOut"];
 export type ModelsResponse = Schemas["ModelsResponse"];
 export type ProjectSummary = Schemas["ProjectSummaryOut"];
-export type ProjectDocument = Schemas["ProjectDocumentOut"];
-export type WorkflowValidation = Schemas["WorkflowValidationResponse"];
-export type ReconstructRequest = Schemas["ReconstructRequest"];
+export type Capabilities = Schemas["CapabilitiesResponse"];
+export type SceneResponse = Schemas["SceneResponse"];
+export type TraceOptions = Partial<Omit<Schemas["ReconstructRequest"], "image">>;
 export type ReconstructResponse = Schemas["ReconstructResponse"];
 export type Job = Schemas["JobOut"];
 export type JobSummary = Schemas["JobSummaryOut"];
@@ -44,71 +45,125 @@ export interface JobEvent {
   [key: string]: unknown;
 }
 
-type SidecarInfo = { port: number; token: string | null };
+export type EngineStatus = "starting" | "ready" | "failed";
 
+type SidecarInfo = { status: EngineStatus; port: number; token: string | null };
 type Runtime = { baseUrl: string; token?: string };
 
-const DEV_SIDECAR_URL = import.meta.env.VITE_SIDECAR_URL ?? "http://127.0.0.1:8765";
-const DEV_SESSION_TOKEN = import.meta.env.VITE_SIDECAR_TOKEN;
+const DEV_RUNTIME: Runtime = {
+  baseUrl: import.meta.env.VITE_SIDECAR_URL ?? "http://127.0.0.1:8765",
+  token: import.meta.env.VITE_SIDECAR_TOKEN,
+};
 
-let runtime: Promise<Runtime> | null = null;
+let runtime: Runtime | null = null;
 
-function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-async function loadRuntime(): Promise<Runtime> {
-  const fallback: Runtime = { baseUrl: DEV_SIDECAR_URL, token: DEV_SESSION_TOKEN };
-  if (!inTauri()) return fallback;
-  // The shell starts the sidecar during setup, while the window may already
-  // exist, so poll for the port and token instead of racing the shell. The
-  // shell waits up to 45 s for the sidecar; allow a little more.
-  for (let attempt = 0; attempt < 240; attempt += 1) {
-    try {
-      const info = await invoke<SidecarInfo | null>("sidecar_info");
-      if (info?.token) {
-        return { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token };
-      }
-    } catch {
-      // The command is not ready yet; keep waiting.
+/** Ask the shell where the engine is, then ask the engine itself. */
+export async function checkEngine(): Promise<EngineStatus> {
+  if (isDesktopShell()) {
+    const info = await invoke<SidecarInfo>("sidecar_info");
+    if (info.status !== "ready" || !info.token) {
+      runtime = null;
+      return info.status === "ready" ? "starting" : info.status;
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    runtime = { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token };
+  } else {
+    runtime = DEV_RUNTIME;
   }
-  return fallback;
+  try {
+    const response = await fetch(`${runtime.baseUrl}/health`);
+    return response.ok ? "ready" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
-function runtimeInfo(): Promise<Runtime> {
-  runtime ??= loadRuntime();
-  return runtime;
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  if (!runtime && (await checkEngine()) !== "ready") throw new AppError("engine_offline");
+  const { baseUrl, token } = runtime ?? DEV_RUNTIME;
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "Content-Type": "application/json",
+      },
+    });
+  } catch (error) {
+    throw new AppError("engine_offline", String(error));
+  }
+  if (response.ok) return response;
+  const text = await response.text().catch(() => "");
+  let code = "unknown";
+  let detail = text;
+  try {
+    const body = JSON.parse(text) as { code?: unknown; detail?: unknown };
+    if (typeof body.code === "string") code = body.code;
+    else if (response.status === 422) code = "invalid";
+    detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+  } catch {
+    // Not JSON: keep the plain text as the detail.
+  }
+  throw new AppError(code, `${response.status} ${path}: ${detail}`);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const { baseUrl, token } = await runtimeInfo();
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  if (response.status === 401) {
-    throw new Error(
-      "Sidecar rejected the session token (401). In development, restart the backend and " +
-        "make sure VITE_SIDECAR_TOKEN matches VECTORFORGE_SESSION_TOKEN. In the desktop app, " +
-        "restart VectorForge.",
-    );
-  }
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`sidecar ${path} failed: ${response.status} ${detail}`);
-  }
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const response = await send(path, init);
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export function checkSidecarHealth(): Promise<Health> {
-  return request<Health>("/health");
+function post<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+export function loadSettings(): Promise<Required<Schemas["StoredSettings"]>> {
+  return request("/api/v1/settings");
+}
+
+export function saveSettings(settings: Schemas["StoredSettings"]): Promise<unknown> {
+  return request("/api/v1/settings", { method: "PUT", body: JSON.stringify(settings) });
+}
+
+export function fetchCapabilities(): Promise<Capabilities> {
+  return request("/api/v1/capabilities");
+}
+
+/** Convert the canvas to a finished file. */
+export async function exportArtwork(body: Schemas["ExportRequest"]): Promise<Blob> {
+  return (await send("/api/v1/export", { method: "POST", body: JSON.stringify(body) })).blob();
+}
+
+export async function createManual(body: Schemas["ArtworkManualRequest"]): Promise<Blob> {
+  return (await send("/api/v1/manual", { method: "POST", body: JSON.stringify(body) })).blob();
+}
+
+export function createProject(name: string): Promise<{ project_id: string }> {
+  return post("/api/v1/projects", { name });
+}
+
+export function saveScene(
+  projectId: string,
+  body: Schemas["SaveSceneRequest"],
+): Promise<SceneResponse> {
+  return request(`/api/v1/projects/${encodeURIComponent(projectId)}/scene`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function openScene(projectId: string): Promise<SceneResponse> {
+  return request(`/api/v1/projects/${encodeURIComponent(projectId)}/scene`);
+}
+
+export function deleteProject(projectId: string): Promise<void> {
+  return request(`/api/v1/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
+}
+
+export function createImageJob(image: string, name: string, options: TraceOptions): Promise<Job> {
+  return post("/api/v1/jobs/image", { image, name, options });
 }
 
 export function fetchHardware(): Promise<HardwareProfile> {
@@ -121,21 +176,6 @@ export function fetchModels(): Promise<ModelsResponse> {
 
 export function fetchProjects(): Promise<{ projects: ProjectSummary[] }> {
   return request<{ projects: ProjectSummary[] }>("/api/v1/projects");
-}
-
-export function createProject(name: string): Promise<{ project_id: string; name: string }> {
-  return request("/api/v1/projects", { method: "POST", body: JSON.stringify({ name }) });
-}
-
-export function fetchProject(projectId: string): Promise<ProjectDocument> {
-  return request(`/api/v1/projects/${encodeURIComponent(projectId)}`);
-}
-
-export function validateWorkflow(definition: unknown): Promise<WorkflowValidation> {
-  return request("/api/v1/workflows/validate", {
-    method: "POST",
-    body: JSON.stringify(definition),
-  });
 }
 
 export interface InstalledModelRecord {
@@ -161,7 +201,7 @@ export function removeModel(modelId: string): Promise<void> {
 /** Send an image as a data URL and get the reconstructed SVG back. */
 export function reconstructImage(
   imageDataUrl: string,
-  options: Partial<Omit<ReconstructRequest, "image">> = {},
+  options: TraceOptions = {},
 ): Promise<ReconstructResponse> {
   return request<ReconstructResponse>("/api/v1/reconstruct", {
     method: "POST",
@@ -175,13 +215,6 @@ export function fetchJobs(): Promise<{ jobs: JobSummary[]; warnings: string[] }>
 
 export function fetchJob(jobId: string): Promise<Job> {
   return request(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
-}
-
-export function createJob(workflow: unknown, projectId = "project"): Promise<Job> {
-  return request("/api/v1/jobs", {
-    method: "POST",
-    body: JSON.stringify({ workflow, project_id: projectId }),
-  });
 }
 
 export function cancelJob(jobId: string): Promise<Job> {

@@ -1,10 +1,15 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { useT } from "../i18n";
+import { IconButton } from "./controls";
+
 interface DialogProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Buttons that stay visible under the scrolling content. */
+  footer?: ReactNode;
 }
 
 const FOCUSABLE =
@@ -15,9 +20,14 @@ const FOCUSABLE =
  * a focus trap: focus moves into the dialog on open, cycles inside it with
  * Tab and returns to the element that opened it on close.
  */
-export default function Dialog({ title, onClose, children, wide }: DialogProps) {
+export default function Dialog({ title, onClose, children, wide, footer }: DialogProps) {
+  const { t } = useT();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
     const node = dialogRef.current;
@@ -26,8 +36,11 @@ export default function Dialog({ title, onClose, children, wide }: DialogProps) 
     node.focus();
 
     const onKey = (event: KeyboardEvent) => {
+      // A question may lie over another dialog; only the top one listens.
+      const open = document.querySelectorAll('[role="dialog"]');
+      if (open[open.length - 1] !== node) return;
       if (event.key === "Escape") {
-        onClose();
+        close.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -55,37 +68,25 @@ export default function Dialog({ title, onClose, children, wide }: DialogProps) 
       window.removeEventListener("keydown", onKey);
       if (previous?.isConnected) previous.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
-    <div
-      className="vf-dialog-backdrop"
-      onClick={onClose}
-      role="presentation"
-    >
+    <div className="dialog-backdrop" onClick={onClose} role="presentation">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        data-wide={wide ? "true" : "false"}
-        className="vf-dialog focus:outline-none"
+        className={wide ? "dialog dialog-wide" : "dialog"}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="vf-dialog-head">
-          <h2 id={titleId} className="vf-dialog-title">
-            {title}
-          </h2>
-          <button
-            onClick={onClose}
-            className="vf-icon-btn hover:bg-[var(--vf-panel-3)]"
-            aria-label="Close dialog"
-          >
-            ✕
-          </button>
+        <header className="dialog-head">
+          <h2 id={titleId}>{title}</h2>
+          <IconButton icon="close" label={t("common.close")} onClick={onClose} />
         </header>
-        <div className="vf-dialog-body vf-scroll">{children}</div>
+        <div className="dialog-body">{children}</div>
+        {footer && <footer className="dialog-foot">{footer}</footer>}
       </div>
     </div>
   );

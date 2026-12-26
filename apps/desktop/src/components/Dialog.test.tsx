@@ -55,13 +55,13 @@ describe("Dialog", () => {
     expect(dialog).toHaveFocus();
 
     await userEvent.tab();
-    expect(screen.getByRole("button", { name: "Close dialog" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "first" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "last" })).toHaveFocus();
     await userEvent.tab();
-    expect(screen.getByRole("button", { name: "Close dialog" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
 
     await userEvent.tab({ shift: true });
     expect(screen.getByRole("button", { name: "last" })).toHaveFocus();
@@ -87,7 +87,7 @@ describe("Dialog", () => {
     const opener = screen.getByRole("button", { name: "open dialog" });
     await userEvent.click(opener);
     expect(screen.getByRole("dialog")).toHaveFocus();
-    await userEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

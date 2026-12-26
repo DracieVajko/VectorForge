@@ -7,6 +7,8 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
+import { isDesktopShell } from "./desktop";
+
 export interface IntegrationStatus {
   platform: string;
   executable: string;
@@ -18,10 +20,6 @@ export interface IntegrationStatus {
   startupEnabled: boolean;
   startupEntry: string | null;
   startupSupported: boolean;
-}
-
-export function isDesktopShell(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 export async function fetchIntegrationStatus(): Promise<IntegrationStatus | null> {

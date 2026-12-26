@@ -1,43 +1,43 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 
-import LayersPanel from "./LayersPanel";
 import { useWorkspace } from "../stores/workspace";
+import { artwork, shape } from "../test/artwork";
+import LayersPanel from "./LayersPanel";
+
+const layers = () => useWorkspace.getState().artwork!.shapes;
 
 beforeEach(() => {
-  useWorkspace.getState().clear();
+  useWorkspace.getState().load(artwork(shape(), shape({ id: "b", name: "Circle" })), null);
+  render(<LayersPanel />);
 });
 
-afterEach(() => {
-  cleanup();
+it("lists the top layer first and counts them", () => {
+  expect(screen.getByText("2 layers")).toBeInTheDocument();
+  const items = within(screen.getByRole("list")).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Circle");
 });
 
-describe("LayersPanel", () => {
-  it("lists every layer with its visible count", () => {
-    render(<LayersPanel />);
-    expect(screen.getByText("Layers")).toBeInTheDocument();
-    expect(screen.getByText("3/3")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Outer circle" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Inner triangle" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Wordmark" })).toBeInTheDocument();
-  });
+it("hides and locks one layer only", async () => {
+  await userEvent.click(screen.getByRole("button", { name: "Hide Circle" }));
+  await userEvent.click(screen.getByRole("button", { name: "Lock Circle" }));
+  expect(layers()[1]).toMatchObject({ visible: false, locked: true });
+  expect(layers()[0]).toMatchObject({ visible: true, locked: false });
+});
 
-  it("selects a layer from the list", async () => {
-    render(<LayersPanel />);
-    await userEvent.click(screen.getByRole("button", { name: "Wordmark" }));
-    expect(useWorkspace.getState().selectedId).toBe("demo-wordmark");
-  });
-
-  it("toggles visibility and lock without touching the other layers", async () => {
-    render(<LayersPanel />);
-    await userEvent.click(screen.getByRole("button", { name: "Hide Outer circle" }));
-    expect(useWorkspace.getState().shapes.find((s) => s.id === "demo-circle")?.visible).toBe(false);
-    expect(screen.getByText("2/3")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show Outer circle" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Unlock Wordmark" }));
-    expect(useWorkspace.getState().shapes.find((s) => s.id === "demo-wordmark")?.locked).toBe(false);
-    expect(screen.getByRole("button", { name: "Lock Wordmark" })).toBeInTheDocument();
-  });
+it("renames, reorders, annotates and deletes the chosen layer", async () => {
+  await userEvent.click(screen.getByRole("button", { name: "Circle" }));
+  await userEvent.type(screen.getByLabelText("Name"), "!");
+  expect(layers()[1].name).toBe("Circle!");
+  await userEvent.click(screen.getByRole("button", { name: "Backward" }));
+  expect(layers()[0].id).toBe("b");
+  await userEvent.click(screen.getByText("Note"));
+  await userEvent.selectOptions(screen.getByLabelText("What it is"), "logo");
+  await userEvent.type(screen.getByLabelText("Text of the note"), "main mark");
+  await userEvent.tab();
+  expect(useWorkspace.getState().artwork!.notes[0]).toMatchObject({ layer_id: "b", kind: "logo", text: "main mark" });
+  await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(layers()).toHaveLength(1);
+  expect(useWorkspace.getState().artwork!.notes).toHaveLength(0);
 });

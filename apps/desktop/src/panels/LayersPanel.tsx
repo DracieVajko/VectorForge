@@ -1,150 +1,175 @@
 import { useState } from "react";
-import { useWorkspace } from "../stores/workspace";
-import { showToast } from "../stores/toast";
 
-function EyeIcon({ visible }: { visible: boolean }) {
-  return visible ? (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  ) : (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M3 3l18 18" />
-      <path d="M10.6 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.3 4.2" />
-      <path d="M6.5 6.7C3.7 8.6 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2" />
-    </svg>
-  );
-}
+import { boundsOfSvg } from "../canvas/bounds";
+import { svgUrl } from "../canvas/scene";
+import { Button, Empty, Field, IconButton } from "../components/controls";
+import { named, useT } from "../i18n";
+import { saveFile } from "../services/desktop";
+import { useProject } from "../stores/project";
+import { useSetting } from "../stores/settings";
+import { showError, showToast } from "../stores/toast";
+import { recolor, useWorkspace, type Shape } from "../stores/workspace";
 
-function LockIcon({ locked }: { locked: boolean }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      {locked ? <path d="M8 11V7a4 4 0 0 1 8 0v4" /> : <path d="M8 11V7a4 4 0 0 1 7.5-2" />}
-    </svg>
-  );
-}
+const KINDS = ["other", "logo", "symbol", "lettering", "background"] as const;
 
-/** Layer list. Each row maps to one real shape on the canvas. */
 export default function LayersPanel() {
-  const shapes = useWorkspace((s) => s.shapes);
-  const selectedId = useWorkspace((s) => s.selectedId);
-  const select = useWorkspace((s) => s.select);
-  const toggleLock = useWorkspace((s) => s.toggleLock);
-  const toggleVisibility = useWorkspace((s) => s.toggleVisibility);
-  const [query, setQuery] = useState("");
+  const { t, tn } = useT();
+  const artwork = useWorkspace((state) => state.artwork);
+  const selectedId = useWorkspace((state) => state.selectedId);
+  const { select, update } = useWorkspace.getState();
 
-  const hidden = shapes.filter((s) => !s.visible).length;
-  const needle = query.trim().toLowerCase();
-  const visibleShapes = needle
-    ? shapes.filter((s) => s.name.toLowerCase().includes(needle))
-    : shapes;
-
+  if (!artwork) return <Empty icon="picture"><p>{t("layers.none")}</p></Empty>;
+  const selected = artwork.shapes.find((shape) => shape.id === selectedId);
   return (
-    <aside className="vf-layers" aria-label="Layers">
-      <div className="vf-panel-head">
-        <span className="vf-eyebrow">Layers</span>
-        <span className="vf-count">
-          {shapes.length - hidden}/{shapes.length}
-        </span>
-      </div>
-
-      <div className="px-2.5 pb-1 pt-2">
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="vf-input h-[30px] w-full rounded-lg border-[var(--vf-border-soft)] bg-[var(--vf-panel-2)] px-2.5 text-left text-[12px] placeholder:text-[var(--vf-faint)]"
-          placeholder="Filter layers…"
-          aria-label="Filter layers"
-        />
-      </div>
-
-      <ul className="vf-scroll m-1.5 min-h-0 flex-1 list-none overflow-y-auto p-0">
-        {visibleShapes.map((shape, index) => (
-          <li key={shape.id}>
-            <div
-              className="vf-layer-row"
-              data-selected={selectedId === shape.id ? "true" : "false"}
-              data-hidden={shape.visible ? "false" : "true"}
-              style={{ animationDelay: `${0.1 + index * 0.045}s` }}
-              onClick={() => select(shape.id)}
+    <div className="stack">
+      <p className="hint">{tn("count.layers", artwork.shapes.length)}</p>
+      <ul className="layers">
+        {[...artwork.shapes].reverse().map((shape) => (
+          <li key={shape.id} data-selected={shape.id === selectedId || undefined} data-hidden={!shape.visible || undefined}>
+            <button
+              type="button"
+              className="layer-name"
+              aria-pressed={shape.id === selectedId}
+              onClick={() => select(shape.id === selectedId ? null : shape.id)}
             >
-              <span
-                className="h-3 w-3 shrink-0 rounded-full border border-white/20"
-                style={{
-                  borderColor: shape.color,
-                  background: shape.visible ? shape.color : "transparent",
-                }}
-                aria-hidden="true"
-              />
-              <span className="vf-layer-info">
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    select(shape.id);
-                  }}
-                  className="vf-layer-select"
-                  title={`${shape.name} · ${shape.method}${shape.points ? ` · ${shape.points} points` : ""}`}
-                >
-                  <span className="vf-layer-name">{shape.name}</span>
-                </button>
-                <span className="vf-layer-meta">
-                  {shape.method}
-                  {shape.points > 0 ? ` · ${shape.points} pts` : ""}
-                </span>
-              </span>
-
-              <span className="ml-1 flex shrink-0 items-center gap-1">
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleVisibility(shape.id);
-                    showToast(shape.visible ? "Layer hidden" : "Layer shown");
-                  }}
-                  className="vf-icon-btn"
-                  data-active={shape.visible ? "true" : "false"}
-                  aria-label={shape.visible ? `Hide ${shape.name}` : `Show ${shape.name}`}
-                  title={shape.visible ? "Hide layer" : "Show layer"}
-                >
-                  <EyeIcon visible={shape.visible} />
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleLock(shape.id);
-                    showToast(shape.locked ? "Layer unlocked" : "Layer locked");
-                  }}
-                  className="vf-icon-btn"
-                  data-active={shape.locked ? "true" : "false"}
-                  aria-label={shape.locked ? `Unlock ${shape.name}` : `Lock ${shape.name}`}
-                  title={shape.locked ? "Unlock layer" : "Lock layer"}
-                >
-                  <LockIcon locked={shape.locked} />
-                </button>
-              </span>
-            </div>
+              <img src={svgUrl(shape.svg)} alt="" loading="lazy" />
+              <span>{shape.name}</span>
+            </button>
+            <IconButton
+              icon={shape.visible ? "eye" : "hidden"}
+              label={t(shape.visible ? "layer.hide" : "layer.show", { name: shape.name })}
+              onClick={() => update(shape.id, { visible: !shape.visible })}
+            />
+            <IconButton
+              icon={shape.locked ? "lock" : "unlock"}
+              label={t(shape.locked ? "layer.unlock" : "layer.lock", { name: shape.name })}
+              onClick={() => update(shape.id, { locked: !shape.locked })}
+            />
           </li>
         ))}
-
-        {shapes.length === 0 && (
-          <li className="px-2 py-4 text-sm text-[var(--vf-muted)]">
-            No layers yet. Import an image or an SVG.
-          </li>
-        )}
-        {shapes.length > 0 && visibleShapes.length === 0 && (
-          <li className="px-2 py-4 text-xs text-[var(--vf-muted)]">
-            No layers match “{query}”.
-          </li>
-        )}
       </ul>
+      {selected ? <Properties key={selected.id} shape={selected} /> : <p className="hint">{t("layers.pick")}</p>}
+    </div>
+  );
+}
 
-      <div className="mt-auto border-t border-[var(--vf-border-soft)] p-2.5">
-        <div className="rounded-[10px] border border-dashed border-[var(--vf-border)] p-2.5 text-[11px] leading-relaxed text-[var(--vf-faint)]">
-          <strong className="font-semibold text-[var(--vf-muted)]">Tip</strong> Drop an image or SVG
-          anywhere on the canvas — VectorForge traces it into editable vectors.
-        </div>
+function Properties({ shape }: { shape: Shape }) {
+  const { t, number } = useT();
+  const { update, remove, reorder, setNote } = useWorkspace.getState();
+  const notes = useWorkspace((state) => state.artwork?.notes ?? []);
+  const ask = useSetting("export.ask");
+  const [color, setColor] = useState(shape.color);
+  const box = boundsOfSvg(shape.svg);
+  const note = notes.find((candidate) => candidate.layer_id === shape.id);
+  const editNote = (change: { kind?: string; text?: string }) =>
+    setNote({
+      layer_id: shape.id,
+      kind: note?.kind ?? "other",
+      text: note?.text ?? "",
+      ...change,
+      updated_at: new Date().toISOString(),
+    });
+
+  function exportNotes() {
+    const lines = notes.map((entry) => JSON.stringify(entry)).join("\n");
+    saveFile({
+      blob: new Blob([`${lines}\n`], { type: "application/jsonl" }),
+      name: `${useProject.getState().name || t("project.untitled")} - ${t("note.file")}`,
+      extension: "jsonl",
+      title: t("note.export"),
+      ask,
+    })
+      .then((path) => path && showToast(t("export.done", { path })))
+      .catch(showError);
+  }
+
+  return (
+    <section className="properties" aria-label={t("layer.properties")}>
+      <Field label={t("layer.name")}>
+        {(ids) => (
+          <input
+            {...ids}
+            className="input"
+            maxLength={200}
+            value={shape.name}
+            onChange={(event) => update(shape.id, { name: event.target.value }, "name")}
+          />
+        )}
+      </Field>
+      {shape.method !== "background" && (
+        <Field label={t("layer.color")} hint={t("layer.color_hint")} inline>
+          {(ids) => (
+            <input
+              {...ids}
+              type="color"
+              value={color}
+              onChange={(event) => {
+                setColor(event.target.value);
+                update(
+                  shape.id,
+                  { color: event.target.value, svg: recolor(shape.svg, event.target.value) },
+                  "color",
+                );
+              }}
+            />
+          )}
+        </Field>
+      )}
+      <dl className="facts">
+        <dt>{t("layer.kind")}</dt>
+        <dd>{named("method", shape.method)}</dd>
+        {box && (
+          <>
+            <dt>{t("layer.size")}</dt>
+            <dd>{`${number(box.width)} × ${number(box.height)} px`}</dd>
+            <dt>{t("layer.position")}</dt>
+            <dd>{`${number(box.x + shape.dx)}, ${number(box.y + shape.dy)}`}</dd>
+          </>
+        )}
+      </dl>
+      <div className="row">
+        <Button icon="up" onClick={() => reorder(shape.id, 1)}>{t("layer.forward")}</Button>
+        <Button icon="down" onClick={() => reorder(shape.id, -1)}>{t("layer.backward")}</Button>
+        <Button icon="trash" kind="danger" disabled={shape.locked} onClick={() => remove(shape.id)}>
+          {t("common.delete")}
+        </Button>
       </div>
-    </aside>
+      <details className="note-editor" open={note !== undefined}>
+        <summary>{t("note.title")}</summary>
+        <div className="stack">
+          <Field label={t("note.kind")} inline>
+            {(ids) => (
+              <select
+                {...ids}
+                className="input"
+                value={note?.kind ?? "other"}
+                onChange={(event) => editNote({ kind: event.target.value })}
+              >
+                {KINDS.map((kind) => (
+                  <option key={kind} value={kind}>{t(`note.kind.${kind}`)}</option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label={t("note.text")} hint={t("note.hint")}>
+            {(ids) => (
+              <textarea
+                {...ids}
+                className="input"
+                rows={3}
+                maxLength={2000}
+                defaultValue={note?.text ?? ""}
+                onBlur={(event) => {
+                  if (event.target.value !== (note?.text ?? "")) editNote({ text: event.target.value });
+                }}
+              />
+            )}
+          </Field>
+          <Button icon="export" disabled={notes.length === 0} onClick={exportNotes}>
+            {t("note.export")}
+          </Button>
+        </div>
+      </details>
+    </section>
   );
 }

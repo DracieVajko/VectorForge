@@ -1,24 +1,22 @@
+/** The artwork on the canvas, with undo. */
 import { create } from "zustand";
 
-export type WorkflowMode = "autopilot" | "guided" | "interactive" | "expert";
 export type Tool =
   | "select"
-  | "node"
-  | "pen"
+  | "pan"
+  | "zoom"
+  | "rectangle"
+  | "ellipse"
   | "brush"
-  | "lasso"
-  | "shape"
   | "text"
   | "eyedropper"
-  | "zoom"
-  | "measure"
-  | "move"
-  | "pan";
+  | "measure";
 
-/** One drawable layer. `svg` is a full-canvas SVG document for that shape. */
+/** One layer. `svg` is a whole SVG document the size of the canvas. */
 export interface Shape {
   id: string;
   name: string;
+  /** How it was made: circle, path, color, drawing… */
   method: string;
   points: number;
   svg: string;
@@ -29,178 +27,231 @@ export interface Shape {
   color: string;
 }
 
+/** What the user knows about a layer; saved with the project. */
+export interface LayerNote {
+  layer_id: string;
+  kind: string;
+  text: string;
+  updated_at: string;
+}
+
+export interface Artwork {
+  width: number;
+  height: number;
+  shapes: Shape[];
+  notes: LayerNote[];
+}
+
+export interface Source {
+  /** data: URL of the opened picture. */
+  image: string;
+  width: number;
+  height: number;
+}
+
 export interface Viewport {
   zoom: number;
   x: number;
   y: number;
 }
 
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 64;
+const MAX_UNDO = 100;
+
+export const DRAWING = "drawing";
+
 interface WorkspaceState {
-  shapes: Shape[];
+  artwork: Artwork | null;
+  source: Source | null;
+  /** Shows the opened picture instead of the artwork. */
+  showSource: boolean;
   selectedId: string | null;
-  mode: WorkflowMode;
   tool: Tool;
+  /** Colour, line width and text size of new drawings. */
+  pen: { color: string; width: number; fontSize: number };
   viewport: Viewport;
-  canvas: { width: number; height: number } | null;
-  sourceImage: string | null;
-  reconstructing: boolean;
-  stats: string | null;
+  /** Grows with every request to fit the artwork into view. */
+  fitRequest: number;
+  past: Artwork[];
+  future: Artwork[];
+  /** Grows with every change; the project store compares it with the saved one. */
+  version: number;
 
+  load: (artwork: Artwork | null, source: Source | null) => void;
+  setArtwork: (artwork: Artwork) => void;
+  setShowSource: (show: boolean) => void;
   select: (id: string | null) => void;
-  setMode: (mode: WorkflowMode) => void;
   setTool: (tool: Tool) => void;
-  setShapes: (shapes: Shape[], width: number, height: number) => void;
-  setSourceImage: (dataUrl: string | null) => void;
-  setReconstructing: (value: boolean) => void;
-  setStats: (stats: string | null) => void;
-  toggleVisibility: (id: string) => void;
-  toggleLock: (id: string) => void;
-  moveShape: (id: string, dx: number, dy: number) => void;
-  setColor: (id: string, color: string) => void;
+  setPen: (pen: Partial<WorkspaceState["pen"]>) => void;
+  addShape: (shape: Omit<Shape, "id" | "visible" | "locked" | "dx" | "dy">) => void;
+  /** Change one layer. The same `step` as before joins the last undo step. */
+  update: (id: string, change: Partial<Shape>, step?: string) => void;
+  remove: (id: string) => void;
+  /** Move a layer up (+1) or down (-1) in the drawing order. */
+  reorder: (id: string, by: 1 | -1) => void;
+  setNote: (note: LayerNote) => void;
+  undo: () => void;
+  redo: () => void;
   setViewport: (viewport: Partial<Viewport>) => void;
-  zoomBy: (factor: number, center?: { x: number; y: number }) => void;
-  resetView: () => void;
-  clear: () => void;
+  zoomBy: (factor: number, center: { x: number; y: number }) => void;
+  fit: () => void;
 }
 
-const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 32;
-
-function demoShapes(): Shape[] {
-  const wrap = (body: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g fill="none" stroke="#8b93a1" stroke-width="2">${body}</g></svg>`;
-  return [
-    {
-      id: "demo-circle",
-      name: "Outer circle",
-      method: "circle",
-      points: 4,
-      svg: wrap('<circle cx="200" cy="180" r="110" />'),
-      visible: true,
-      locked: false,
-      dx: 0,
-      dy: 0,
-      color: "#8b93a1",
-    },
-    {
-      id: "demo-triangle",
-      name: "Inner triangle",
-      method: "polygon",
-      points: 3,
-      svg: wrap('<polygon points="200,90 265,232 135,232" />'),
-      visible: true,
-      locked: false,
-      dx: 0,
-      dy: 0,
-      color: "#8b93a1",
-    },
-    {
-      id: "demo-wordmark",
-      name: "Wordmark",
-      method: "text",
-      points: 0,
-      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><text x="200" y="330" text-anchor="middle" fill="#8b93a1" font-size="22" font-family="system-ui, sans-serif">WORDMARK</text></svg>`,
-      visible: true,
-      locked: true,
-      dx: 0,
-      dy: 0,
-      color: "#8b93a1",
-    },
-  ];
+/** Repaint every filled or stroked part; a gradient becomes the plain colour. */
+export function recolor(svg: string, color: string): string {
+  return svg
+    .replace(/\bfill="(?!none)[^"]*"/g, `fill="${color}"`)
+    .replace(/\bstroke="(?!none)[^"]*"/g, `stroke="${color}"`);
 }
 
-export const useWorkspace = create<WorkspaceState>((set, get) => ({
-  shapes: demoShapes(),
-  selectedId: "demo-circle",
-  mode: "guided",
-  tool: "select",
-  viewport: { zoom: 1, x: 0, y: 0 },
-  canvas: { width: 400, height: 400 },
-  sourceImage: null,
-  reconstructing: false,
-  stats: null,
+export const useWorkspace = create<WorkspaceState>((set, get) => {
+  let lastStep: string | undefined;
+  let counter = 0;
 
-  select: (id) => set({ selectedId: id }),
-  setMode: (mode) => set({ mode }),
-  setTool: (tool) => set({ tool }),
-  setShapes: (shapes, width, height) =>
+  function commit(change: (artwork: Artwork) => Artwork, step?: string): void {
+    const { artwork, past, version } = get();
+    if (!artwork) return;
+    const next = change(artwork);
+    if (next === artwork) return;
+    const joins = step !== undefined && step === lastStep;
+    lastStep = step;
     set({
-      shapes,
-      canvas: { width, height },
-      selectedId: shapes.find((shape) => !shape.locked)?.id ?? shapes[0]?.id ?? null,
-      viewport: { zoom: 1, x: 0, y: 0 },
-    }),
-  setSourceImage: (dataUrl) => set({ sourceImage: dataUrl }),
-  setReconstructing: (value) => set({ reconstructing: value }),
-  setStats: (stats) => set({ stats }),
-
-  toggleVisibility: (id) =>
-    set((state) => ({
-      shapes: state.shapes.map((s) => (s.id === id ? { ...s, visible: !s.visible } : s)),
-    })),
-
-  toggleLock: (id) =>
-    set((state) => ({
-      shapes: state.shapes.map((s) => (s.id === id ? { ...s, locked: !s.locked } : s)),
-    })),
-
-  moveShape: (id, dx, dy) =>
-    set((state) => ({
-      shapes: state.shapes.map((s) =>
-        s.id === id && !s.locked ? { ...s, dx: s.dx + dx, dy: s.dy + dy } : s,
-      ),
-    })),
-
-  setColor: (id, color) =>
-    set((state) => ({
-      shapes: state.shapes.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              color,
-              // Re-tint both filled and stroked layers; colour traces are
-              // filled, demo shapes are stroked. A gradient fill becomes the
-              // chosen solid colour.
-              svg: s.svg
-                .replace(/fill="(?!none)[^"]*"/g, `fill="${color}"`)
-                .replace(/stroke="(?!none)[^"]*"/g, `stroke="${color}"`),
-            }
-          : s,
-      ),
-    })),
-
-  setViewport: (viewport) =>
-    set((state) => ({ viewport: { ...state.viewport, ...viewport } })),
-
-  zoomBy: (factor, center) => {
-    const { viewport, canvas } = get();
-    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewport.zoom * factor));
-    if (zoom === viewport.zoom) return;
-    const cx = center?.x ?? (canvas ? canvas.width / 2 : 0);
-    const cy = center?.y ?? (canvas ? canvas.height / 2 : 0);
-    // Keep the point under the cursor fixed while zooming.
-    const ratio = zoom / viewport.zoom;
-    set({
-      viewport: {
-        zoom,
-        x: cx - (cx - viewport.x) * ratio,
-        y: cy - (cy - viewport.y) * ratio,
-      },
+      artwork: next,
+      past: joins ? past : [...past, artwork].slice(-MAX_UNDO),
+      future: [],
+      version: version + 1,
     });
-  },
+  }
 
-  resetView: () => {
-    const { canvas } = get();
-    set({ viewport: { zoom: 1, x: 0, y: 0 }, canvas });
-  },
+  /** Keep the selection only while its layer exists. */
+  const existing = (artwork: Artwork, id: string | null) =>
+    artwork.shapes.some((shape) => shape.id === id) ? id : null;
 
-  clear: () =>
-    set({
-      shapes: demoShapes(),
-      selectedId: "demo-circle",
-      canvas: { width: 400, height: 400 },
-      sourceImage: null,
-      stats: null,
-      viewport: { zoom: 1, x: 0, y: 0 },
-    }),
-}));
+  return {
+    artwork: null,
+    source: null,
+    showSource: false,
+    selectedId: null,
+    tool: "select",
+    pen: { color: "#1a1e1a", width: 4, fontSize: 32 },
+    viewport: { zoom: 1, x: 0, y: 0 },
+    fitRequest: 0,
+    past: [],
+    future: [],
+    version: 0,
+
+    load: (artwork, source) => {
+      lastStep = undefined;
+      set((state) => ({
+        artwork,
+        source,
+        showSource: !artwork && source !== null,
+        selectedId: null,
+        tool: "select",
+        past: [],
+        future: [],
+        version: state.version + 1,
+        fitRequest: state.fitRequest + 1,
+      }));
+    },
+    setArtwork: (artwork) => {
+      if (get().artwork) commit(() => artwork);
+      else set((state) => ({ artwork, version: state.version + 1 }));
+      set((state) => ({
+        selectedId: existing(artwork, state.selectedId),
+        showSource: false,
+        fitRequest: state.fitRequest + 1,
+      }));
+    },
+    setShowSource: (showSource) => set({ showSource }),
+    select: (selectedId) => set({ selectedId }),
+    setTool: (tool) => set({ tool }),
+    setPen: (pen) => set((state) => ({ pen: { ...state.pen, ...pen } })),
+    addShape: (shape) => {
+      counter += 1;
+      const id = `${DRAWING}-${Date.now().toString(36)}-${counter}`;
+      commit((artwork) => ({
+        ...artwork,
+        shapes: [
+          ...artwork.shapes,
+          { ...shape, id, visible: true, locked: false, dx: 0, dy: 0 },
+        ],
+      }));
+      set({ selectedId: id });
+    },
+    update: (id, change, step) =>
+      commit(
+        (artwork) => ({
+          ...artwork,
+          shapes: artwork.shapes.map((shape) =>
+            shape.id === id ? { ...shape, ...change } : shape,
+          ),
+        }),
+        step && `${step}:${id}`,
+      ),
+    remove: (id) => {
+      commit((artwork) => ({
+        ...artwork,
+        shapes: artwork.shapes.filter((shape) => shape.id !== id),
+        notes: artwork.notes.filter((note) => note.layer_id !== id),
+      }));
+      set((state) => ({ selectedId: state.selectedId === id ? null : state.selectedId }));
+    },
+    reorder: (id, by) =>
+      commit((artwork) => {
+        const from = artwork.shapes.findIndex((shape) => shape.id === id);
+        const to = from + by;
+        if (from < 0 || to < 0 || to >= artwork.shapes.length) return artwork;
+        const shapes = [...artwork.shapes];
+        [shapes[from], shapes[to]] = [shapes[to], shapes[from]];
+        return { ...artwork, shapes };
+      }),
+    setNote: (note) =>
+      commit((artwork) => ({
+        ...artwork,
+        notes: [...artwork.notes.filter((other) => other.layer_id !== note.layer_id), note],
+      })),
+    undo: () => {
+      const { past, future, artwork, version, selectedId } = get();
+      const previous = past.at(-1);
+      if (!previous || !artwork) return;
+      lastStep = undefined;
+      set({
+        artwork: previous,
+        past: past.slice(0, -1),
+        future: [artwork, ...future],
+        version: version + 1,
+        selectedId: existing(previous, selectedId),
+      });
+    },
+    redo: () => {
+      const { past, future, artwork, version, selectedId } = get();
+      const [next, ...rest] = future;
+      if (!next || !artwork) return;
+      lastStep = undefined;
+      set({
+        artwork: next,
+        past: [...past, artwork],
+        future: rest,
+        version: version + 1,
+        selectedId: existing(next, selectedId),
+      });
+    },
+    setViewport: (viewport) => set((state) => ({ viewport: { ...state.viewport, ...viewport } })),
+    zoomBy: (factor, center) =>
+      set(({ viewport }) => {
+        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewport.zoom * factor));
+        // The point under the pointer stays where it is.
+        const ratio = zoom / viewport.zoom;
+        return {
+          viewport: {
+            zoom,
+            x: center.x - (center.x - viewport.x) * ratio,
+            y: center.y - (center.y - viewport.y) * ratio,
+          },
+        };
+      }),
+    fit: () => set((state) => ({ fitRequest: state.fitRequest + 1 })),
+  };
+});

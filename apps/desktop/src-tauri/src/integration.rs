@@ -285,7 +285,8 @@ $link.Description = $env:VF_LNK_DESC
 $link.SetIconLocation($env:VF_LNK_TARGET, 0)
 $link.ShowCommand = 1
 $link.Save()
-if ($link.Path -ne $env:VF_LNK_TARGET) { throw 'The shortcut target was not saved' }
+# Windows may store the long form of a short 8.3 path, so look for the file.
+if (-not $link.Path -or -not (Test-Path -LiteralPath $link.Path)) { throw 'The shortcut target was not saved' }
 "#;
     let output = powershell(SCRIPT)
         .env("VF_LNK_PATH", link)

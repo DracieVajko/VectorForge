@@ -4,10 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 
 import {
   fetchIntegrationStatus,
-  isDesktopShell,
   setSearchRegistration,
   setStartAtLogin,
 } from "./integration";
+import { isDesktopShell } from "./desktop";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

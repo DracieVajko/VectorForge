@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 from array import array
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -1262,6 +1262,33 @@ def _overlap_blends(
     return [bottom_element, top_element], "", layers, overlap_mask, 2
 
 
+def _source_colours(
+    source: Image.Image, quantized: Image.Image, indices: Iterable[int]
+) -> dict[int, tuple[int, int, int]]:
+    """The colour each layer really has in the picture.
+
+    A palette entry of the quantizer is only an estimate (#f5b83d came out as
+    #ffbe3d). The median of the layer's own pixels is exact for flat artwork
+    and ignores the mixed pixels along the edges.
+    """
+    colours: dict[int, tuple[int, int, int]] = {}
+    for index in indices:
+        mask = quantized.point([255 if value == index else 0 for value in range(256)], "L")
+        histogram = source.histogram(mask)
+        channels = []
+        for start in (0, 256, 512):
+            channel = histogram[start : start + 256]
+            half = sum(channel) / 2
+            seen = 0
+            for value, count in enumerate(channel):
+                seen += count
+                if seen >= half:
+                    channels.append(value)
+                    break
+        colours[index] = (channels[0], channels[1], channels[2])
+    return colours
+
+
 def _adaptive_palette_size(image: Image.Image) -> int:
     """Palette size from colour diversity and edge density.
 
@@ -1765,6 +1792,7 @@ def trace_colors(
 
     # Background first: the most common colour at the border of the image.
     order = sorted(counts, key=lambda index: -counts[index])
+    source_colours = _source_colours(processed, quantized, order)
 
     gradient_parts: list[str] = []
     gradient_defs = ""
@@ -1928,7 +1956,7 @@ def trace_colors(
                 and 0 < width_out
                 <= centerline_max_width * max(original_width, original_height)
             ):
-                rgb = palette[index] if index < len(palette) else (0, 0, 0)
+                rgb = source_colours[index]
                 colour = _hex((rgb[0], rgb[1], rgb[2]))
                 data = path_markup(strokes.paths, scale_x, scale_y)
                 if data:
@@ -1986,7 +2014,7 @@ def trace_colors(
         data_parts = [d for d in (shape_to_path(s) for s in shapes) if d]
         if not data_parts:
             continue
-        rgb = palette[index] if index < len(palette) else (0, 0, 0)
+        rgb = source_colours[index]
         colour = _hex((rgb[0], rgb[1], rgb[2]))
         merged = " ".join(data_parts)
         element = ""

@@ -1,11 +1,11 @@
 # Contributing
 
-Read [`docs/17_AGENT_IMPLEMENTATION_GUIDE.md`](docs/17_AGENT_IMPLEMENTATION_GUIDE.md) first.
+Read [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [documentation index](docs/README.md) first.
 
 ## Ground rules
 
-1. Read the full documentation before changing architecture.
-2. `docs/16_DECISIONS_AND_OPEN_QUESTIONS.md` is the current decision register.
+1. Read the related design document before changing architecture.
+2. Every setting must do what it says; `apps/desktop/src/settings` has a test for it. Every text needs English and Slovak.
 3. Do not silently change platform scope or remove local-first guarantees.
 4. Do not bundle model weights in installers.
 5. Do not claim native `.ai` or `.afdesign` export unless implemented through a documented, legally permitted mechanism.

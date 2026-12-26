@@ -1,6 +1,6 @@
 ---
 name: vectorforge
-description: Work with VectorForge, a desktop vector-reconstruction studio (Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI) that turns raster images into editable SVG/PDF/EPS with colour reconstruction, OCR text replacement, annotation and brand manuals. Use when the user asks about raster-to-vector conversion, SVG fidelity, or working on this app.
+description: Work with VectorForge, a desktop vector-reconstruction studio (Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI) that turns raster images into editable SVG/PDF/EPS with colour reconstruction, OCR text replacement and logo manuals. Use when the user asks about raster-to-vector conversion, SVG fidelity, or working on this app.
 ---
 
 # VectorForge
@@ -25,8 +25,8 @@ Intelligent Vector Reconstruction Studio: raster in, editable vector out.
 ## Working on it
 
 ```bash
-(cd backend && pytest)                         # 620 backend tests
-npm test --prefix apps/desktop                 # 46 Vitest UI tests
+(cd backend && pytest)                         # backend tests
+npm test --prefix apps/desktop                 # UI tests
 (cd native && cargo test)                      # Rust geometry core
 backend/.venv/Scripts/python scripts/debug_all.py  # the 22-suite gate
 ```

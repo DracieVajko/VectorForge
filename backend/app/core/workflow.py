@@ -1,6 +1,6 @@
 """DAG workflow engine.
 
-Executes a validated workflow definition (docs/13, docs/15) over registered
+Executes a validated workflow definition (docs/archive/13, docs/15) over registered
 engines. Supports skip, retry, approval gates and cancellation. Nodes are
 executed in a deterministic topological order; each node receives its own
 configuration in ``params`` and the resolved outputs of its upstream

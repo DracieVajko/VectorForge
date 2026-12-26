@@ -14,10 +14,11 @@
 #
 # Modes:
 #   web / ui    Build the desktop renderer against an isolated local sidecar
-#               with demo data, then run Playwright + axe-core checks:
-#               connection status, 0 axe violations at 375/768/1280/1920 px,
-#               Settings dialog axe, tools, layer filter, annotations,
-#               Model Center, Jobs approval mutation, Dataset Studio creation,
+#               with demo data, then run Playwright + axe-core checks in both
+#               languages and themes at 375/640/768/1280/1920 px: 0 axe
+#               violations, no horizontal overflow, reconstruction of the
+#               sample, drawing, all exports, saving, background pictures,
+#               training pairs, offline mode,
 #               and live sidecar bearer-token checks. If a URL is given
 #               instead, run the generic page load/axe/responsive checks.
 #   api / security
@@ -211,6 +212,7 @@ JSON
     VECTORFORGE_HOST=127.0.0.1 \
     VECTORFORGE_PORT="$API_PORT" \
     VECTORFORGE_SESSION_TOKEN="$API_TOKEN" \
+    VECTORFORGE_USER_DATA_DIR="$data" \
     VECTORFORGE_MODELS_DIR="$data/models" \
     VECTORFORGE_PROJECTS_DIR="$data/projects" \
     VECTORFORGE_JOBS_DIR="$data/jobs" \
@@ -263,9 +265,7 @@ def call(method, path, data=None):
 logo = call("POST", "/api/v1/datasets", {"name": "Logo corpus", "description": "Brand marks and wordmarks for LoRA fine-tuning."})[1]
 packaging = call("POST", "/api/v1/datasets", {"name": "Packaging line art", "description": "Monochrome packaging illustrations and labels."})[1]
 sample_paths = [
-    project / "testdata" / "samples" / "IMG_9038.jpg",
-    project / "testdata" / "samples" / "IMG_9039.jpg",
-    project / "testdata" / "samples" / "bababba5-a8c7-48cd-95c1-0c1bb8d80ca9.webp",
+    project / "apps" / "desktop" / "public" / name for name in ("sample.png", "icon.png")
 ]
 svgs = [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><circle cx="200" cy="200" r="120" fill="none" stroke="#1b1f24" stroke-width="8"/></svg>',
@@ -381,103 +381,160 @@ async function axeViolations(page) {
   }));
 }
 
-test('VectorForge loads connected and passes axe at four widths', async ({ page }) => {
-  test.skip(!EXPECT_APP, 'generic URL mode');
-  const pageErrors = [];
-  const failedResponses = [];
-  page.on('pageerror', (error) => pageErrors.push(String(error)));
-  page.on('response', (response) => {
-    if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`);
+const auth = { Authorization: `Bearer ${TOKEN}` };
+
+/** The engine keeps the settings, so this is also how the app would find them. */
+async function useSettings(request, ui) {
+  const now = await (await request.get(`${API}/api/v1/settings`, { headers: auth })).json();
+  const response = await request.put(`${API}/api/v1/settings`, {
+    headers: auth,
+    data: {
+      revision: Date.now(),
+      engine: { ...now.engine, ocr_enabled: false },
+      ui: { 'general.language': 'en', 'general.theme': 'light', ...ui },
+    },
   });
+  expect(response.status()).toBe(200);
+}
 
-  const response = await page.goto(TARGET, { waitUntil: 'networkidle' });
-  expect(response.status()).toBeLessThan(400);
-  await expect(page.getByText('Engine connected', { exact: true })).toBeVisible();
-  expect(pageErrors).toEqual([]);
-  expect(failedResponses).toEqual([]);
+async function open(page) {
+  await page.goto(TARGET);
+  await expect(page.locator('.banner')).toHaveCount(0, { timeout: 20000 });
+}
 
-  for (const width of [375, 768, 1280, 1920]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.waitForTimeout(200);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
-    expect(await axeViolations(page), `axe violations at ${width}px`).toEqual([]);
+async function menu(page, name) {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('menuitem', { name }).click();
+  await expect(page.getByRole('dialog', { name })).toBeVisible();
+}
+
+async function checked(page, what) {
+  await page.waitForTimeout(150);
+  expect(await axeViolations(page), `axe: ${what}`).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, `horizontal overflow: ${what}`).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, `${what.replaceAll(' ', '-')}.png`) });
+}
+
+for (const [language, theme, start] of [
+  ['en', 'light', 'Turn a picture into a vector'],
+  ['sk', 'dark', 'Premeňte obrázok na vektor'],
+]) {
+  for (const [width, height] of [[375, 740], [768, 1024], [1280, 800], [1920, 1080], [640, 400]]) {
+    test(`${language} ${theme} ${width}px: start, options, layers and settings`, async ({ page, request }) => {
+      test.skip(!EXPECT_APP, 'generic URL mode');
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+      await useSettings(request, { 'general.language': language, 'general.theme': theme });
+      await page.setViewportSize({ width, height });
+      await open(page);
+      const id = `${language} ${theme} ${width}`;
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(start);
+      await checked(page, `start ${id}`);
+      await page.locator('.start .btn').nth(1).click();
+      await expect(page.locator('.panel-action .btn-primary')).toBeEnabled();
+      await checked(page, `options ${id}`);
+      await page.locator('.panel-action .btn-primary').click();
+      await expect(page.locator('.layers li')).not.toHaveCount(0, { timeout: 60000 });
+      const toggle = page.locator('.panel-toggle');
+      if (await toggle.isVisible()) await toggle.click();
+      await page.locator('.layer-name').nth(1).click();
+      await expect(page.locator('.selection')).toHaveCount(1);
+      await checked(page, `layers ${id}`);
+      if (await toggle.isVisible()) await toggle.click();
+      await page.keyboard.press('Control+,');
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await checked(page, `settings ${id}`);
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
+test('draws, exports, saves and opens again', async ({ page, request }) => {
+  test.skip(!EXPECT_APP, 'generic URL mode');
+  await useSettings(request, {});
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  await page.getByRole('button', { name: 'Try a sample' }).click();
+  await page.locator('.panel-action .btn-primary').click();
+  const layers = page.locator('.layers li');
+  await expect(layers).not.toHaveCount(0, { timeout: 60000 });
+  const before = await layers.count();
+  const sheet = await page.locator('.sheet').boundingBox();
+  const at = (x, y) => [sheet.x + (sheet.width * x) / 640, sheet.y + (sheet.height * y) / 640];
+
+  await page.mouse.click(...at(410, 220));
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(/#f5b83d/);
+  for (const [key, from, to] of [['r', [20, 20], [90, 70]], ['e', [550, 20], [620, 80]], ['b', [20, 560], [90, 620]]]) {
+    await page.locator('#canvas').focus();
+    await page.keyboard.press(key);
+    await page.mouse.move(...at(...from));
+    await page.mouse.down();
+    await page.mouse.move(...at(...to), { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect(layers).toHaveCount(before + 3);
+  await page.keyboard.press('Control+z');
+  await expect(layers).toHaveCount(before + 2);
+
+  for (const [format, start] of [['SVG', '<svg'], ['PDF', '%PDF'], ['EPS', '%!PS'], ['PNG', '\x89PNG'], ['Manual', '<!doctype html>']]) {
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('radio', { name: format, exact: true }).check({ force: true });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('.dialog-foot .btn-primary').click(),
+    ]);
+    const bytes = fs.readFileSync(await download.path());
+    expect(bytes.subarray(0, start.length).toString('latin1')).toBe(start);
   }
 
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-  await page.waitForTimeout(350);
-  expect(await axeViolations(page), 'axe violations with Settings open').toEqual([]);
-  if (process.env.SCREENSHOT_DIR) {
-    fs.mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
-    await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'settings.png') });
-  }
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden();
+  await page.getByLabel('Project name').fill('On-demand QA');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.locator('.brand').click();
+  await page.locator('.recent .list-main', { hasText: 'On-demand QA' }).click();
+  await expect(layers).toHaveCount(before + 2);
 });
 
-test('workspace controls and live sidecar dialogs work', async ({ page, request }) => {
+test('background pictures, training pairs and offline mode reach the engine', async ({ page, request }) => {
   test.skip(!EXPECT_APP, 'generic URL mode');
-  await page.goto(TARGET, { waitUntil: 'networkidle' });
-  await expect(page.getByText('Engine connected', { exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Brush' }).click();
-  await expect(page.getByRole('button', { name: 'Brush' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.vf-toast-host')).toContainText('Tool: Brush');
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-
-  await page.getByLabel('Filter layers').fill('word');
-  await expect(page.getByRole('button', { name: 'Wordmark', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Outer circle', exact: true })).toBeHidden();
-  await page.getByLabel('Filter layers').fill('');
-
-  await page.getByRole('button', { name: 'Outer circle', exact: true }).click();
-  for (const option of ['Circle / Ellipse', 'Independent object', 'Should be symmetrical', 'Refine geometry']) {
-    await page.getByRole('button', { name: option, exact: true }).click();
-  }
-  await page.getByRole('button', { name: 'Confirm annotation' }).click();
-  await expect(page.getByText('4 annotation(s) recorded for Outer circle')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Model Center' }).click();
-  await expect(page.getByRole('dialog', { name: 'Model Center' })).toBeVisible();
-  await expect(page.getByText('Available models (4)')).toBeVisible();
-  await expect(page.getByText('BGE Small EN v1.5')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Model Center' })).toBeHidden();
-
-  await page.getByRole('button', { name: 'Jobs' }).click();
-  await expect(page.getByRole('dialog', { name: 'Workflow Jobs' })).toBeVisible();
-  await expect(page.getByText('guided-refinement').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await useSettings(request, {});
+  await open(page);
+  await menu(page, 'More pictures at once');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect
     .poll(
-      async () => {
-        const response = await request.get(`${API}/api/v1/jobs/${SEED.paused_job_id}`, {
-          headers: { Authorization: `Bearer ${TOKEN}` },
-        });
-        return (await response.json()).status;
-      },
-      { timeout: 15000 },
+      async () =>
+        (await (await request.get(`${API}/api/v1/jobs/${SEED.paused_job_id}`, { headers: auth })).json()).status,
+      { timeout: 20000 },
     )
-    .not.toBe('paused');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Workflow Jobs' })).toBeHidden();
+    .toBe('completed');
+  await page.getByTestId('batch-files').setInputFiles(process.env.SAMPLE_FILE);
+  await expect(page.getByText('sample', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open result' }).first().click({ timeout: 60000 });
+  await expect(page.locator('.layers li')).not.toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Datasets' }).click();
-  await expect(page.getByRole('dialog', { name: 'Dataset Studio' })).toBeVisible();
-  await expect(page.getByText('Logo corpus').first()).toBeVisible();
-  await page.getByLabel('New dataset').fill('On-demand QA');
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByText('Created On-demand QA.')).toBeVisible();
-  const datasets = await request.get(`${API}/api/v1/datasets`, {
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  });
-  expect(datasets.status()).toBe(200);
-  expect((await datasets.json()).datasets.some((item) => item.name === 'On-demand QA')).toBe(true);
+  await menu(page, 'This computer');
+  await expect(page.getByText('BGE Small EN v1.5')).toBeVisible();
+  await checked(page, 'computer');
   await page.keyboard.press('Escape');
+
+  await menu(page, 'Training pairs');
+  await page.getByLabel('New collection').fill('On-demand QA');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByLabel('Collection', { exact: true })).toContainText('On-demand QA');
+  await checked(page, 'training pairs');
+  await page.keyboard.press('Escape');
+
+  await menu(page, 'Settings');
+  await page.getByRole('button', { name: 'Privacy' }).click();
+  await page.getByRole('switch', { name: 'Never use the internet' }).check();
+  await expect
+    .poll(async () => (await (await request.get(`${API}/api/v1/settings`, { headers: auth })).json()).engine.offline)
+    .toBe(true);
+  const blocked = await request.post(`${API}/api/v1/models/embedding.bge-small-en-v1.5/install`, { headers: auth });
+  expect((await blocked.json()).code).toBe('offline_mode');
 });
 
 test('live sidecar rejects missing and wrong bearer tokens', async ({ request }) => {
@@ -555,6 +612,7 @@ run_browser_suite() {
     API_TOKEN="${API_TOKEN:-}" \
     SEED_FILE="$RUN_DIR/seed.json" \
     SCREENSHOT_DIR="$RUN_DIR/reports/screenshots" \
+    SAMPLE_FILE="$PROJECT_DIR/apps/desktop/public/sample.png" \
     HEADED="$HEADED" \
     PW_EXECUTABLE="$browser" \
     PLAYWRIGHT_BROWSERS_PATH="${pw_env[0]:-}" \

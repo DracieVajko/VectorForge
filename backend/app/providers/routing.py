@@ -2,7 +2,7 @@
 
 Engines ask for a capability (e.g. ``vision.segmentation``); the routing
 table decides which provider/model should serve it, with optional fallback
-and an explicit user-approval flag for cloud calls (docs/05, docs/15).
+and an explicit user-approval flag for cloud calls (docs/archive/05, docs/15).
 """
 
 from __future__ import annotations

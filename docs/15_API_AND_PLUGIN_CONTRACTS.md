@@ -1,5 +1,7 @@
 # 15 — Internal API and Plugin Contracts
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Contract-first principle
 
 All internal modules communicate through versioned typed contracts. Do not allow arbitrary Python dictionaries or unvalidated LLM output to flow into geometry operations.

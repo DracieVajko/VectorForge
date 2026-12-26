@@ -2,7 +2,7 @@
 
 Works with LM Studio, Ollama (OpenAI mode), llama.cpp servers and cloud
 OpenAI-compatible APIs. The transport is injectable so the adapter can be
-tested without network access (docs/05, docs/15).
+tested without network access (docs/archive/05, docs/15).
 """
 
 from __future__ import annotations

@@ -1,5 +1,7 @@
 # 04 — System Architecture
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Architectural style
 
 Local-first modular desktop application with:

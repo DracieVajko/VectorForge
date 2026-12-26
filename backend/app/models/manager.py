@@ -3,7 +3,7 @@
 Models are installed only on explicit user request, never bundled with the
 application. A download can be paused and resumed (HTTP Range), is verified
 against the manifest SHA-256 before being activated, and can be removed at
-any time (docs/06, docs/11).
+any time (docs/archive/06, docs/11).
 """
 
 from __future__ import annotations

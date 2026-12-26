@@ -1,5 +1,7 @@
 # 12 — Testing and Benchmarking
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Test layers
 
 - Unit: geometry primitives, schema validation, color conversion, project serialization.

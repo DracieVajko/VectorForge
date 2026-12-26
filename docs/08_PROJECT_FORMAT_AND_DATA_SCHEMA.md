@@ -1,5 +1,7 @@
 # 08 — Project Format and Data Schema
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. VFD purpose
 
 `.vfd` is the native project container. It stores editable project state, not just exported SVG. It must be versioned, documented and migratable.

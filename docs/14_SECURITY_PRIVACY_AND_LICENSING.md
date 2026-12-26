@@ -1,5 +1,7 @@
 # 14 — Security, Privacy and Licensing
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Local-first guarantees
 
 - Projects remain local by default.

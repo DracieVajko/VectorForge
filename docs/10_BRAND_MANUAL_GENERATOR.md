@@ -1,5 +1,7 @@
 # 10 — Brand and Design Manual Generator
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Goal
 
 Generate a useful, visually consistent brand/design manual from approved project data. The manual must be based on actual vector geometry and confirmed brand information, not invented claims.

@@ -1,5 +1,7 @@
 # 07 — Vector Reconstruction and Geometry Engine
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Principle
 
 Do not equate vectorization with tracing. The engine should infer a compact editable representation while preserving the visible design and its topology.

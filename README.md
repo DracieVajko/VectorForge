@@ -3,168 +3,132 @@
 [![CI](https://github.com/DracieVajko/VectorForge/actions/workflows/ci.yml/badge.svg)](https://github.com/DracieVajko/VectorForge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Intelligent Vector Reconstruction Studio** — local-first, AI-assisted raster-to-vector reconstruction: a deterministic Rust geometry core, Python orchestration, human-in-the-loop annotation, persistent workflow jobs and validated SVG/PDF/EPS output, wrapped in a native Tauri 2 desktop workspace.
+**VectorForge turns a picture into a drawing made of shapes.** Give it a logo,
+an icon or a simple illustration (PNG, JPG or WebP). It finds the circles,
+straight lines, curves and colours and redraws them, so you can enlarge the
+result to any size, change its colours and send it to print.
 
-> Working title. A same-named GitHub project with similar focus exists; the brand name must be checked before any public release.
+It is a desktop app for Windows, macOS and Linux, in English and Slovak. Your
+pictures stay on your computer.
 
-[![VectorForge UI showcase](docs/media/showcase.gif)](docs/UI_SHOWCASE.md)
+![From opening a picture to exporting it](docs/media/showcase.gif)
 
-*Animated tour of the workspace, annotation editor, Settings, Model Center, Jobs, Dataset Studio and reconstruction output — see [UI & output showcase](docs/UI_SHOWCASE.md) for details.*
+## What you can do with it
 
-## Status
+- **Redraw a picture** in colour, as filled black shapes or as outlines.
+- **Fix the result**: move, recolour, rename, hide or delete any shape, draw
+  new ones, undo.
+- **Export** SVG, PDF, EPS and PNG, or a page with the logo's colours and
+  dimensions for a printer.
+- **Convert more pictures at once** in the background.
+- **Read text in the picture** and replace it with real letters. This needs the
+  free program Tesseract, see [the guide](docs/INSTALL.md#reading-text-optional).
 
-- **Specification:** design and requirements pack in [`docs/`](docs/README.md) (v0.1.0).
-- **Instructions / full brief (historical):** [`docs/archive/app.txt`](docs/archive/app.txt) - the original brief, kept as context; the current behaviour is documented in `docs/`.
-- **Code:** implemented native desktop app — Rust geometry core, Python FastAPI sidecar, Tauri 2 + React UI, colour reconstruction with per-region gradients and background cutout, OCR text replacement (including curved/circular text), thin-stroke centerlines, native primitives and two-circle alpha overlaps, SVG/PDF/EPS export, annotation editor, projects, persistent workflow jobs, Model Center, Dataset Studio and brand manual. Installers are built in CI and bundle the Python sidecar (PyInstaller) and the native geometry CLI.
-- **Verification:** 620 backend tests, Rust unit tests, 53 Vitest UI tests, the 22-suite `scripts/debug_all.py` runner, a 13-image sample corpus, and a fidelity harness against vtracer ([`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md)).
-- **Upstream model watch:** [`docs/UPSTREAM_WATCH.md`](docs/UPSTREAM_WATCH.md) tracks Qwen-SVG (no weights/licence yet) and the runnable Unlimited-SVG/ONNX WebGPU candidate; run `scripts/tools/check_upstream_models.py` to refresh their status.
-- **Reconstruction rules and tests:** [`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md).
-- **Roadmap:** [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) turns the external review into P0-P3 milestones with acceptance criteria.
+It works best for logos and flat artwork. Photographs give a rough poster
+effect, not a photograph. The app uses no AI model: the shapes are calculated,
+so the same picture always gives the same result.
+
+| | |
+|---|---|
+| ![Editing a shape](docs/media/screenshots/editor.png) | ![Dark theme](docs/media/screenshots/dark.png) |
+| ![Exporting](docs/media/screenshots/export.png) | ![Settings](docs/media/screenshots/settings.png) |
 
 ## Install
 
-Prebuilt installers for Windows 10/11 (x64), macOS 11+ (Apple Silicon and
-Intel) and Linux (x64) bundle the desktop shell, the Python sidecar and the
-native geometry CLI, so Python, Node and Rust are not needed on the target
-machine. Release artifacts and `SHA256SUMS` are published on the GitHub
-Releases page.
+Download the file for your computer from
+[Releases](https://github.com/DracieVajko/VectorForge/releases). If the page is
+empty, the first version has not been published yet.
 
-- **Windows:** run `VectorForge_0.2.0_x64-setup.exe` (per-user, no admin);
-  SmartScreen → *More info → Run anyway* for the unsigned build.
-- **macOS:** open the `aarch64` or `x64` `.dmg`, drag VectorForge to
-  *Applications*, then right-click → *Open* once.
-- **Linux:** run the `.AppImage` directly, or install the `.deb`/`.rpm`.
+| Computer | File |
+|---|---|
+| Windows 10 or 11 | `VectorForge_0.2.0_x64-setup.exe` |
+| Mac with an M1 or newer chip | `VectorForge_0.2.0_aarch64.dmg` |
+| Mac with an Intel chip | `VectorForge_0.2.0_x64.dmg` |
+| Linux | `VectorForge_0.2.0_amd64.AppImage`, or the `.deb` / `.rpm` package |
 
-After installation, type **VectorForge** in Windows Search, Spotlight,
-Launchpad or the Linux app menu to open it; Settings → General → System
-integration also manages the search and start-at-login entries. Full
-instructions, troubleshooting and OCR notes are in
-[`docs/INSTALL.md`](docs/INSTALL.md).
+The app is not signed with a paid certificate, so the system warns you the
+first time:
 
-## What this is
+- **Windows:** choose *More info*, then *Run anyway*.
+- **Mac:** open *System Settings → Privacy & Security* and choose *Open Anyway*.
 
-VectorForge is not a basic image tracer. It analyses raster or AI-generated artwork, infers objects and geometric intent, reconstructs editable vector geometry, lets the user correct the AI through a clickable annotation interface, and can generate a brand/design manual from the approved document.
+Then type **VectorForge** in Windows Search, Spotlight or your app menu.
+[The installation guide](docs/INSTALL.md) has every step and help when
+something does not work.
 
-Key properties:
+## Use
 
-- Native desktop application (Tauri 2) for **Windows, Linux and macOS** — not a browser-only web UI.
-- **Local-first**: projects, images and learning data stay on the machine unless the user explicitly enables a remote feature.
-- **Model weights are never bundled** with the installer. The Model Center downloads models only after installation, with explicit user choice.
-- Deterministic geometry engine does the exact math; AI only proposes interpretations, and its output is validated.
-- Internal project format `.vfd` keeps editable geometry, annotations, constraints, history and provenance. SVG is a first-class export.
+1. Choose **Open a picture**, drop one into the window, or choose
+   **Try a sample**.
+2. Choose **Reconstruct**. The shapes appear in the list of layers.
+3. Click a shape to change it.
+4. Choose **Export**.
 
-## Repository layout
+Your work is saved in the app and is on the start screen next time.
 
-```
-VectorForge/
-├── docs/                   # Product/specification pack, install and verification notes
-├── docs/media/             # UI screenshots and the animated showcase
-├── apps/desktop/           # Tauri 2 + React + TypeScript desktop UI
-├── backend/                # Python FastAPI sidecar (orchestration, engines, providers)
-├── native/                 # Rust workspace (geometry core, SVG core, geometry CLI)
-├── shared/                 # Cross-language schemas and contracts
-├── scripts/                # 22-suite verification gate, fuzzing and tooling
-├── testdata/               # 13-image sample corpus and expected outputs
-├── tests/                  # Reserved for cross-module tests (suites live in backend/tests and native/)
-├── packaging/              # Installer strategy and CI bundling notes
-└── .github/workflows/      # CI for Windows, Linux and macOS
-```
+## Update
 
-### Component guides
+*Menu → Settings → Updates* has a button that checks for a new version. A daily
+check is off until you turn it on. On Windows the app downloads the installer,
+compares its checksum with the published one and starts it. On Mac and Linux it
+opens the download page. Projects and settings stay.
 
-| Component | Guide | What lives there |
-|---|---|---|
-| Desktop UI | [`apps/desktop/README.md`](apps/desktop/README.md) | Tauri shell, React workspace, tool rail, dialogs, API client |
-| Python sidecar | [`backend/README.md`](backend/README.md) | FastAPI routes, reconstruction engines, jobs, projects, datasets, models |
-| Native core | [`native/README.md`](native/README.md) | Rust geometry primitives, SVG reconstruction and the `vectorforge` CLI |
-| Shared contracts | [`shared/README.md`](shared/README.md) | VFD manifest schema and workflow example |
-| Verification tooling | [`scripts/README.md`](scripts/README.md) | 22-suite `debug_all.py` gate, benchmarks, fuzz probes, OpenAPI/lock tooling |
-| Packaging | [`packaging/README.md`](packaging/README.md) | Installer formats, bundled executables, CI release flow |
-| UI & output showcase | [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md) | Every UI surface and generated output, with screenshots |
-| Tests | [`tests/README.md`](tests/README.md) | Where the test suites live and how to run them |
+## Uninstall
 
-## Reading order
+- **Windows:** *Settings → Apps → Installed apps → VectorForge → Uninstall*.
+- **Mac:** move VectorForge from *Applications* to the Bin.
+- **Linux:** delete the AppImage, or remove the package `vector-forge`.
 
-1. [`docs/01_PRODUCT_BRIEF.md`](docs/01_PRODUCT_BRIEF.md) — vision and scope.
-2. [`docs/04_SYSTEM_ARCHITECTURE.md`](docs/04_SYSTEM_ARCHITECTURE.md) — components.
-3. [`docs/13_IMPLEMENTATION_ROADMAP.md`](docs/13_IMPLEMENTATION_ROADMAP.md) — phases.
-4. [`docs/17_AGENT_IMPLEMENTATION_GUIDE.md`](docs/17_AGENT_IMPLEMENTATION_GUIDE.md) — rules for contributors and coding agents.
+Your projects are left in place. To delete them too, delete
+[the data folder](docs/INSTALL.md#where-your-work-is-kept).
 
-## Development quick start
+## Privacy
 
-One command sets up the backend virtualenv, desktop dependencies and native
-CLI on Windows, macOS and Linux (Python 3.12+, Node.js 22.19+, Rust stable):
+There is no account, no advertising and no usage tracking. The app contacts the
+internet only when you ask for an update check or a model download, or if you
+turned on the daily check. *Settings → Privacy → Never use the internet* blocks
+that inside the engine itself, not only in the window.
+
+---
+
+## For developers
+
+| Folder | What is in it |
+|---|---|
+| [`apps/desktop`](apps/desktop/README.md) | The window: Tauri 2, React, TypeScript |
+| [`backend`](backend/README.md) | The engine: Python, FastAPI, listening on this computer only |
+| [`native`](native/README.md) | Geometry calculations and command line tool in Rust |
+| [`shared`](shared/README.md) | File format schemas |
+| [`scripts`](scripts/README.md) | Checks, fuzzing and build tools |
+| [`packaging`](packaging/README.md) | How installers and releases are made |
+| [`docs`](docs/README.md) | Design documents |
+
+You need Python 3.12+, Node.js 22.19+, Rust stable and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-python scripts/setup_dev.py          # add --with-packaging to build installers
+python scripts/setup_dev.py
 cd apps/desktop && npm run tauri dev
 ```
 
-Manual backend setup (Python 3.12+):
+Tests:
 
 ```bash
-cd backend
-python -m venv .venv
-.venv\Scripts\activate      # Windows; source .venv/bin/activate on macOS/Linux
-# Reproducible install (the exact versions used for frozen builds):
-pip install -c requirements.lock -e ".[dev]"
-uvicorn --factory app.main:create_app --port 8765
+cd backend && python -m pytest -q
+cd native && cargo test
+cd apps/desktop && npm test
+python scripts/debug_all.py                     # everything, about 6 minutes
+./scripts/testing-suite-on-demand.sh all        # real browser, accessibility, HTTP security
 ```
 
-The sidecar binds to `127.0.0.1` and protects `/api/*` with a per-session bearer token. In the installed desktop app the Tauri shell starts the sidecar and passes both values to the UI automatically. For development (running the backend and Vite separately), set the same token on both sides:
+On 26 December 2026: 679 backend tests, 125 interface tests, 20 shell tests
+and 74 geometry tests passed.
 
-```bash
-# backend
-set VECTORFORGE_SESSION_TOKEN=dev-token-change-me-0123456789
-# frontend (.env.local)
-VITE_SIDECAR_TOKEN=dev-token-change-me-0123456789
-```
+### How the drawing is made
 
-Tests: `python -m pytest` (backend), `cargo test` (native), `npm test` and `npm run build` (desktop UI), `python scripts/debug_all.py` (all 22 suites).
-
-Component-level install, build and test instructions live in the [component guides](#component-guides); the full install walkthrough is in [`docs/INSTALL.md`](docs/INSTALL.md).
-
-For an isolated UI + API run with throwaway test tooling (no permanent dependencies):
-
-```bash
-./scripts/testing-suite-on-demand.sh web        # built renderer + isolated sidecar + Playwright/axe
-./scripts/testing-suite-on-demand.sh all --keep # UI/API suite + local HTTP security smoke
-```
-
-Desktop UI (Node 22.19+; Vitest 5 / Undici 8 require it):
-
-```bash
-cd apps/desktop
-npm install
-npm run dev
-```
-
-Native core (Rust):
-
-```bash
-cd native
-cargo test
-```
-
-On Windows machines without MSVC build tools, use the GNU toolchain instead: `rustup toolchain install stable-x86_64-pc-windows-gnu` and `cargo +stable-x86_64-pc-windows-gnu test`. The Tauri desktop shell itself still requires the MSVC toolchain.
-
-## Test data
-
-`testdata/samples/` contains **AI-generated test images** (Gemini and ChatGPT).
-They are completely random, invented by the AI without a specific prompt, and
-do not represent anything real or any specific object or brand. They exist only
-to exercise the import, preprocessing, contour, OCR and font-matching pipelines.
-See `testdata/samples/README.md`.
-
-Open `testdata/comparison/index.html` (rebuild with
-`backend/.venv/Scripts/python scripts/checks/build_comparison.py`) for a four-column
-preview of every sample: source, outline, filled mono and colour.
-
-## Reconstruction quality
-
-Implemented rules, with the test that guards each one, are documented in
-[`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md). The short
-version:
+Each rule and the test that guards it is in
+[`docs/RECONSTRUCTION_RULES.md`](docs/RECONSTRUCTION_RULES.md); measurements
+against vtracer are in [`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md).
 
 - **Geometry is inferred, not traced.** A wobbly ring becomes a real `<circle>`
   element; a noisy triangle becomes a three-corner polygon; near-straight runs
@@ -202,35 +166,14 @@ version:
 - **Native resolution.** Mono and colour trace up to 2048 px, which is what
   makes 20 px taglines legible.
 
-## Principles
+### Known limits
 
-1. No hardcoded AI models — every model is replaceable through the provider interface.
-2. Every module has its own API and tests.
-3. All AI output is validated before it reaches geometry code.
-4. Personal learning and community learning are separate, explicit opt-ins.
-5. The application must be usable without cloud connectivity.
-6. The brand manual is generated from real geometry data, never invented by a text model.
+- Two neighbouring colour fills can show a hairline seam at some zoom levels.
+- Very similar dark shades can be merged into one layer.
+- A picture is traced at 2048 px at most.
+
+The images in `testdata/samples` are AI-generated and show nothing real.
 
 ## License
 
-MIT (see [`LICENSE`](LICENSE)). Model weights are never bundled and keep their
-own upstream licenses, recorded in each catalog manifest; downloaded content is
-not covered by the project license.
-
-## Showcase
-
-The animated tour at the top is [`docs/media/showcase.gif`](docs/media/showcase.gif)
-(1.2 MB, built from real screenshots of the desktop renderer connected to the
-local sidecar). Full-size captures and the documentation of every UI surface
-and output format are in [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).
-
-| Guided workspace | Annotation & intent |
-|---|---|
-| ![Guided workspace](docs/media/screenshots/workspace.png) | ![Annotation editor](docs/media/screenshots/annotation.png) |
-| **Model Center** | **Workflow jobs** |
-| ![Model Center](docs/media/screenshots/model-center.png) | ![Workflow Jobs](docs/media/screenshots/jobs.png) |
-| **Dataset Studio** | **Source vs reconstructed output** |
-| ![Dataset Studio](docs/media/screenshots/datasets.png) | ![Source vs reconstructed vector](docs/media/screenshots/output-reconstruction.png) |
-
-Screenshots use demo catalog, dataset and job entries in an isolated local
-data directory; model weights are never bundled and no user data is shown.
+[MIT](LICENSE). Security problems: see [SECURITY.md](SECURITY.md).

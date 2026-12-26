@@ -1,5 +1,7 @@
 # 11 — Desktop Installers and Release Engineering
 
+> Design document from the start of the project. Parts of it were not built; see [what works today](README.md).
+
 ## 1. Deliverable
 
 VectorForge must ship as a real installed desktop application for:

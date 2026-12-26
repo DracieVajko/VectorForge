@@ -8,6 +8,8 @@ Starts the executable exactly like the Tauri shell does (a free loopback port
 and a per-session token in the environment), waits for ``/health``, checks that
 the API rejects a request without a token, and reconstructs a tiny image to
 prove that the frozen sidecar can find the native geometry CLI next to itself.
+It also asks the way the app window does (preflight and ``Origin``), exports a
+PDF, runs one background job and saves the settings in a temporary folder.
 
 The geometry CLI must be a sibling of the sidecar executable (the layout Tauri
 produces from ``externalBin``).
@@ -21,6 +23,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -50,16 +53,78 @@ def request(
     *,
     token: str | None = None,
     payload: dict[str, object] | None = None,
+    method: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, bytes]:
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", **(headers or {})}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     request_object = urllib.request.Request(
-        f"http://127.0.0.1:{port}{path}", data=data, headers=headers
+        f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method
     )
-    with urllib.request.urlopen(request_object, timeout=10) as response:
+    with urllib.request.urlopen(request_object, timeout=60) as response:
         return response.status, response.read()
+
+
+def check_window(port: int) -> None:
+    """Everything the packaged window needs, from the window's own origins."""
+    for origin in ("http://tauri.localhost", "tauri://localhost"):
+        from_window = {"Origin": origin}
+        preflight = {
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        }
+        status, _ = request(
+            port, "/api/v1/settings", method="OPTIONS", headers={**from_window, **preflight}
+        )
+        if status != 200:
+            raise SystemExit(f"preflight from {origin} returned {status}")
+        _, body = request(port, "/api/v1/settings", token=TOKEN, headers=from_window)
+        settings = json.loads(body)
+        settings["revision"] += 1
+        settings["engine"]["offline"] = True
+        request(
+            port, "/api/v1/settings", token=TOKEN, payload=settings, method="PUT", headers=from_window
+        )
+    try:
+        request(port, "/health", headers={"Origin": "https://example.com"})
+    except urllib.error.HTTPError as exc:
+        if exc.code != 403:
+            raise SystemExit(f"expected 403 for a foreign page, got {exc.code}") from exc
+    else:
+        raise SystemExit("a foreign web page may talk to the sidecar")
+
+
+def check_work(port: int, svg: str) -> None:
+    """Export a PDF and finish one background job."""
+    _, pdf = request(
+        port,
+        "/api/v1/export",
+        token=TOKEN,
+        payload={"svg": svg, "format": "pdf", "profile": "standard", "width": 64, "height": 64},
+    )
+    if not pdf.startswith(b"%PDF"):
+        raise SystemExit("PDF export returned something else")
+    _, body = request(
+        port,
+        "/api/v1/jobs/image",
+        token=TOKEN,
+        payload={
+            "image": "data:image/png;base64," + IMAGE,
+            "name": "smoke",
+            "options": {"mode": "mono"},
+        },
+    )
+    job = json.loads(body)
+    deadline = time.time() + 60
+    while job["status"] in ("queued", "running"):
+        if time.time() > deadline:
+            raise SystemExit("the background job did not finish within 60 s")
+        time.sleep(0.3)
+        job = json.loads(request(port, f"/api/v1/jobs/{job['id']}", token=TOKEN)[1])
+    if job["status"] != "completed":
+        raise SystemExit(f"background job: {job['status']} {job.get('error')}")
 
 
 def main() -> int:
@@ -70,11 +135,13 @@ def main() -> int:
         raise SystemExit(f"sidecar executable not found: {executable}")
 
     port = free_port()
+    data = tempfile.TemporaryDirectory(prefix="vf-smoke-", ignore_cleanup_errors=True)
     env = dict(
         os.environ,
         VECTORFORGE_HOST="127.0.0.1",
         VECTORFORGE_PORT=str(port),
         VECTORFORGE_SESSION_TOKEN=TOKEN,
+        VECTORFORGE_USER_DATA_DIR=data.name,
     )
     # Prove the sibling lookup rather than an environment shortcut.
     env.pop("VECTORFORGE_CLI", None)
@@ -127,9 +194,12 @@ def main() -> int:
         if "<svg" not in result.get("svg", ""):
             raise SystemExit("reconstruction returned no SVG")
 
+        check_window(port)
+        check_work(port, result["svg"])
+
         print(
             f"sidecar smoke test passed on port {port}: health ok, auth enforced, "
-            f"reconstruct {result['summary']}"
+            f"window origins ok, PDF ok, job ok, reconstruct {result['summary']}"
         )
     finally:
         # A PyInstaller onefile executable is a bootloader plus a worker; kill
@@ -148,6 +218,7 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+        data.cleanup()
     return 0
 
 

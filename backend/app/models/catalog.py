@@ -3,7 +3,7 @@
 Model weights are never bundled with the application. Each manifest records
 what the model is, which capabilities it provides, its license, checksum and
 hardware requirements, so the Model Center can offer an explicit, informed
-download (docs/06 and docs/11).
+download (docs/archive/06 and docs/11).
 """
 
 from __future__ import annotations

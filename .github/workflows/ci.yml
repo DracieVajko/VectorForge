@@ -210,7 +210,12 @@ jobs:
           cp "native/target/release/vectorforge$ext" "$RUNNER_TEMP/sidecar-smoke/"
           python scripts/tools/smoke_sidecar.py "$RUNNER_TEMP/sidecar-smoke/vectorforge-sidecar$ext"
       - name: Build desktop installers
-        run: npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
+        # On macOS runners hdiutil sometimes reports "Resource busy" while it
+        # makes the DMG. Only that system gets a second attempt.
+        shell: bash
+        run: |
+          build() { npm run tauri build -- --config src-tauri/tauri.bundle.conf.json; }
+          build || { [ "$RUNNER_OS" = macOS ] && sleep 20 && build; }
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:

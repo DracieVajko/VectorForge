@@ -1,10 +1,8 @@
 # VectorForge Desktop UI
 
 Native desktop frontend for VectorForge: **Tauri 2** shell, **React 19**,
-**TypeScript**, **Vite 6** and **Zustand**, styled with CSS design tokens and
-utility classes. See the root [README](../../README.md) for the product
-overview and [docs/UI_SHOWCASE.md](../../docs/UI_SHOWCASE.md) for every screen
-with screenshots.
+**TypeScript**, **Vite 6** and **Zustand**, styled with plain CSS and custom
+properties. See the root [README](../../README.md) for what the app does.
 
 ## Requirements
 
@@ -66,7 +64,7 @@ npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ## Tests
 
 ```bash
-npm test           # Vitest run — currently 53 tests in 15 files
+npm test           # Vitest run — 125 tests in 21 files
 npm run build      # type-check + production bundle
 ```
 
@@ -82,27 +80,26 @@ npx openapi-typescript openapi.json -o src/services/api-types.ts
 
 | Path | Contents |
 |---|---|
-| `src/App.tsx` | Workspace shell; mounts panels, top/status bars, toast and dialogs |
-| `src/components/` | `TopBar`, `StatusBar`, `Dialog` (focus trap + Escape), `Toast` |
-| `src/panels/LayersPanel.tsx` | Layer list, search filter, visibility/lock toggles |
-| `src/canvas/VectorCanvas.tsx` | Artboard, zoom/pan, reconstruction toolbar, export, drop/import |
-| `src/canvas/tools.tsx` | 12 tool definitions with shortcuts, hints and icons |
-| `src/inspector/InspectorPanel.tsx` | Selected layer properties, colour, nudge offsets |
-| `src/annotations/AnnotationEditor.tsx` | Classification/relationship/intent/action workflow |
-| `src/settings/` | Settings schema, levels (basic/advanced/expert), sections, persistence, System integration toggles |
-| `src/services/integration.ts` | Tauri commands for system search and start-at-login entries (Windows Start Menu/Startup shortcuts, macOS alias/LaunchAgent, Linux XDG desktop/autostart) |
-| `src/model-center/ModelCenterDialog.tsx` | Hardware summary and explicit model catalog installs |
-| `src/jobs/JobsDialog.tsx` | Persistent job list, node table, progress, events, approvals |
-| `src/datasets/DatasetDialog.tsx` | Local training pairs, JSONL export, Unsloth bundle |
-| `src/stores/` | Zustand stores for workspace, UI dialogs, settings, toast, annotations |
-| `src/services/api.ts` | Typed sidecar client (Tauri runtime or dev env token) |
-| `src/index.css` | `vf-*` tokens/primitives, layout and reduced-motion keyframes |
+| `src/App.tsx` | Puts the window together |
+| `src/start/`, `src/projects/` | Start screen and saved projects |
+| `src/canvas/`, `src/toolbar/` | Drawing area, tools, zoom |
+| `src/panels/` | Reconstruction options and layers |
+| `src/export/`, `src/batch/`, `src/datasets/`, `src/computer/` | Dialogs: export, more pictures at once, training pairs, this computer |
+| `src/settings/schema.ts` | The one list of settings, with allowed values |
+| `src/i18n/` | English and Slovak texts; both must have the same keys |
+| `src/theme/` | Colours of the light and dark theme and the accents |
+| `src/stores/`, `src/services/` | State, engine client, desktop commands |
+| `src-tauri/src/` | Shell: starts the engine, saves files, updates, system entries |
+
+## Settings
+
+A setting is added in `schema.ts` with texts in both languages. A test fails
+when no code reads it. Settings the engine must enforce (offline mode, logs, text
+recognition, background jobs) are sent to it and kept in its `settings.json`.
 
 ## Keyboard and accessibility
 
-- Tool shortcuts: `V` select, `N` node, `P` pen, `B` brush, `L` lasso,
-  `R` shape, `T` text, `I` eyedropper, `Z` zoom, `U` measure, `M` move, `H` pan.
-- Dialogs trap focus, close on Escape and expose `aria-labelledby`; toggles
-  use `aria-pressed`; decorative SVG is `aria-hidden`.
-- Layout keeps no horizontal overflow from 375 px to 1920 px and passes an
-  axe-core WCAG 2.2 A/AA scan with zero violations.
+Shortcuts are in `src/shortcuts.ts` and shown next to each tool. Dialogs keep the
+focus and close with Escape. Colours have a contrast of at least 4.5:1, animations
+respect the system setting, and `scripts/testing-suite-on-demand.sh web` runs
+axe-core (WCAG 2.2 AA) from 375 to 1920 px in both themes and languages.

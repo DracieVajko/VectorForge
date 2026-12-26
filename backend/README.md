@@ -1,8 +1,8 @@
 # VectorForge Backend (Sidecar)
 
 Python sidecar for VectorForge: a **FastAPI** local orchestration service
-that wraps the reconstruction engines, project/job/dataset/model stores,
-export formats and optional LLM/vision providers. It is started by the Tauri
+that wraps the reconstruction engines, project/job/dataset/model stores and
+export formats. It is started by the Tauri
 shell on a free loopback port with a per-session bearer token, or manually
 during development.
 
@@ -44,6 +44,7 @@ PyInstaller) reads the port and token from the environment.
 |---|---|
 | `VECTORFORGE_HOST` / `VECTORFORGE_PORT` | Bind address (loopback only unless LAN mode is explicitly enabled) |
 | `VECTORFORGE_SESSION_TOKEN` | Bearer token for `/api/*`; must be ≥ 16 chars |
+| `VECTORFORGE_USER_DATA_DIR` | One folder for everything the engine stores |
 | `VECTORFORGE_MODELS_DIR` | Model store (default: per-user data dir) |
 | `VECTORFORGE_MODEL_CATALOG` | Catalog JSON; empty means no downloadable models |
 | `VECTORFORGE_ROUTING_CONFIG` | Optional provider routing table |
@@ -56,14 +57,17 @@ PyInstaller) reads the port and token from the environment.
 Only `/health` is unauthenticated. `/api/*` requires
 `Authorization: Bearer <token>`; CORS is restricted to the desktop origins
 (`localhost:1420`, `127.0.0.1:1420`, `tauri://localhost`,
-`https://tauri.localhost`).
+`http://tauri.localhost`, `https://tauri.localhost`), and requests with a
+foreign `Host` or `Origin` get 403.
 
 ## API overview
 
 | Area | Routes |
 |---|---|
 | System | `GET /health`, `GET /api/v1/engines`, `GET /api/v1/hardware`, `GET/POST/DELETE /api/v1/models…`, `GET /api/v1/providers`, `POST /api/v1/workflows/validate` |
-| Reconstruct / OCR | `POST /api/v1/reconstruct`, `POST /api/v1/ocr` |
+| Settings | `GET/PUT /api/v1/settings` (offline mode, logs, text recognition, jobs) |
+| Reconstruct / OCR | `POST /api/v1/reconstruct`, `POST /api/v1/ocr`, `POST /api/v1/jobs/image` |
+| One-off export | `POST /api/v1/export` |
 | Projects / export | `GET/POST/PUT/DELETE /api/v1/projects…`, `GET /api/v1/projects/{id}/export/{fmt}`, `GET /api/v1/export/formats` |
 | Jobs | `GET/POST /api/v1/jobs`, `GET/DELETE /api/v1/jobs/{id}`, cancel/approve/resume, event list and SSE stream |
 | Datasets | `GET/POST/DELETE /api/v1/datasets…`, add/delete samples, JSONL export, training bundle generation |
@@ -89,7 +93,7 @@ and [`SECURITY_AUDIT_REPORT.md`](../SECURITY_AUDIT_REPORT.md).
 | `app/jobs/` | Persistent job manager (`JobManager`) |
 | `app/projects/`, `app/datasets/`, `app/models/` | Atomic local stores, training bundle writer, catalog/hardware/model manager |
 | `app/providers/` | OpenAI-compatible provider and routing table |
-| `tests/` | pytest suites (620 passed / 3 skipped on the last full run) |
+| `tests/` | pytest suites  |
 
 ## Tests and checks
 
@@ -98,8 +102,8 @@ activated venv:
 
 ```bash
 python -m ruff check . ../scripts
-python -m mypy                 # 63 source files, zero issues
-python -m pytest -q            # 620 passed, 3 skipped (requires native CLI for the skipped ones)
+python -m mypy                 # type check
+python -m pytest -q            # needs the native CLI, otherwise its tests are skipped
 ```
 
 The full cross-language gate is run from the repo root:
@@ -107,5 +111,4 @@ The full cross-language gate is run from the repo root:
 The `requires_cli` pytest marker is centrally skipped when the native CLI has
 not been built (`cd native && cargo build -p vectorforge-cli`).
 
-Related: [root README](../README.md) · [install guide](../docs/INSTALL.md) ·
-[UI showcase](../docs/UI_SHOWCASE.md)
+Related: [root README](../README.md) · [install guide](../docs/INSTALL.md)

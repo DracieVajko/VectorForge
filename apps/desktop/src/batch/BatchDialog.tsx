@@ -22,6 +22,8 @@ import { showError } from "../stores/toast";
 import { ask } from "../stores/ui";
 
 const POLL_MS = 1500;
+/** Only this workflow makes a picture that the canvas can show. */
+const IMAGE_WORKFLOW = "image-to-vector";
 const RUNNING = ["queued", "running", "cancelling"];
 
 /** Many pictures at once, reconstructed by the engine in the background. */
@@ -137,7 +139,7 @@ export default function BatchDialog({ onClose }: { onClose: () => void }) {
                   {job.error && <span className="hint">{job.error}</span>}
                 </div>
                 <div className="row">
-                  {job.status === "completed" && (
+                  {job.status === "completed" && job.workflow_id === IMAGE_WORKFLOW && (
                     <Button icon="open" onClick={() => void open(job)}>
                       {t("batch.open")}
                     </Button>

@@ -19,7 +19,7 @@ vi.mock("../services/api", () => ({
 }));
 
 const job = (status: string, extra = {}) => ({
-  id: "j1", project_id: "", workflow_id: "", name: "cat", status, created_at: "2026-12-11T10:00:00Z",
+  id: "j1", project_id: "", workflow_id: "image-to-vector", name: "cat", status, created_at: "2026-12-11T10:00:00Z",
   updated_at: "", event_count: 0, ...extra,
 });
 const show = (...jobs: unknown[]) => vi.mocked(fetchJobs).mockResolvedValue({ jobs, warnings: [] } as never);

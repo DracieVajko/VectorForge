@@ -10,14 +10,14 @@ Installer strategy and build notes for VectorForge (see
 | Windows 10/11 x64 | NSIS per-user setup `.exe` + `.msi` |
 | macOS 11+ Apple Silicon | `aarch64.dmg` (unsigned/unnotarized in the current CI configuration) |
 | macOS 11+ Intel | `x64.dmg` (unsigned/unnotarized in the current CI configuration) |
-| Linux x64 | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` |
+| Linux x64 | `.AppImage`, `.deb`, `.rpm` |
 | Release bundle | desktop shell + frozen Python sidecar + native `vectorforge` CLI |
 
 ## How CI builds them
 
 The `tauri` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-runs on four native runners — `windows-latest`, `ubuntu-latest`,
-`macos-latest` (Apple Silicon) and `macos-15-intel` (Intel):
+runs on four native runners — `windows-latest`, `ubuntu-22.04`,
+`macos-15` (Apple Silicon) and `macos-15-intel` (Intel):
 
 1. Installs Python sidecar dependencies and builds the frozen executable with
    PyInstaller (`backend/vectorforge-sidecar.spec`, entry
@@ -26,7 +26,8 @@ runs on four native runners — `windows-latest`, `ubuntu-latest`,
 3. Stages both binaries into `apps/desktop/src-tauri/binaries/` with the Tauri
    target-triple suffix.
 4. Smoke-tests the packaged sidecar with `scripts/tools/smoke_sidecar.py`
-   (health, token auth, reconstruction through the sibling CLI).
+   (health, token, the window's own origins, reconstruction through the sibling
+   CLI, PDF export, a background job).
 5. Runs `npm run tauri build -- --config src-tauri/tauri.bundle.conf.json`,
    which layers `externalBin` entries over the dev config in
    `apps/desktop/src-tauri/tauri.conf.json`.
@@ -35,14 +36,15 @@ runs on four native runners — `windows-latest`, `ubuntu-latest`,
    artifacts.
 
 Pushing a `v*` tag publishes all installer artifacts and a combined
-`SHA256SUMS` file as a GitHub Release after the Python, Rust, frontend and
-installer jobs pass.
+`SHA256SUMS` file as a GitHub Release after all other jobs pass. The release
+stops when the tag, the version in the code and the installer names differ
+(`scripts/tools/collect_release.py`); its text comes from `CHANGELOG.md`.
 
 ## Principles
 
 - The installer contains the runtime and application code, **never model
-  weights**. Models are downloaded after installation through Model Center,
-  only after explicit user selection and checksum verification.
+  weights**. The default catalogue is empty; a model from a custom catalogue
+  is downloaded only on request and its checksum is verified.
 - Nothing is downloaded during installation; first launch needs no network.
 - Project/model/user data lives outside the installation directory and
   survives updates and uninstall.
@@ -51,8 +53,8 @@ installer jobs pass.
 - Installers are per-user on Windows (no admin prompt), the desktop shell
   uses the documented platform data directories, and installed/portable
   builds register themselves for system search on first launch.
-- Release artifacts ship with checksums, SBOM/license notices and release
-  notes when a release is cut; current CI artifacts are development builds.
+- Release artifacts ship with checksums and release notes; artifacts of
+  other CI runs are development builds.
 
 ## Local build
 

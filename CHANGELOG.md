@@ -6,6 +6,36 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [0.2.0]
 
+### New
+
+- New window: start screen with a sample, clear steps (open, reconstruct,
+  export), light and dark theme, four accent colours, three text sizes.
+- Slovak and English, chosen by the system or in Settings.
+- Update check on request or once a day (off by default). On Windows the
+  installer is downloaded, its checksum compared and started.
+- Offline mode that the engine itself enforces.
+- More pictures at once, in the background.
+- Exports ask where to save; a logo manual is one of the formats.
+
+### Fixed
+
+- The installed app on Windows always said the engine was offline.
+- Settings did nothing. Each one now works or is gone (GPU, telemetry, community
+  sharing, LAN mode, plugins, colour profiles, model options).
+- Layer colours are taken from the picture instead of an approximation.
+- Work is saved automatically and the app asks before closing unsaved work.
+- The engine refuses requests from web pages (`Host` and `Origin` checks) and
+  model downloads from private network addresses.
+
+### Removed
+
+- The annotation form, because nothing used what it recorded, and the Czech
+  option, which did not translate anything.
+
+## [0.1.0]
+
+Development notes up to the first test version; counts are from their time.
+
 ### Fixed
 
 - Windows: the sidecar now accepts requests from the packaged window (`http://tauri.localhost`, the Tauri 2 default). It only allowed the `https` origin, so the installed app always showed “Engine offline”.

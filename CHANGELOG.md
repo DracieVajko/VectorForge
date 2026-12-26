@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: a job no longer disappears from the list until the next start, and
+  saving it no longer fails, when its file is locked for a moment by another
+  program or thread.
+
 ## [0.2.1]
 
 ### Fixed

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import json
 import logging
 import re
@@ -29,6 +30,7 @@ from typing import Any
 
 from app.core.cancellation import CancellationToken
 from app.core.engine import Engine, EngineResult
+from app.core.files import retry_locked
 from app.core.workflow import (
     NodeStatus,
     RunStatus,
@@ -272,7 +274,10 @@ class JobManager:
             if not entry.is_dir():
                 continue
             try:
-                data = json.loads((entry / JOB_FILE).read_text(encoding="utf-8"))
+                job_file = entry / JOB_FILE
+                data = json.loads(
+                    retry_locked(functools.partial(job_file.read_text, encoding="utf-8"))
+                )
                 record = JobRecord.from_dict(data)
             except (OSError, ValueError, TypeError) as exc:
                 self.load_warnings.append(f"job {entry.name} skipped: {exc}")
@@ -295,7 +300,7 @@ class JobManager:
         temporary = directory / f".{JOB_FILE}.tmp"
         text = json.dumps(record.to_dict(), indent=2, default=str)
         temporary.write_text(text, encoding="utf-8")
-        temporary.replace(directory / JOB_FILE)
+        retry_locked(lambda: temporary.replace(directory / JOB_FILE))
 
     def _append_event(self, record: JobRecord, event: Mapping[str, Any]) -> None:
         record.event_count += 1

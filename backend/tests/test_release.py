@@ -50,9 +50,7 @@ def test_wrong_tag_or_missing_installer_stops_the_release(assets, tmp_path) -> N
 @pytest.mark.parametrize("document", ["README.md", "docs/INSTALL.md"])
 def test_documents_name_real_files_only(document) -> None:
     text = (ROOT / document).read_text(encoding="utf-8")
-    named = set(
-        re.findall(r"VectorForge[_-]\d[\w.-]*\.(?:exe|msi|dmg|AppImage|deb|rpm)", text)
-    )
+    named = set(re.findall(r"VectorForge[_-]\d[\w.-]*\.(?:exe|msi|dmg|AppImage|deb|rpm)", text))
     assert named, f"{document} names no installer"
     assert named <= release.installer_names(__version__)
 
@@ -68,6 +66,8 @@ def test_update_check_downloads_a_file_that_is_released() -> None:
 def test_ci_uploads_only_our_installers() -> None:
     """Tauri keeps its own ``linuxdeploy*.AppImage`` tools beside the bundles."""
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    uploaded = re.findall(r"release/bundle/(\S+\.(?:exe|msi|dmg|AppImage|deb|rpm))$", workflow, re.M)
+    uploaded = re.findall(
+        r"release/bundle/(\S+\.(?:exe|msi|dmg|AppImage|deb|rpm))$", workflow, re.MULTILINE
+    )
     assert len(uploaded) == len(release.SUFFIXES)
     assert all(pattern.startswith("*/VectorForge*.") for pattern in uploaded)

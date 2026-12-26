@@ -29,7 +29,7 @@ native geometry CLI, so Python, Node and Rust are not needed on the target
 machine. Release artifacts and `SHA256SUMS` are published on the GitHub
 Releases page.
 
-- **Windows:** run `VectorForge_0.1.0_x64-setup.exe` (per-user, no admin);
+- **Windows:** run `VectorForge_0.2.0_x64-setup.exe` (per-user, no admin);
   SmartScreen → *More info → Run anyway* for the unsigned build.
 - **macOS:** open the `aarch64` or `x64` `.dmg`, drag VectorForge to
   *Applications*, then right-click → *Open* once.

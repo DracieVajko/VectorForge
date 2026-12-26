@@ -58,6 +58,23 @@ def projects_dir() -> Path:
     return app_subdir("projects")
 
 
+def system_environment() -> dict[str, str]:
+    """Environment for programs that are not part of this application.
+
+    PyInstaller points the library search path at its own unpacked folder. A
+    system program that loads libraries from there can crash, so the original
+    value is restored.
+    """
+    environment = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            original = environment.pop(f"{name}_ORIG", None)
+            environment.pop(name, None)
+            if original:
+                environment[name] = original
+    return environment
+
+
 def _tesseract_candidates() -> tuple[str, ...]:
     return (
         "tesseract",

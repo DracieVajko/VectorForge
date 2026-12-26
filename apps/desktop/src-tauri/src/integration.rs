@@ -21,7 +21,7 @@ const APP_NAME: &str = "VectorForge";
 #[allow(dead_code)]
 const APP_ID: &str = "dev.vectorforge.desktop";
 #[allow(dead_code)]
-const APP_DESCRIPTION: &str = "AI-assisted vector reconstruction studio";
+const APP_DESCRIPTION: &str = "Turns pictures into editable vector graphics";
 
 /// State returned to the Settings dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -805,6 +805,20 @@ fn system_desktop_entry() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// An AppImage does not install its icon, so the entry would show a blank one.
+#[cfg(target_os = "linux")]
+fn install_icon() {
+    let Some(folder) = data_home().map(|base| base.join("icons/hicolor/128x128/apps")) else {
+        return;
+    };
+    let icon = include_bytes!("../icons/128x128.png");
+    let written = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(folder.join("vectorforge-desktop.png"), icon));
+    if let Err(error) = written {
+        eprintln!("VectorForge: could not install the launcher icon: {error}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn launch_target(exe: &Path) -> PathBuf {
     non_empty_env("APPIMAGE").unwrap_or_else(|| exe.to_path_buf())
@@ -882,6 +896,7 @@ fn set_search_enabled(exe: &Path, enabled: bool) -> Result<(), String> {
         };
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
+        install_icon();
         let target = launch_target(exe);
         std::fs::write(&user, search_entry_content(&target))
             .map_err(|error| format!("Cannot write {}: {error}", user.display()))?;
@@ -910,6 +925,7 @@ fn set_startup_enabled(exe: &Path, enabled: bool) -> Result<(), String> {
         };
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
+        install_icon();
         let target = launch_target(exe);
         std::fs::write(&path, autostart_content(&target))
             .map_err(|error| format!("Cannot write {}: {error}", path.display()))?;

@@ -44,7 +44,7 @@ export interface JobEvent {
   [key: string]: unknown;
 }
 
-type SidecarInfo = { port: number; token: string };
+type SidecarInfo = { port: number; token: string | null };
 
 type Runtime = { baseUrl: string; token?: string };
 
@@ -66,7 +66,7 @@ async function loadRuntime(): Promise<Runtime> {
   for (let attempt = 0; attempt < 240; attempt += 1) {
     try {
       const info = await invoke<SidecarInfo | null>("sidecar_info");
-      if (info) {
+      if (info?.token) {
         return { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token };
       }
     } catch {

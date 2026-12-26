@@ -1,4 +1,4 @@
-﻿"""Typed schemas for the sidecar HTTP surface (docs/15).
+"""Typed schemas for the sidecar HTTP surface (docs/15).
 
 These models are the API contract: FastAPI publishes them in the OpenAPI
 schema, and the desktop TypeScript client is generated from that schema
@@ -216,7 +216,6 @@ _MONO_ONLY_FIELDS = frozenset(
     {
         "threshold",
         "invert",
-        "min_area",
         "polygon_max_vertices",
         "fit_curves",
         "bezier_error",
@@ -245,11 +244,11 @@ class ReconstructRequest(BaseModel):
     """Image payload as a data URL or raw base64 string.
 
     ``mode="mono"`` (default) accepts the mono options: threshold, invert,
-    min_area, polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.
+    polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.
     ``mode="color"`` accepts the colour options: colors, min_area_ratio,
     merge_distance, transparent_background, gradients, centerline,
     centerline_max_width, denoise, ocr_text, min_color_share, font_family.
-    ``image``, ``max_side``, ``simplify_tolerance``, ``tolerance``,
+    ``image``, ``max_side``, ``min_area``, ``simplify_tolerance``, ``tolerance``,
     ``corner_threshold`` and ``smoothing`` apply to both. A field from the
     other group is rejected with 422 rather than silently ignored.
     """
@@ -271,7 +270,11 @@ class ReconstructRequest(BaseModel):
         description="None detects the background automatically; set explicitly to override",
     )
     max_side: int = Field(default=2048, ge=64, le=4096)
-    min_area: float = Field(default=20.0, ge=0.0)
+    min_area: float = Field(
+        default=20.0,
+        ge=0.0,
+        description="smallest region to keep, in square pixels; color mode uses it only when sent",
+    )
     min_area_ratio: float = Field(default=0.00001, ge=0.0, le=0.5)
     simplify_tolerance: float = Field(default=0.0, ge=0.0)
     tolerance: float = Field(default=0.75, ge=0.0)
@@ -380,6 +383,8 @@ class ReconstructResponse(BaseModel):
     mode: str = "mono"
     layers: list[ColorLayerOut] = []
     background: str = ""
+    text: str = Field(default="", description="real <text> elements that replaced lettering")
+
 
 class OcrRequest(BaseModel):
     """Image payload plus optional candidate fonts for matching."""
@@ -437,6 +442,7 @@ class JobSummaryOut(BaseModel):
     id: str
     project_id: str
     workflow_id: str = ""
+    name: str = ""
     status: str
     pending_approval: str | None = None
     error: str | None = None
@@ -450,6 +456,7 @@ class JobOut(BaseModel):
     id: str
     project_id: str
     workflow_id: str = ""
+    name: str = ""
     status: str
     definition: dict[str, Any]
     nodes: dict[str, JobNodeOut] = Field(default_factory=dict)

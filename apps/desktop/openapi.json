@@ -3,7 +3,7 @@
   "info": {
     "title": "VectorForge Sidecar",
     "description": "Local orchestration API for VectorForge engines and providers.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/health": {
@@ -212,10 +212,82 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "summary": "Get Settings",
+        "operationId": "get_settings_api_v1_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Settings",
+        "operationId": "put_settings_api_v1_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/capabilities": {
+      "get": {
+        "summary": "Capabilities",
+        "operationId": "capabilities_api_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reconstruct": {
       "post": {
         "summary": "Reconstruct",
-        "description": "Image -> vector in one call.\n\n``mode=\"mono\"`` traces one binary mask (line art, outlines).\n``mode=\"color\"`` quantizes into palette layers and fills each one, which\nkeeps the artwork's colours and produces far fewer, cleaner shapes.",
+        "description": "Reconstruct editable vector geometry from an image.\n\n``mode=\"mono\"`` traces a single thresholded mask, which suits black\nand white artwork; ``mode=\"color\"`` quantizes the image and traces\nevery colour region, which keeps multi-colour logos intact.",
         "operationId": "reconstruct_api_v1_reconstruct_post",
         "requestBody": {
           "content": {
@@ -276,6 +348,68 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/export": {
+      "post": {
+        "summary": "Export Artwork",
+        "operationId": "export_artwork_api_v1_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manual": {
+      "post": {
+        "summary": "Artwork Manual",
+        "operationId": "artwork_manual_api_v1_manual_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkManualRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -688,6 +822,130 @@
             "description": "Successful Response",
             "content": {
               "text/html": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/scene": {
+      "put": {
+        "summary": "Save Scene",
+        "operationId": "save_scene_api_v1_projects__project_id__scene_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSceneRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Open Scene",
+        "operationId": "open_scene_api_v1_projects__project_id__scene_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/image": {
+      "post": {
+        "summary": "Create Image Job",
+        "operationId": "create_image_job_api_v1_jobs_image_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
             }
           },
           "422": {
@@ -1369,6 +1627,66 @@
   },
   "components": {
     "schemas": {
+      "ArtworkManualRequest": {
+        "properties": {
+          "svg": {
+            "type": "string",
+            "maxLength": 20971520,
+            "minLength": 1,
+            "title": "Svg"
+          },
+          "brand_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Brand Name"
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Tagline",
+            "default": ""
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "sk"
+            ],
+            "title": "Language",
+            "default": "en"
+          }
+        },
+        "type": "object",
+        "required": [
+          "svg",
+          "brand_name"
+        ],
+        "title": "ArtworkManualRequest"
+      },
+      "CapabilitiesResponse": {
+        "properties": {
+          "ocr_available": {
+            "type": "boolean",
+            "title": "Ocr Available"
+          },
+          "geometry_core": {
+            "type": "boolean",
+            "title": "Geometry Core"
+          },
+          "data_dir": {
+            "type": "string",
+            "title": "Data Dir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ocr_available",
+          "geometry_core",
+          "data_dir"
+        ],
+        "title": "CapabilitiesResponse"
+      },
       "ColorLayerOut": {
         "properties": {
           "color": {
@@ -1679,6 +1997,56 @@
         ],
         "title": "EngineInfo"
       },
+      "EngineSettings": {
+        "properties": {
+          "offline": {
+            "type": "boolean",
+            "title": "Offline",
+            "default": false
+          },
+          "ocr_enabled": {
+            "type": "boolean",
+            "title": "Ocr Enabled",
+            "default": true
+          },
+          "ocr_min_confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Ocr Min Confidence",
+            "default": 0.5
+          },
+          "job_retries": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Job Retries",
+            "default": 1
+          },
+          "parallel_jobs": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Parallel Jobs",
+            "default": 1
+          },
+          "log_retention_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Log Retention Days",
+            "default": 30
+          },
+          "request_log": {
+            "type": "boolean",
+            "title": "Request Log",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "EngineSettings",
+        "description": "Settings enforced by the sidecar."
+      },
       "EnginesResponse": {
         "properties": {
           "engines": {
@@ -1741,6 +2109,55 @@
           "profiles"
         ],
         "title": "ExportFormatsResponse"
+      },
+      "ExportRequest": {
+        "properties": {
+          "svg": {
+            "type": "string",
+            "maxLength": 20971520,
+            "minLength": 1,
+            "title": "Svg"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "svg",
+              "pdf",
+              "eps"
+            ],
+            "title": "Format"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "flattened",
+              "blender"
+            ],
+            "title": "Profile",
+            "default": "standard"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "svg",
+          "format",
+          "width",
+          "height"
+        ],
+        "title": "ExportRequest"
       },
       "GpuInfoOut": {
         "properties": {
@@ -1854,6 +2271,33 @@
           "version"
         ],
         "title": "HealthResponse"
+      },
+      "ImageJobRequest": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "data:image/png;base64,... or raw base64"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options",
+            "description": "fields of ReconstructRequest without the image"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image",
+          "name"
+        ],
+        "title": "ImageJobRequest"
       },
       "InstalledModelOut": {
         "properties": {
@@ -2013,6 +2457,11 @@
             "title": "Workflow Id",
             "default": ""
           },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -2118,6 +2567,11 @@
           "workflow_id": {
             "type": "string",
             "title": "Workflow Id",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
             "default": ""
           },
           "status": {
@@ -2855,6 +3309,7 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Min Area",
+            "description": "smallest region to keep, in square pixels; color mode uses it only when sent",
             "default": 20.0
           },
           "min_area_ratio": {
@@ -3001,7 +3456,7 @@
           "image"
         ],
         "title": "ReconstructRequest",
-        "description": "Image payload as a data URL or raw base64 string.\n\n``mode=\"mono\"`` (default) accepts the mono options: threshold, invert,\nmin_area, polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.\n``mode=\"color\"`` accepts the colour options: colors, min_area_ratio,\nmerge_distance, transparent_background, gradients, centerline,\ncenterline_max_width, denoise, ocr_text, min_color_share, font_family.\n``image``, ``max_side``, ``simplify_tolerance``, ``tolerance``,\n``corner_threshold`` and ``smoothing`` apply to both. A field from the\nother group is rejected with 422 rather than silently ignored."
+        "description": "Image payload as a data URL or raw base64 string.\n\n``mode=\"mono\"`` (default) accepts the mono options: threshold, invert,\npolygon_max_vertices, fit_curves, bezier_error, fill, fill_color.\n``mode=\"color\"`` accepts the colour options: colors, min_area_ratio,\nmerge_distance, transparent_background, gradients, centerline,\ncenterline_max_width, denoise, ocr_text, min_color_share, font_family.\n``image``, ``max_side``, ``min_area``, ``simplify_tolerance``, ``tolerance``,\n``corner_threshold`` and ``smoothing`` apply to both. A field from the\nother group is rejected with 422 rather than silently ignored."
       },
       "ReconstructResponse": {
         "properties": {
@@ -3052,6 +3507,12 @@
           "background": {
             "type": "string",
             "title": "Background",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "real <text> elements that replaced lettering",
             "default": ""
           }
         },
@@ -3128,6 +3589,216 @@
           "path"
         ],
         "title": "SaveProjectResponse"
+      },
+      "SaveSceneRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "svg": {
+            "type": "string",
+            "maxLength": 20971520,
+            "title": "Svg",
+            "description": "all layers as one SVG document"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "source_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Image",
+            "description": "data URL; null keeps the picture stored earlier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "svg",
+          "scene"
+        ],
+        "title": "SaveSceneRequest"
+      },
+      "Scene": {
+        "properties": {
+          "width": {
+            "type": "number",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/SceneLayer"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Layers"
+          },
+          "notes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "Scene"
+      },
+      "SceneLayer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Name"
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Method"
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Points"
+          },
+          "svg": {
+            "type": "string",
+            "maxLength": 20971520,
+            "title": "Svg"
+          },
+          "visible": {
+            "type": "boolean",
+            "title": "Visible",
+            "default": true
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "default": false
+          },
+          "dx": {
+            "type": "number",
+            "title": "Dx",
+            "default": 0.0
+          },
+          "dy": {
+            "type": "number",
+            "title": "Dy",
+            "default": 0.0
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Color",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "method",
+          "points",
+          "svg"
+        ],
+        "title": "SceneLayer"
+      },
+      "SceneResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "source_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Image"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "scene"
+        ],
+        "title": "SceneResponse"
+      },
+      "StoredSettings": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision",
+            "default": 0
+          },
+          "engine": {
+            "$ref": "#/components/schemas/EngineSettings"
+          },
+          "ui": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Ui"
+          }
+        },
+        "type": "object",
+        "title": "StoredSettings",
+        "description": "The whole settings file. ``revision`` is the time of the last change."
       },
       "TrainingRequest": {
         "properties": {

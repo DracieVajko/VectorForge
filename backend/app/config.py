@@ -52,6 +52,7 @@ class SidecarConfig:
     projects_dir: str = ""
     jobs_dir: str = ""
     datasets_dir: str = ""
+    data_dir: str = ""
     job_workers: int = 1
 
     def __post_init__(self) -> None:
@@ -72,6 +73,11 @@ class SidecarConfig:
             )
         if len(self.session_token) < 16:
             raise ValueError("session token must be at least 16 characters")
+
+    @property
+    def resolved_data_dir(self) -> str:
+        """Folder of the settings file and the logs."""
+        return self.data_dir or default_user_data_dir()
 
     @property
     def resolved_models_dir(self) -> str:

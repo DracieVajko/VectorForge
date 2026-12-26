@@ -8,10 +8,10 @@ artifacts are available from the workflow page as well.
 
 | System | Recommended artifact | Also available |
 |---|---|---|
-| Windows 10/11 x64 | `VectorForge_0.1.0_x64-setup.exe` | `VectorForge_0.1.0_x64_en-US.msi` |
-| macOS 11+ Apple Silicon | `VectorForge_0.1.0_aarch64.dmg` | — |
-| macOS 11+ Intel | `VectorForge_0.1.0_x64.dmg` | — |
-| Linux x64 | `VectorForge_0.1.0_amd64.AppImage` | `.deb`, `.rpm`, `.tar.gz` |
+| Windows 10/11 x64 | `VectorForge_0.2.0_x64-setup.exe` | `VectorForge_0.2.0_x64_en-US.msi` |
+| macOS 11+ Apple Silicon | `VectorForge_0.2.0_aarch64.dmg` | — |
+| macOS 11+ Intel | `VectorForge_0.2.0_x64.dmg` | — |
+| Linux x64 | `VectorForge_0.2.0_amd64.AppImage` | `.deb`, `.rpm` |
 
 The installer bundles everything the app needs at runtime: the Tauri desktop
 shell, the Python sidecar (a frozen executable) and the native geometry CLI.
@@ -25,7 +25,7 @@ WebKitGTK 4.1, macOS uses the built-in WebKit.
 
 ### Windows quick install
 
-1. Download `VectorForge_0.1.0_x64-setup.exe` and run it. The per-user
+1. Download `VectorForge_0.2.0_x64-setup.exe` and run it. The per-user
    installer needs no administrator rights.
 2. If SmartScreen appears, choose *More info → Run anyway* (unsigned build).
 3. Type **VectorForge** in the Start menu/Search and press Enter.
@@ -51,14 +51,14 @@ Pick one format; the AppImage is the most portable:
 
 ```bash
 # AppImage
-chmod +x VectorForge_0.1.0_amd64.AppImage
-./VectorForge_0.1.0_amd64.AppImage
+chmod +x VectorForge_0.2.0_amd64.AppImage
+./VectorForge_0.2.0_amd64.AppImage
 
 # Debian / Ubuntu
-sudo apt install ./VectorForge_0.1.0_amd64.deb
+sudo apt install ./VectorForge_0.2.0_amd64.deb
 
 # Fedora / RHEL-compatible
-sudo dnf install ./VectorForge-0.1.0-1.x86_64.rpm
+sudo dnf install ./VectorForge-0.2.0-1.x86_64.rpm
 ```
 
 AppImage needs the WebKitGTK 4.1 runtime:

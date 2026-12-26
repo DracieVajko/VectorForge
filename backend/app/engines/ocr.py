@@ -1,4 +1,4 @@
-﻿"""OCR engine contract and Tesseract CLI adapter.
+"""OCR engine contract and Tesseract CLI adapter.
 
 Text recognition is a pipeline stage (docs/04): OCR proposes text regions,
 the document model stores them as text objects and the typography engine can
@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from app.paths import find_tesseract
+from app.paths import find_tesseract, system_environment
+
+OCR_TIMEOUT_SECONDS = 120
 
 
 class OcrError(Exception):
@@ -55,7 +57,17 @@ Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 
 
 def _default_runner(args: Sequence[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(list(args), capture_output=True, text=True, check=False)
+    # Tesseract writes UTF-8 on every system; the Windows default code page
+    # would damage letters such as "č".
+    return subprocess.run(
+        list(args),
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=OCR_TIMEOUT_SECONDS,
+        env=system_environment(),
+    )
 
 
 def parse_tesseract_tsv(tsv: str) -> list[TextRegion]:
@@ -114,22 +126,30 @@ class TesseractOcr:
             raise OcrUnavailableError(
                 f"OCR executable {self.executable!r} not found; install Tesseract or configure a provider"
             )
-        result = self._runner([self.executable, str(image_path), "stdout", "--psm", "3", "tsv"])
+        try:
+            result = self._runner([self.executable, str(image_path), "stdout", "--psm", "3", "tsv"])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise OcrError(f"tesseract failed: {exc}") from exc
         if result.returncode != 0:
             raise OcrError(f"tesseract failed: {(result.stderr or '').strip()}")
         return parse_tesseract_tsv(result.stdout or "")
 
+
 PLAIN_TEXT_MAX_HEIGHT_RATIO = 0.08
 PLAIN_TEXT_MIN_CONFIDENCE = 0.5  # Tesseract confidence is 0..1
 
-def is_plain_text(region: TextRegion, image_height: int) -> bool:
+
+def is_plain_text(
+    region: TextRegion,
+    image_height: int,
+    min_confidence: float = PLAIN_TEXT_MIN_CONFIDENCE,
+) -> bool:
     """Small, confident, alphanumeric text that a font can replace.
 
     Large or uncertain lettering is custom art and must keep being traced.
     """
     return (
-        region.confidence >= PLAIN_TEXT_MIN_CONFIDENCE
+        region.confidence >= min_confidence
         and region.height <= max(12, round(image_height * PLAIN_TEXT_MAX_HEIGHT_RATIO))
         and any(character.isalnum() for character in region.text)
     )
-

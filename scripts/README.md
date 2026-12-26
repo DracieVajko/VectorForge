@@ -68,6 +68,7 @@ suite itself.
 |---|---|
 | `setup_dev.py` | One-command cross-platform dev setup: backend venv + locked deps, npm install, native CLI |
 | `package_local.py` | Builds the Windows/macOS/Linux installer for the current host through Tauri |
+| `tools/collect_release.py` | Checks tag, version and installer names, writes `SHA256SUMS` and release notes (CI) |
 | `tools/export_openapi.py` | Writes `apps/desktop/openapi.json` for TypeScript generation |
 | `tools/lock_backend_requirements.py` | Regenerates `backend/requirements.lock` |
 | `tools/smoke_sidecar.py` | Health/auth/reconstruction smoke test for a packaged sidecar (CI) |

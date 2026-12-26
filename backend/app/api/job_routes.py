@@ -24,10 +24,11 @@ from app.jobs.manager import (
 )
 
 
-def _job_out(manager: JobManager, record: JobRecord) -> JobOut:
+def job_out(manager: JobManager, record: JobRecord) -> JobOut:
     data = record.to_dict()
     data.pop("approval_decision", None)
     data["workflow_id"] = str(record.definition.get("id", ""))
+    data["name"] = str(record.definition.get("name", ""))
     data["progress"] = manager.summary(record)["progress"]
     return JobOut(**data)
 
@@ -39,7 +40,7 @@ def register_job_routes(app: FastAPI, manager: JobManager) -> None:
             record = manager.create(request.workflow, request.project_id)
         except JobValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return _job_out(manager, record)
+        return job_out(manager, record)
 
     @app.get("/api/v1/jobs", response_model=JobListResponse)
     def list_jobs() -> JobListResponse:
@@ -51,21 +52,21 @@ def register_job_routes(app: FastAPI, manager: JobManager) -> None:
     @app.get("/api/v1/jobs/{job_id}", response_model=JobOut)
     def get_job(job_id: str) -> JobOut:
         try:
-            return _job_out(manager, manager.get(job_id))
+            return job_out(manager, manager.get(job_id))
         except JobNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/v1/jobs/{job_id}/cancel", response_model=JobOut)
     def cancel_job(job_id: str) -> JobOut:
         try:
-            return _job_out(manager, manager.cancel(job_id))
+            return job_out(manager, manager.cancel(job_id))
         except JobNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/v1/jobs/{job_id}/approve", response_model=JobOut)
     def approve_job(job_id: str, request: JobApproveRequest) -> JobOut:
         try:
-            return _job_out(manager, manager.approve(job_id, request.approve))
+            return job_out(manager, manager.approve(job_id, request.approve))
         except JobNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except JobConflictError as exc:
@@ -74,7 +75,7 @@ def register_job_routes(app: FastAPI, manager: JobManager) -> None:
     @app.post("/api/v1/jobs/{job_id}/resume", response_model=JobOut)
     def resume_job(job_id: str) -> JobOut:
         try:
-            return _job_out(manager, manager.resume(job_id))
+            return job_out(manager, manager.resume(job_id))
         except JobNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except JobConflictError as exc:

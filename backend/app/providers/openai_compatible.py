@@ -14,6 +14,7 @@ import urllib.request
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from app.net import ensure_online
 from app.providers.base import ProviderResponse
 
 
@@ -43,6 +44,7 @@ class UrllibTransport:
         headers: Mapping[str, str],
         body: bytes | None = None,
     ) -> tuple[int, bytes]:
+        ensure_online(url)  # offline mode allows servers on this computer only
         request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
         try:
             # Local or user-configured provider endpoint; the scheme is part

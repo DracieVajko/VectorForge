@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+## [0.2.0]
+
 ### Fixed
 
 - Windows: the sidecar now accepts requests from the packaged window (`http://tauri.localhost`, the Tauri 2 default). It only allowed the `https` origin, so the installed app always showed “Engine offline”.

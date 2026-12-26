@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 
+from app.api.reconstruct_routes import require_ocr
 from app.api.schemas import OcrFontOut, OcrRegionOut, OcrRequest, OcrResponse
 from app.engines.ocr import OcrError, TesseractOcr, is_plain_text
 from app.engines.reconstruct import ReconstructionError, decode_base64_image
 from app.engines.typography import FontRegion, rank_fonts, system_font_paths
 from app.formats.image import ImageError, image_info
 from app.paths import temp_dir as app_temp_dir
+from app.settings import EngineSettings
 
 
 def _normalized(path: Path) -> str:
@@ -45,7 +48,7 @@ def _requested_fonts(requested: list[str]) -> list[str]:
     return selected
 
 
-def register_ocr_routes(app: FastAPI) -> None:
+def register_ocr_routes(app: FastAPI, settings: Callable[[], EngineSettings]) -> None:
     @app.post("/api/v1/ocr", response_model=OcrResponse)
     def recognize_text(payload: OcrRequest) -> OcrResponse:
         """Detect text regions with the local OCR runtime.
@@ -60,12 +63,9 @@ def register_ocr_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         candidates = _requested_fonts(payload.fonts)
 
+        current = settings()
         engine = TesseractOcr()
-        if not engine.is_available():
-            raise HTTPException(
-                status_code=503,
-                detail="OCR runtime (Tesseract) is not installed",
-            )
+        require_ocr(current, engine)
 
         with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
             path = Path(tmpdir) / "input.bin"
@@ -83,7 +83,9 @@ def register_ocr_routes(app: FastAPI) -> None:
 
         output: list[OcrRegionOut] = []
         for region in regions:
-            plain_text = is_plain_text(region, image_height)
+            plain_text = is_plain_text(
+                region, image_height, current.ocr_min_confidence
+            )
             fonts: list[OcrFontOut] = []
             if plain_text and candidates:
                 observed = FontRegion(

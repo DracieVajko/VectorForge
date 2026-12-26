@@ -149,6 +149,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_v1_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_api_v1_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capabilities */
+        get: operations["capabilities_api_v1_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reconstruct": {
         parameters: {
             query?: never;
@@ -160,11 +195,11 @@ export interface paths {
         put?: never;
         /**
          * Reconstruct
-         * @description Image -> vector in one call.
+         * @description Reconstruct editable vector geometry from an image.
          *
-         *     ``mode="mono"`` traces one binary mask (line art, outlines).
-         *     ``mode="color"`` quantizes into palette layers and fills each one, which
-         *     keeps the artwork's colours and produces far fewer, cleaner shapes.
+         *     ``mode="mono"`` traces a single thresholded mask, which suits black
+         *     and white artwork; ``mode="color"`` quantizes the image and traces
+         *     every colour region, which keeps multi-colour logos intact.
          */
         post: operations["reconstruct_api_v1_reconstruct_post"];
         delete?: never;
@@ -191,6 +226,40 @@ export interface paths {
          *     pretending there is no text.
          */
         post: operations["recognize_text_api_v1_ocr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Artwork */
+        post: operations["export_artwork_api_v1_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Artwork Manual */
+        post: operations["artwork_manual_api_v1_manual_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -302,6 +371,41 @@ export interface paths {
         put?: never;
         /** Generate Project Manual */
         post: operations["generate_project_manual_api_v1_projects__project_id__manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Scene */
+        get: operations["open_scene_api_v1_projects__project_id__scene_get"];
+        /** Save Scene */
+        put: operations["save_scene_api_v1_projects__project_id__scene_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Image Job */
+        post: operations["create_image_job_api_v1_jobs_image_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -537,6 +641,33 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ArtworkManualRequest */
+        ArtworkManualRequest: {
+            /** Svg */
+            svg: string;
+            /** Brand Name */
+            brand_name: string;
+            /**
+             * Tagline
+             * @default
+             */
+            tagline: string;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language: "en" | "sk";
+        };
+        /** CapabilitiesResponse */
+        CapabilitiesResponse: {
+            /** Ocr Available */
+            ocr_available: boolean;
+            /** Geometry Core */
+            geometry_core: boolean;
+            /** Data Dir */
+            data_dir: string;
+        };
         /** ColorLayerOut */
         ColorLayerOut: {
             /** Color */
@@ -681,6 +812,47 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * EngineSettings
+         * @description Settings enforced by the sidecar.
+         */
+        EngineSettings: {
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+            /**
+             * Ocr Enabled
+             * @default true
+             */
+            ocr_enabled: boolean;
+            /**
+             * Ocr Min Confidence
+             * @default 0.5
+             */
+            ocr_min_confidence: number;
+            /**
+             * Job Retries
+             * @default 1
+             */
+            job_retries: number;
+            /**
+             * Parallel Jobs
+             * @default 1
+             */
+            parallel_jobs: number;
+            /**
+             * Log Retention Days
+             * @default 30
+             */
+            log_retention_days: number;
+            /**
+             * Request Log
+             * @default false
+             */
+            request_log: boolean;
+        };
         /** EnginesResponse */
         EnginesResponse: {
             /** Engines */
@@ -701,6 +873,26 @@ export interface components {
             formats: components["schemas"]["ExportFormatOut"][];
             /** Profiles */
             profiles: string[];
+        };
+        /** ExportRequest */
+        ExportRequest: {
+            /** Svg */
+            svg: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "svg" | "pdf" | "eps";
+            /**
+             * Profile
+             * @default standard
+             * @enum {string}
+             */
+            profile: "standard" | "flattened" | "blender";
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
         };
         /** GpuInfoOut */
         GpuInfoOut: {
@@ -746,6 +938,23 @@ export interface components {
             service: string;
             /** Version */
             version: string;
+        };
+        /** ImageJobRequest */
+        ImageJobRequest: {
+            /**
+             * Image
+             * @description data:image/png;base64,... or raw base64
+             */
+            image: string;
+            /** Name */
+            name: string;
+            /**
+             * Options
+             * @description fields of ReconstructRequest without the image
+             */
+            options?: {
+                [key: string]: unknown;
+            };
         };
         /** InstalledModelOut */
         InstalledModelOut: {
@@ -826,6 +1035,11 @@ export interface components {
              * @default
              */
             workflow_id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
             /** Status */
             status: string;
             /** Definition */
@@ -885,6 +1099,11 @@ export interface components {
              * @default
              */
             workflow_id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
             /** Status */
             status: string;
             /** Pending Approval */
@@ -1212,6 +1431,15 @@ export interface components {
         /**
          * ReconstructRequest
          * @description Image payload as a data URL or raw base64 string.
+         *
+         *     ``mode="mono"`` (default) accepts the mono options: threshold, invert,
+         *     polygon_max_vertices, fit_curves, bezier_error, fill, fill_color.
+         *     ``mode="color"`` accepts the colour options: colors, min_area_ratio,
+         *     merge_distance, transparent_background, gradients, centerline,
+         *     centerline_max_width, denoise, ocr_text, min_color_share, font_family.
+         *     ``image``, ``max_side``, ``min_area``, ``simplify_tolerance``, ``tolerance``,
+         *     ``corner_threshold`` and ``smoothing`` apply to both. A field from the
+         *     other group is rejected with 422 rather than silently ignored.
          */
         ReconstructRequest: {
             /**
@@ -1248,6 +1476,7 @@ export interface components {
             max_side: number;
             /**
              * Min Area
+             * @description smallest region to keep, in square pixels; color mode uses it only when sent
              * @default 20
              */
             min_area: number;
@@ -1391,6 +1620,12 @@ export interface components {
              * @default
              */
             background: string;
+            /**
+             * Text
+             * @description real <text> elements that replaced lettering
+             * @default
+             */
+            text: string;
         };
         /** ReconstructedShape */
         ReconstructedShape: {
@@ -1419,6 +1654,99 @@ export interface components {
             saved: boolean;
             /** Path */
             path: string;
+        };
+        /** SaveSceneRequest */
+        SaveSceneRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Svg
+             * @description all layers as one SVG document
+             */
+            svg: string;
+            scene: components["schemas"]["Scene"];
+            /**
+             * Source Image
+             * @description data URL; null keeps the picture stored earlier
+             */
+            source_image?: string | null;
+        };
+        /** Scene */
+        Scene: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Layers */
+            layers?: components["schemas"]["SceneLayer"][];
+            /** Notes */
+            notes?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** SceneLayer */
+        SceneLayer: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Method */
+            method: string;
+            /** Points */
+            points: number;
+            /** Svg */
+            svg: string;
+            /**
+             * Visible
+             * @default true
+             */
+            visible: boolean;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /**
+             * Dx
+             * @default 0
+             */
+            dx: number;
+            /**
+             * Dy
+             * @default 0
+             */
+            dy: number;
+            /**
+             * Color
+             * @default
+             */
+            color: string;
+        };
+        /** SceneResponse */
+        SceneResponse: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            scene: components["schemas"]["Scene"];
+            /** Source Image */
+            source_image?: string | null;
+        };
+        /**
+         * StoredSettings
+         * @description The whole settings file. ``revision`` is the time of the last change.
+         */
+        StoredSettings: {
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            engine?: components["schemas"]["EngineSettings"];
+            /** Ui */
+            ui?: {
+                [key: string]: boolean | number | string;
+            };
         };
         /** TrainingRequest */
         TrainingRequest: {
@@ -1706,6 +2034,79 @@ export interface operations {
             };
         };
     };
+    get_settings_api_v1_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredSettings"];
+                };
+            };
+        };
+    };
+    put_settings_api_v1_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoredSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capabilities_api_v1_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilitiesResponse"];
+                };
+            };
+        };
+    };
     reconstruct_api_v1_reconstruct_post: {
         parameters: {
             query?: never;
@@ -1760,6 +2161,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OcrResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_artwork_api_v1_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    artwork_manual_api_v1_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtworkManualRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1924,6 +2387,8 @@ export interface operations {
         parameters: {
             query?: {
                 profile?: string;
+                width?: number | null;
+                height?: number | null;
             };
             header?: never;
             path: {
@@ -2031,6 +2496,105 @@ export interface operations {
                 };
                 content: {
                     "text/html": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_scene_api_v1_projects__project_id__scene_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_scene_api_v1_projects__project_id__scene_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSceneRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_image_job_api_v1_jobs_image_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
             /** @description Validation Error */

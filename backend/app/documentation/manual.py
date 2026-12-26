@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 from dataclasses import dataclass, field
+from typing import Literal
 
 from app.formats.paths import path_numbers
 from app.formats.svg import SvgError, local_name, parse_svg
@@ -59,6 +60,7 @@ class BrandManualInput:
     min_size_mm: float | None = None
     incorrect_usage: tuple[str, ...] = ()
     extra_sections: dict[str, str] = field(default_factory=dict)
+    language: Literal["en", "sk"] = "en"
 
 
 @dataclass(frozen=True)
@@ -171,28 +173,72 @@ def _section(title: str, body: str) -> str:
     return f'<section><h2>{html.escape(title)}</h2>{body}</section>'
 
 
-def _not_provided(what: str) -> str:
-    return (
-        f'<p class="missing">{html.escape(what)} not provided - add it in the manual '
-        "editor. VectorForge does not invent brand information.</p>"
-    )
+# Slovak text for every English string the generator writes itself.
+SLOVAK: dict[str, str] = {
+    "Brand Manual": "Logo manuál",
+    "Logo": "Logo",
+    "Construction grid & clear space": "Konštrukčná mriežka a ochranná zóna",
+    "Logo variations": "Varianty loga",
+    "Color palette": "Farebná paleta",
+    "Typography": "Písmo",
+    "Minimum size": "Najmenšia veľkosť",
+    "Incorrect usage": "Nesprávne použitie",
+    "Construction grid not provided": "Konštrukčnú mriežku sa nedalo vypočítať",
+    "Logo variations not provided": "Varianty loga nie sú zadané",
+    "Color palette not provided": "Farebná paleta nie je zadaná",
+    "Typography not provided": "Písmo nie je zadané",
+    "Minimum size not provided": "Najmenšia veľkosť nie je zadaná",
+    "Incorrect usage rules not provided": "Pravidlá nesprávneho použitia nie sú zadané",
+    "add it to this file before you share it. VectorForge does not invent brand information.": (
+        "doplňte to do tohto súboru, kým ho niekomu pošlete. "
+        "VectorForge si údaje o značke nevymýšľa."
+    ),
+    "Base unit X": "Základná jednotka X",
+    "units": "jednotiek",
+    "logo width": "šírka loga",
+    "height": "výška",
+    "clear space": "ochranná zóna",
+    "Values are computed from the vector geometry.": "Hodnoty sú vypočítané z vektorovej kresby.",
+    "digital": "obrazovka",
+    "print": "tlač",
+}
+
+
+class _Text:
+    """Looks up the generator's own strings in the chosen language."""
+
+    def __init__(self, language: str) -> None:
+        self.language = language
+
+    def __call__(self, english: str) -> str:
+        return SLOVAK[english] if self.language == "sk" else english
+
+    def missing(self, what: str) -> str:
+        advice = self(
+            "add it to this file before you share it. "
+            "VectorForge does not invent brand information."
+        )
+        message = f"{self(f'{what} not provided')} - {advice}"
+        return f'<p class="missing">{html.escape(message)}</p>'
 
 
 def build_manual_html(data: BrandManualInput) -> str:
     """Render a self-contained HTML brand manual from real input data."""
+    text = _Text(data.language)
     bbox = svg_bounding_box(data.logo_svg)
     grid = construction_grid(bbox, data.clear_space_units) if bbox else None
 
     logo_block = f'<div class="logo">{data.logo_svg}</div>'
 
     grid_body = (
-        f"<p>Base unit X = {_fmt(grid.unit)} units · logo width = "
-        f"{_fmt(grid.width_units)}X · height = {_fmt(grid.height_units)}X · "
-        f"clear space = {_fmt(grid.clear_space_units)}X "
-        f"({_fmt(grid.clear_space)} units).</p>"
-        '<p class="note">Values are computed from the approved vector geometry.</p>'
+        f"<p>{text('Base unit X')} = {_fmt(grid.unit)} {text('units')} · "
+        f"{text('logo width')} = {_fmt(grid.width_units)}X · "
+        f"{text('height')} = {_fmt(grid.height_units)}X · "
+        f"{text('clear space')} = {_fmt(grid.clear_space_units)}X "
+        f"({_fmt(grid.clear_space)} {text('units')}).</p>"
+        f'<p class="note">{text("Values are computed from the vector geometry.")}</p>'
         if grid
-        else _not_provided("Construction grid")
+        else text.missing("Construction grid")
     )
 
     variations_body = (
@@ -200,7 +246,7 @@ def build_manual_html(data: BrandManualInput) -> str:
             f'<figure><div class="variation">{v.svg}</div><figcaption>{html.escape(v.name)}</figcaption></figure>'
             for v in data.variations
         )
-        or _not_provided("Logo variations")
+        or text.missing("Logo variations")
     )
 
     palette_body = (
@@ -208,12 +254,12 @@ def build_manual_html(data: BrandManualInput) -> str:
         + "".join(
             f'<div class="swatch"><span class="chip" style="background:{html.escape(s.hex_value)}"></span>'
             f"<strong>{html.escape(s.name)}</strong><code>{html.escape(s.hex_value.upper())}</code>"
-            f'<small>{html.escape(s.role)}{(" · " + html.escape(s.usage)) if s.usage else ""}</small></div>'
+            f'<small>{html.escape(" · ".join(part for part in (s.role, s.usage) if part))}</small></div>'
             for s in data.palette
         )
         + "</div>"
         if data.palette
-        else _not_provided("Color palette")
+        else text.missing("Color palette")
     )
 
     typography_body = (
@@ -224,22 +270,22 @@ def build_manual_html(data: BrandManualInput) -> str:
             f"{' - ' + html.escape(t.usage) if t.usage else ''}</p>"
             for t in data.typography
         )
-        or _not_provided("Typography")
+        or text.missing("Typography")
     )
 
     sizes: list[str] = []
     if data.min_size_px is not None:
-        sizes.append(f"{data.min_size_px} px (digital)")
+        sizes.append(f"{data.min_size_px} px ({text('digital')})")
     if data.min_size_mm is not None:
-        sizes.append(f"{_fmt(data.min_size_mm)} mm (print)")
+        sizes.append(f"{_fmt(data.min_size_mm)} mm ({text('print')})")
     min_size_body = (
-        "<p>" + html.escape(" / ".join(sizes)) + "</p>" if sizes else _not_provided("Minimum size")
+        "<p>" + html.escape(" / ".join(sizes)) + "</p>" if sizes else text.missing("Minimum size")
     )
 
     incorrect_body = (
         "<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in data.incorrect_usage) + "</ul>"
         if data.incorrect_usage
-        else _not_provided("Incorrect usage rules")
+        else text.missing("Incorrect usage rules")
     )
 
     extra_body = "".join(
@@ -249,10 +295,10 @@ def build_manual_html(data: BrandManualInput) -> str:
     tagline = f'<p class="tagline">{html.escape(data.tagline)}</p>' if data.tagline else ""
 
     return f"""<!doctype html>
-<html lang="en">
+<html lang="{data.language}">
 <head>
 <meta charset="utf-8" />
-<title>{html.escape(data.brand_name)} - Brand Manual</title>
+<title>{html.escape(data.brand_name)} - {text("Brand Manual")}</title>
 <style>
   :root {{ color-scheme: light; }}
   body {{ font-family: system-ui, sans-serif; margin: 0; padding: 48px; background: #f7f6f3; color: #191919; }}
@@ -266,9 +312,9 @@ def build_manual_html(data: BrandManualInput) -> str:
   .swatch {{ display: flex; flex-direction: column; gap: 4px; }}
   .chip {{ width: 72px; height: 72px; border-radius: 8px; border: 1px solid #0002; display: block; }}
   code {{ font-size: 13px; }}
-  small {{ color: #777; }}
+  small {{ color: #666; }}
   .missing {{ color: #a15c00; background: #fff7e8; border: 1px dashed #e0b66b; padding: 12px; border-radius: 8px; }}
-  .note {{ color: #777; font-size: 13px; }}
+  .note {{ color: #666; font-size: 13px; }}
   figure {{ margin: 0 0 16px; }}
 </style>
 </head>
@@ -277,13 +323,13 @@ def build_manual_html(data: BrandManualInput) -> str:
   <h1>{html.escape(data.brand_name)}</h1>
   {tagline}
 </header>
-{_section("Logo", logo_block)}
-{_section("Construction grid & clear space", grid_body)}
-{_section("Logo variations", variations_body)}
-{_section("Color palette", palette_body)}
-{_section("Typography", typography_body)}
-{_section("Minimum size", min_size_body)}
-{_section("Incorrect usage", incorrect_body)}
+{_section(text("Logo"), logo_block)}
+{_section(text("Construction grid & clear space"), grid_body)}
+{_section(text("Logo variations"), variations_body)}
+{_section(text("Color palette"), palette_body)}
+{_section(text("Typography"), typography_body)}
+{_section(text("Minimum size"), min_size_body)}
+{_section(text("Incorrect usage"), incorrect_body)}
 {extra_body}
 </body>
 </html>

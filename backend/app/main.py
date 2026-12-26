@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -21,25 +23,37 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.convert_routes import register_convert_routes
 from app.api.dataset_routes import register_dataset_routes
+from app.api.errors import register_error_handler
+from app.api.guards import BodyLimit, LocalRequestGuard
+from app.api.image_jobs import register_image_engine, register_image_jobs
 from app.api.job_routes import register_job_routes
 from app.api.ocr_routes import register_ocr_routes
 from app.api.project_routes import register_project_routes
 from app.api.reconstruct_routes import register_reconstruct_routes
+from app.api.scene_routes import register_scene_routes
+from app.api.settings_routes import register_settings_routes
 from app.api.system_routes import register_system_routes
 from app.config import SidecarConfig
 from app.core.registry import EngineRegistry
 from app.datasets.store import DatasetStore
 from app.engines.builtin import register_builtin_engines
 from app.jobs.manager import JobManager
+from app.logs import configure_logging, prune_logs
 from app.models.catalog import CatalogError, ModelCatalog, load_catalog
 from app.models.manager import ModelManager
+from app.net import set_offline_policy
 from app.projects.store import ProjectStore
 from app.providers.routing import RoutingError, RoutingTable
+from app.settings import SETTINGS_FILE, SettingsStore
+
+logger = logging.getLogger(__name__)
 
 # A base64 image body of 32 MB decodes to at most 24 MB of pixels; larger
 # requests are rejected before base64 decoding or Pillow allocation.
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
+ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 
 def _load_catalog(config: SidecarConfig, warnings: list[str]) -> ModelCatalog:
@@ -80,6 +94,12 @@ def create_app(
         redoc_url=None,
         openapi_url="/openapi.json" if dev_docs else None,
     )
+    data_dir = Path(config.resolved_data_dir)
+    settings = SettingsStore(data_dir / SETTINGS_FILE)
+    set_offline_policy(lambda: settings.engine.offline)
+    configure_logging(data_dir / "logs")
+    prune_logs(data_dir / "logs", settings.engine.log_retention_days)
+
     config_warnings: list[str] = []
     catalog = _load_catalog(config, config_warnings)
     model_manager = ModelManager(config.resolved_models_dir, catalog)
@@ -89,28 +109,37 @@ def create_app(
     # and nothing is stored in a process-global. Tests can pass their own.
     engines = engine_registry or EngineRegistry()
     register_builtin_engines(engines)
+    register_image_engine(engines, config.resolved_jobs_dir, lambda: settings.engine)
     job_manager = JobManager(
         config.resolved_jobs_dir,
         engines.engines(),
-        max_workers=config.job_workers,
+        max_workers=max(config.job_workers, settings.engine.parallel_jobs),
     )
     dataset_store = DatasetStore(config.resolved_datasets_dir)
 
+    def apply_settings() -> None:
+        job_manager.set_max_workers(max(config.job_workers, settings.engine.parallel_jobs))
+        prune_logs(data_dir / "logs", settings.engine.log_retention_days)
+
+    register_error_handler(app)
+    # Innermost guard: an unauthenticated request is refused before its body
+    # is read at all.
+    app.add_middleware(BodyLimit, limit=MAX_REQUEST_BYTES)
+
     @app.middleware("http")
-    async def limit_request_body(request: Request, call_next):
-        # Check the declared size first; also measure the actual body so a
-        # missing or wrong Content-Length cannot bypass the limit.
-        declared = request.headers.get("content-length")
-        if declared:
-            try:
-                declared_size = int(declared)
-            except ValueError:
-                declared_size = None
-            if declared_size is not None and declared_size > MAX_REQUEST_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "request body too large"})
-        if len(await request.body()) > MAX_REQUEST_BYTES:
-            return JSONResponse(status_code=413, content={"detail": "request body too large"})
-        return await call_next(request)
+    async def log_request(request: Request, call_next):
+        """Optional request log: method, path, result and time - no contents."""
+        started = time.perf_counter()
+        response = await call_next(request)
+        if settings.engine.request_log:
+            logger.info(
+                "%s %s -> %d (%.0f ms)",
+                request.method,
+                request.url.path,
+                response.status_code,
+                (time.perf_counter() - started) * 1000,
+            )
+        return response
 
     @app.middleware("http")
     async def require_session_token(request: Request, call_next):
@@ -131,10 +160,16 @@ def create_app(
             ):
                 return JSONResponse(
                     status_code=401,
-                    content={"detail": "invalid or missing session token"},
+                    content={"detail": "invalid or missing session token", "code": "unauthorized"},
                     headers={"WWW-Authenticate": "Bearer"},
                 )
         return await call_next(request)
+
+    app.add_middleware(
+        LocalRequestGuard,
+        hosts=None if config.lan_mode else ALLOWED_HOSTS,
+        origins=frozenset(config.cors_origins),
+    )
 
     # Registered after the auth middleware so CORS is the outermost layer:
     # preflights are handled before auth and even 401 responses carry CORS
@@ -156,9 +191,13 @@ def create_app(
         config_warnings=config_warnings,
         engine_registry=engines,
     )
-    register_reconstruct_routes(app)
-    register_ocr_routes(app)
+    register_settings_routes(app, settings, data_dir, apply_settings)
+    register_reconstruct_routes(app, lambda: settings.engine)
+    register_ocr_routes(app, lambda: settings.engine)
+    register_convert_routes(app)
     register_project_routes(app, project_store)
+    register_scene_routes(app, project_store)
+    register_image_jobs(app, job_manager, lambda: settings.engine)
     register_job_routes(app, job_manager)
     register_dataset_routes(app, dataset_store)
     app.router.on_shutdown.append(job_manager.shutdown)

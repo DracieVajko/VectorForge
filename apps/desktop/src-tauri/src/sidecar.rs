@@ -5,16 +5,13 @@
 //! CLI. Development builds spawn `python -m uvicorn` from the checkout instead.
 //! Either way the sidecar gets a free loopback port and a per-session token,
 //! and is killed when the desktop app exits.
-//!
-//! NOTE: this file cannot be compiled on machines without MSVC build tools
-//! (see docs/superpowers/plans); CI verifies it on GitHub runners.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -31,21 +28,135 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// room than the development uvicorn process.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// Owns the sidecar process. Managed as Tauri state.
-pub struct SidecarHandle {
-    child: Mutex<Option<Child>>,
-    pub port: u16,
-    pub token: String,
+/// What the window may know about the sidecar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Starting,
+    Ready,
+    Failed,
 }
 
-impl SidecarHandle {
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct SidecarInfo {
+    pub status: Phase,
+    pub port: u16,
+    /// Present only while the sidecar answers.
+    pub token: Option<String>,
+}
+
+struct State {
+    child: Option<Child>,
+    phase: Phase,
+    port: u16,
+    token: String,
+    /// Counts starts, so an old waiting thread cannot report on a new process.
+    generation: u64,
+    closed: bool,
+}
+
+/// Owns the sidecar process. Managed as Tauri state.
+pub struct Sidecar {
+    state: Mutex<State>,
+}
+
+impl Sidecar {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(State {
+                child: None,
+                phase: Phase::Starting,
+                port: 0,
+                token: String::new(),
+                generation: 0,
+                closed: false,
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn info(&self) -> SidecarInfo {
+        let mut state = self.lock();
+        if state.phase == Phase::Ready {
+            // Notice a process that ended by itself.
+            let ended = match state.child.as_mut() {
+                Some(child) => !matches!(child.try_wait(), Ok(None)),
+                None => true,
+            };
+            if ended {
+                state.phase = Phase::Failed;
+            }
+        }
+        SidecarInfo {
+            status: state.phase,
+            port: state.port,
+            token: (state.phase == Phase::Ready).then(|| state.token.clone()),
+        }
+    }
+
+    /// Start (or start again) in the background; the window opens at once.
+    pub fn start(self: &Arc<Self>, data_dir: PathBuf) {
+        let generation = {
+            let mut state = self.lock();
+            state.generation += 1;
+            state.phase = Phase::Starting;
+            if let Some(mut old) = state.child.take() {
+                terminate_tree(&mut old);
+            }
+            state.generation
+        };
+        let sidecar = Arc::clone(self);
+        std::thread::spawn(move || {
+            let ready = sidecar.launch(&data_dir, generation);
+            let mut state = sidecar.lock();
+            if state.generation != generation {
+                return;
+            }
+            state.phase = if ready { Phase::Ready } else { Phase::Failed };
+            if !ready {
+                if let Some(mut child) = state.child.take() {
+                    terminate_tree(&mut child);
+                }
+            }
+        });
+    }
+
+    fn launch(&self, data_dir: &Path, generation: u64) -> bool {
+        let Some((child, port, token)) = spawn_sidecar(data_dir) else {
+            return false;
+        };
+        {
+            let mut state = self.lock();
+            if state.closed || state.generation != generation {
+                let mut child = child;
+                terminate_tree(&mut child);
+                return false;
+            }
+            state.child = Some(child);
+            state.port = port;
+            state.token = token;
+        }
+        wait_for_health(port, STARTUP_TIMEOUT, || {
+            let mut state = self.lock();
+            state.generation == generation
+                && state
+                    .child
+                    .as_mut()
+                    .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+        })
+    }
+
     /// Terminate the whole sidecar process tree and reap it.
     pub fn shutdown(&self) {
-        let mut guard = self
-            .child
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(mut child) = guard.take() {
+        let mut state = self.lock();
+        state.closed = true;
+        state.phase = Phase::Failed;
+        if let Some(mut child) = state.child.take() {
             terminate_tree(&mut child);
         }
     }
@@ -152,17 +263,19 @@ fn read_health_response(stream: &mut impl Read, deadline: Instant) -> Vec<u8> {
 }
 
 /// Wait for a real `/health` answer, not just an open TCP port.
-fn wait_for_health(port: u16, timeout: Duration) -> bool {
+///
+/// Gives up early when `alive` says that the process has ended.
+fn wait_for_health(port: u16, timeout: Duration, mut alive: impl FnMut() -> bool) -> bool {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && alive() {
         if let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
             let request = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-            if stream.write_all(request).is_ok() {
-                if health_response_is_ok(&read_health_response(&mut stream, deadline)) {
-                    return true;
-                }
+            if stream.write_all(request).is_ok()
+                && health_response_is_ok(&read_health_response(&mut stream, deadline))
+            {
+                return true;
             }
         }
         std::thread::sleep(Duration::from_millis(150));
@@ -170,17 +283,20 @@ fn wait_for_health(port: u16, timeout: Duration) -> bool {
     false
 }
 
-/// Sidecar diagnostics go to one append-only file under the app data directory.
-fn sidecar_log() -> Option<std::fs::File> {
-    let base = std::env::var_os("VECTORFORGE_USER_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let logs = base.join("logs");
+/// Output of the sidecar process. A file above the limit becomes `.old`, which
+/// the sidecar deletes together with other old logs.
+fn sidecar_log(data_dir: &Path) -> Option<std::fs::File> {
+    const LIMIT: u64 = 1024 * 1024;
+    let logs = data_dir.join("logs");
     std::fs::create_dir_all(&logs).ok()?;
+    let current = logs.join("sidecar.log");
+    if std::fs::metadata(&current).is_ok_and(|file| file.len() > LIMIT) {
+        let _ = std::fs::rename(&current, logs.join("sidecar.log.old"));
+    }
     OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs.join("sidecar.log"))
+        .open(current)
         .ok()
 }
 
@@ -227,48 +343,41 @@ fn sidecar_command(port_arg: &str) -> Option<Command> {
     Some(command)
 }
 
-/// Start the sidecar. Returns `None` when neither the bundled executable nor a
-/// Python backend is available; the UI then runs in offline mode instead of
-/// crashing.
-pub fn start_sidecar(data_dir: Option<&Path>) -> Option<SidecarHandle> {
-    if let Some(directory) = data_dir {
-        let _ = std::fs::create_dir_all(directory);
-        // The Python sidecar resolves all of its paths from this same root.
-        std::env::set_var("VECTORFORGE_USER_DATA_DIR", directory);
+/// Programs started from an AppImage must not load the libraries packed in it.
+pub fn without_bundled_libraries(command: &mut Command) {
+    if std::env::var_os("APPIMAGE").is_some() {
+        command.env_remove("LD_LIBRARY_PATH");
     }
+}
+
+/// Spawn the sidecar on a free loopback port with a fresh token. `None` when
+/// neither the bundled executable nor a Python backend can be started.
+fn spawn_sidecar(data_dir: &Path) -> Option<(Child, u16, String)> {
+    let _ = std::fs::create_dir_all(data_dir);
     let port = free_port().ok()?;
     let token = session_token()?;
     let port_arg = port.to_string();
 
     let mut command = sidecar_command(&port_arg)?;
     command
+        // The Python sidecar resolves all of its paths from this same root.
+        .env("VECTORFORGE_USER_DATA_DIR", data_dir)
         .env("VECTORFORGE_HOST", "127.0.0.1")
         .env("VECTORFORGE_PORT", &port_arg)
-        .env("VECTORFORGE_SESSION_TOKEN", &token);
-    match sidecar_log() {
-        Some(file) => {
-            command.stdout(Stdio::from(file));
-            if let Some(error_file) = sidecar_log() {
-                command.stderr(Stdio::from(error_file));
-            }
-        }
-        None => {
-            command.stdout(Stdio::null()).stderr(Stdio::null());
-        }
-    }
-    configure_child(&mut command);
-    let child = command.spawn().ok()?;
-
-    let handle = SidecarHandle {
-        child: Mutex::new(Some(child)),
-        port,
-        token,
+        .env("VECTORFORGE_SESSION_TOKEN", &token)
+        .stdin(Stdio::null());
+    without_bundled_libraries(&mut command);
+    match sidecar_log(data_dir).and_then(|file| Some((file.try_clone().ok()?, file))) {
+        Some((output, errors)) => command.stdout(output).stderr(errors),
+        None => command.stdout(Stdio::null()).stderr(Stdio::null()),
     };
-    if wait_for_health(port, STARTUP_TIMEOUT) {
-        Some(handle)
-    } else {
-        handle.shutdown();
-        None
+    configure_child(&mut command);
+    match command.spawn() {
+        Ok(child) => Some((child, port, token)),
+        Err(error) => {
+            eprintln!("VectorForge: the engine could not be started: {error}");
+            None
+        }
     }
 }
 
@@ -293,8 +402,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             let _ = stream.write_all(b"{\"status\":\"ok\"}");
         });
-        assert!(wait_for_health(port, Duration::from_secs(3)));
+        assert!(wait_for_health(port, Duration::from_secs(3), || true));
         server.join().expect("server");
+    }
+
+    #[test]
+    fn health_probe_stops_when_the_process_ends() {
+        let started = std::time::Instant::now();
+        assert!(!wait_for_health(1, Duration::from_secs(30), || false));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn token_is_not_handed_out_before_the_sidecar_answers() {
+        let info = super::Sidecar::new().info();
+        assert_eq!(info.status, super::Phase::Starting);
+        assert!(info.token.is_none());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-﻿"""Image -> vector reconstruction service.
+"""Image -> vector reconstruction service.
 
 Wraps the raster import, contour extraction and native geometry core into one
 call used by the HTTP API and the desktop UI.
@@ -208,7 +208,7 @@ def reconstruct_base64(
 
 
 def _text_replacements(
-    path: Path, font_family: str | None = None
+    path: Path, font_family: str | None = None, min_confidence: float = 0.5
 ) -> tuple[list[tuple[int, int, int, int]], str]:
     """Find small ordinary text and turn it into real font elements.
 
@@ -220,7 +220,7 @@ def _text_replacements(
     """
     from xml.sax.saxutils import escape
 
-    from app.engines.ocr import TesseractOcr, is_plain_text
+    from app.engines.ocr import OcrError, TesseractOcr, is_plain_text
     from app.engines.typography import (
         FontRegion,
         font_style_attributes,
@@ -231,7 +231,10 @@ def _text_replacements(
     engine = TesseractOcr()
     if not engine.is_available():
         return [], ""
-    regions = engine.recognize(path)
+    try:
+        regions = engine.recognize(path)
+    except OcrError as exc:
+        raise ReconstructionError(f"text recognition: {exc}") from exc
     fonts = system_font_paths()
     if not fonts and not font_family:
         return [], ""
@@ -264,7 +267,7 @@ def _text_replacements(
         return False
 
     for region, crop in zip(regions, crops, strict=False):
-        if not is_plain_text(region, image_height):
+        if not is_plain_text(region, image_height, min_confidence):
             continue
         if in_curved_box(region):
             continue
@@ -294,6 +297,7 @@ def reconstruct_color_bytes(
     smoothing: float | None = None,
     ocr_text: bool = False,
     font_family: str | None = None,
+    ocr_min_confidence: float = 0.5,
 ) -> ColorTraceResult:
     """Colour-aware reconstruction from raw bytes."""
     if not data:
@@ -336,7 +340,7 @@ def reconstruct_color_bytes(
                 message = "the uploaded file is not a readable PNG, JPEG or WEBP image"
             raise ReconstructionError(message) from exc
         erase_regions, text_markup = (
-            _text_replacements(path, font_family) if ocr_text else ([], "")
+            _text_replacements(path, font_family, ocr_min_confidence) if ocr_text else ([], "")
         )
         config = replace(
             config, erase_regions=tuple(erase_regions), text_markup=text_markup

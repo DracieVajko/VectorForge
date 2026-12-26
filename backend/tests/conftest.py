@@ -7,7 +7,15 @@ instead of four copied skipif expressions and inline pytest.skip calls.
 
 from __future__ import annotations
 
+import os
+import tempfile
+
 import pytest
+
+# Tests must never read or write the settings, logs and projects of the person
+# who runs them. Set before the application is imported.
+_DATA_DIR = tempfile.TemporaryDirectory(prefix="vectorforge-tests-", ignore_cleanup_errors=True)
+os.environ["VECTORFORGE_USER_DATA_DIR"] = _DATA_DIR.name
 
 from app.engines.vectorize import find_cli_executable
 

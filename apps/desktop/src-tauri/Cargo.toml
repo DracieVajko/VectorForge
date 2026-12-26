@@ -1,6 +1,6 @@
 [package]
 name = "vectorforge-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "VectorForge desktop shell (Tauri 2)"
 edition = "2021"
 rust-version = "1.92"
@@ -17,6 +17,10 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
+sha2 = "0.10"
+base64 = "0.22"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

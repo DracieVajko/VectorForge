@@ -42,8 +42,8 @@ class ModelFile:
             or "\\" in self.path
         ):
             raise CatalogError(f"unsafe model file path: {self.path!r}")
-        if not self.url.startswith(("https://", "http://")):
-            raise CatalogError(f"model file URL must be http(s): {self.url!r}")
+        if not self.url.startswith("https://"):
+            raise CatalogError(f"model file URL must be https: {self.url!r}")
         if len(self.sha256) != 64 or not set(self.sha256.lower()) <= _HEX:
             raise CatalogError(f"invalid sha256 for model file {self.path!r}")
         if self.size_bytes <= 0:
@@ -97,8 +97,8 @@ class ModelManifest:
                 raise CatalogError(f"invalid sha256 for model {self.id!r}")
             if self.size_bytes <= 0:
                 raise CatalogError(f"size_bytes must be positive for model {self.id!r}")
-            if not self.source_url.startswith(("https://", "http://")):
-                raise CatalogError(f"source_url must be http(s) for model {self.id!r}")
+            if not self.source_url.startswith("https://"):
+                raise CatalogError(f"source_url must be https for model {self.id!r}")
         if self.min_ram_gb < 0 or self.min_vram_gb < 0:
             raise CatalogError(f"hardware requirements must not be negative for {self.id!r}")
 

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 
 from app import __version__
+from app.api.errors import ApiError
 from app.api.schemas import (
     EngineInfo,
     EnginesResponse,
@@ -25,7 +26,7 @@ from app.core.registry import EngineRegistry
 from app.core.workflow import WorkflowValidationError, parse_workflow
 from app.models.catalog import ModelCatalog
 from app.models.hardware import compatible_models, detect_hardware
-from app.models.manager import ModelError, ModelManager, ModelNotFoundError
+from app.models.manager import ModelError, ModelManager, ModelNotFoundError, ModelOfflineError
 from app.providers.routing import RoutingTable
 
 
@@ -101,8 +102,10 @@ def register_system_routes(
             installed = model_manager.install(model_id)
         except ModelNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ModelOfflineError as exc:
+            raise ApiError(403, "offline_mode", str(exc)) from exc
         except ModelError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise ApiError(422, "download_failed", str(exc)) from exc
         return {
             "id": installed.id,
             "path": str(installed.path),

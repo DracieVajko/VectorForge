@@ -120,6 +120,15 @@ class ProjectStore:
         except DocumentError as exc:
             raise ProjectStorageError(f"project {project_id!r} is malformed: {exc}") from exc
 
+    def assets(self, project_id: str) -> dict[str, bytes]:
+        """Extra files stored in the archive; empty for a new or damaged one."""
+        path = self._path(project_id)
+        try:
+            return dict(read_vfd(path).assets) if path.exists() else {}
+        except VfdError as exc:
+            logger.warning("assets of project %s are unreadable: %s", project_id, exc)
+            return {}
+
     def list(self) -> list[ProjectInfo]:
         if not self.workspace_dir.exists():
             return []

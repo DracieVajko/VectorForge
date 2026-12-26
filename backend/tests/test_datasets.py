@@ -130,7 +130,8 @@ def make_client(tmp_path: Path) -> TestClient:
                 projects_dir=str(tmp_path / "projects"),
                 models_dir=str(tmp_path / "models"),
             )
-        )
+        ),
+        base_url="http://127.0.0.1",
     )
 
 

@@ -24,6 +24,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from app.version import __version__
+
 VFD_FORMAT = "vectorforge"
 FORMAT_VERSION = "0.1.0"
 MANIFEST_NAME = "manifest.json"
@@ -120,7 +122,7 @@ def write_vfd(
     project: Mapping[str, Any],
     assets: Mapping[str, bytes] | None = None,
     *,
-    application_version: str = "0.1.0",
+    application_version: str = __version__,
     project_id: str | None = None,
     created_at: str | None = None,
     default_revision: str = "0001",

@@ -212,6 +212,30 @@ class JobRecord:
         )
 
 
+class WorkerSlots:
+    """A semaphore whose size can change while jobs are waiting."""
+
+    def __init__(self, size: int) -> None:
+        self._size = size
+        self._busy = 0
+        self._changed = threading.Condition()
+
+    def resize(self, size: int) -> None:
+        with self._changed:
+            self._size = max(1, size)
+            self._changed.notify_all()
+
+    def __enter__(self) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: self._busy < self._size)
+            self._busy += 1
+
+    def __exit__(self, *_exc: object) -> None:
+        with self._changed:
+            self._busy -= 1
+            self._changed.notify_all()
+
+
 class JobManager:
     """Create, run, persist and resume workflow jobs."""
 
@@ -232,7 +256,7 @@ class JobManager:
         self._threads: dict[str, threading.Thread] = {}
         self._restart: set[str] = set()
         self._lock = threading.RLock()
-        self._slots = threading.BoundedSemaphore(max_workers)
+        self._slots = WorkerSlots(max_workers)
         self.load_warnings: list[str] = []
         self._load()
 
@@ -283,7 +307,13 @@ class JobManager:
 
     # -- public API ------------------------------------------------------
 
-    def create(self, definition_data: Mapping[str, Any], project_id: str = "project") -> JobRecord:
+    def create(
+        self,
+        definition_data: Mapping[str, Any],
+        project_id: str = "project",
+        files: Mapping[str, bytes] | None = None,
+    ) -> JobRecord:
+        """Create and start a job; ``files`` are stored in its folder first."""
         if not isinstance(definition_data, Mapping):
             raise JobValidationError("workflow definition must be an object")
         if not isinstance(project_id, str) or not project_id or len(project_id) > 200:
@@ -308,8 +338,10 @@ class JobManager:
             nodes={node.id: _new_node_state() for node in definition.nodes},
         )
         with self._lock:
-            self._records[job_id] = record
             self._persist(record)
+            for name, data in (files or {}).items():
+                (self._dir(job_id) / name).write_bytes(data)
+            self._records[job_id] = record
             self._append_event(
                 record,
                 {
@@ -320,6 +352,10 @@ class JobManager:
             )
             self._spawn(record)
             return copy.deepcopy(record)
+
+    def set_max_workers(self, count: int) -> None:
+        """How many jobs may run at the same time; waiting jobs start at once."""
+        self._slots.resize(count)
 
     def _workflow_engine(self, engine_id: str) -> Engine | None:
         return self._workflow._engines.get(engine_id)
@@ -351,6 +387,7 @@ class JobManager:
             "id": record.id,
             "project_id": record.project_id,
             "workflow_id": str(record.definition.get("id", "")),
+            "name": str(record.definition.get("name", "")),
             "status": record.status.value,
             "pending_approval": record.pending_approval,
             "error": record.error,

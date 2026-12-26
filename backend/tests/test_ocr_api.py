@@ -61,7 +61,7 @@ def client(tmp_path: Path) -> TestClient:
             models_dir=str(tmp_path / "models"),
         )
     )
-    return TestClient(app)
+    return TestClient(app, base_url="http://127.0.0.1")
 
 
 class FakeOcr:

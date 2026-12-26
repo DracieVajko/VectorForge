@@ -358,7 +358,9 @@ def main() -> None:
 
 
     def api_client(**kw) -> TestClient:
-        return TestClient(create_app(SidecarConfig(session_token=TOKEN, **kw)))
+        return TestClient(
+            create_app(SidecarConfig(session_token=TOKEN, **kw)), base_url="http://127.0.0.1"
+        )
 
 
     def invalid_json_body() -> None:

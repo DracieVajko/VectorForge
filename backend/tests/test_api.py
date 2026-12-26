@@ -16,7 +16,8 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 def make_client(**config_overrides) -> TestClient:
-    return TestClient(create_app(SidecarConfig(session_token=TOKEN, **config_overrides)))
+    app = create_app(SidecarConfig(session_token=TOKEN, **config_overrides))
+    return TestClient(app, base_url="http://127.0.0.1")
 
 
 class TestAuth:
@@ -136,7 +137,7 @@ class TestAuth:
                 "path": "/api/v1/engines",
                 "raw_path": b"/api/v1/engines",
                 "query_string": b"",
-                "headers": [(b"authorization", "Bearer café".encode("latin-1"))],
+                "headers": [(b"host", b"127.0.0.1"), (b"authorization", "Bearer café".encode("latin-1"))],
                 "client": ("127.0.0.1", 12345),
                 "server": ("127.0.0.1", 8765),
                 "root_path": "",

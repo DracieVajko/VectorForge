@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.models.catalog import ModelCatalog
+from app.net import NetworkError, OfflineModeError, open_download
 
 INDEX_NAME = "index.json"
 MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -31,6 +32,8 @@ def _safe_model_id(model_id: str) -> str:
     if not MODEL_ID_PATTERN.match(model_id) or ".." in model_id:
         raise ModelError(f"invalid model id: {model_id!r}")
     return model_id
+
+
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -44,6 +47,10 @@ class ModelNotFoundError(ModelError):
 
 class ChecksumError(ModelError):
     """Downloaded content does not match the manifest hash."""
+
+
+class ModelOfflineError(ModelError):
+    """Offline mode forbids the download."""
 
 
 class Fetcher(Protocol):
@@ -68,14 +75,14 @@ class UrlFetcher:
         offset: int = 0,
         on_chunk: Callable[[int], None] | None = None,
     ) -> int:
-        request = urllib.request.Request(url)
+        request = urllib.request.Request(url, headers={"User-Agent": "VectorForge"})
         if offset:
             request.add_header("Range", f"bytes={offset}-")
         written = 0
         try:
             with (
-                # http(s) only: source_url is validated by the manifest.
-                urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
+                # Public HTTPS hosts only, also after redirects (app/net.py).
+                open_download(request, timeout=60) as response,
                 open(destination, "ab") as out,
             ):
                 if offset:
@@ -98,6 +105,10 @@ class UrlFetcher:
             raise ModelError(
                 f"download failed for {url!r}: HTTP {exc.code} {exc.reason}"
             ) from exc
+        except OfflineModeError as exc:
+            raise ModelOfflineError(str(exc)) from exc
+        except NetworkError as exc:
+            raise ModelError(f"download refused: {exc}") from exc
         except (OSError, urllib.error.URLError) as exc:
             raise ModelError(f"download failed for {url!r}: {exc}") from exc
         return written
@@ -244,7 +255,15 @@ class ModelManager:
                 partial_path.unlink()
                 offset = 0
 
-            def chunk_progress(written: int, _offset: int = offset, _before: int = written_before) -> None:
+            def chunk_progress(
+                written: int,
+                _offset: int = offset,
+                _before: int = written_before,
+                _limit: int = item.size_bytes,
+            ) -> None:
+                if _offset + written > _limit:
+                    # A server that keeps sending must not fill the disk.
+                    raise ModelError(f"server sent more than the {_limit} bytes in the catalog")
                 if on_progress:
                     on_progress(_before + _offset + written, total_bytes)
 
@@ -300,12 +319,17 @@ class ModelManager:
         if record is None:
             raise ModelNotFoundError(model_id)
         files = record.get("files") or [record]
+        root = self.models_dir.resolve()
         for item in files:
-            path = Path(item["path"])
+            path = Path(item["path"]).resolve()
+            if not path.is_relative_to(root):
+                # The index is a plain file; never delete what it points to
+                # outside the models folder.
+                raise ModelError(f"model index points outside the models folder: {path}")
             if path.exists():
                 path.unlink()
             parent = path.parent
-            while parent != self.models_dir and parent.exists() and not any(parent.iterdir()):
+            while parent != root and parent.exists() and not any(parent.iterdir()):
                 parent.rmdir()
                 parent = parent.parent
         self._save_index(index)

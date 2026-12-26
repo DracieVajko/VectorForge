@@ -62,6 +62,8 @@ class ColorTraceResult:
     layers: list[ColorLayer] = field(default_factory=list)
     total_shapes: int = 0
     background: str = ""
+    # Real ``<text>`` elements that replaced erased lettering.
+    text_markup: str = ""
 
 
 @dataclass(frozen=True)
@@ -1815,6 +1817,7 @@ def trace_colors(
                             + f"<defs>{gradient_defs}</defs>"
                             + f'<path d="{merged_union}" fill="{gradient_fill}" '
                             f'fill-rule="evenodd" />'
+                            + text_markup
                             + "</svg>"
                         )
                         return ColorTraceResult(
@@ -1822,6 +1825,7 @@ def trace_colors(
                             width=original_width,
                             height=original_height,
                             background=background_markup,
+                            text_markup=text_markup,
                             layers=[
                                 ColorLayer(
                                     color=_hex(average),
@@ -2035,4 +2039,5 @@ def trace_colors(
         layers=gradient_layers + overlap_layers + centerline_layers + layers,
         total_shapes=gradient_shapes + overlap_shapes + centerline_shapes + total_shapes,
         background=background_markup,
+        text_markup=text_markup,
     )

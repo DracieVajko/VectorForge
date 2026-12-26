@@ -11,10 +11,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app import __version__
 from app.core.engine import EngineContext, EngineResult
 from app.core.registry import EngineMetadata, EngineRegistry
 
-VERSION = "0.1.0"
+VERSION = __version__
 
 
 class _PathEngine:
@@ -35,7 +36,11 @@ class _PathEngine:
         return None
 
     def _path(self, context: EngineContext) -> Path:
-        raw = context.inputs.get("image_path")
+        # Upstream workflow nodes arrive as results; a direct call passes a path.
+        raw: Any = context.inputs.get("image_path")
+        for upstream in context.inputs.values():
+            if isinstance(upstream, EngineResult) and "image_path" in upstream.output:
+                raw = upstream.output["image_path"]
         if not isinstance(raw, str) or not Path(raw).is_file():
             raise ValueError("engine input 'image_path' must be an existing file")
         return Path(raw)

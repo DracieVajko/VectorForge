@@ -100,14 +100,13 @@ class TestUrlFetcher:
             return False
 
     def test_resume_appends_when_the_server_honours_the_range(self, tmp_path, monkeypatch) -> None:
-        import urllib.request
-
+        from app.models import manager as module
         from app.models.manager import UrlFetcher
 
         destination = tmp_path / "model.bin.part"
         destination.write_bytes(b"0123")
         response = self._Response(206, b"4567", "bytes 4-7/8")
-        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+        monkeypatch.setattr(module, "open_download", lambda request, timeout: response)
 
         written = UrlFetcher().fetch("https://models.example/m.bin", destination, offset=4)
 
@@ -117,14 +116,13 @@ class TestUrlFetcher:
     def test_resume_is_refused_when_the_server_ignores_the_range(
         self, tmp_path, monkeypatch
     ) -> None:
-        import urllib.request
-
+        from app.models import manager as module
         from app.models.manager import ModelError, UrlFetcher
 
         destination = tmp_path / "model.bin.part"
         destination.write_bytes(b"0123")
         response = self._Response(200, b"01234567")
-        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+        monkeypatch.setattr(module, "open_download", lambda request, timeout: response)
 
         with pytest.raises(ModelError, match="resume range"):
             UrlFetcher().fetch("https://models.example/m.bin", destination, offset=4)
@@ -134,25 +132,24 @@ class TestUrlFetcher:
         self, tmp_path, monkeypatch
     ) -> None:
         import urllib.error
-        import urllib.request
 
+        from app.models import manager as module
         from app.models.manager import ModelError, UrlFetcher
 
         def offline(request, timeout):
             raise urllib.error.URLError("network unreachable")
 
-        monkeypatch.setattr(urllib.request, "urlopen", offline)
+        monkeypatch.setattr(module, "open_download", offline)
         destination = tmp_path / "model.bin.part"
         with pytest.raises(ModelError, match="download failed.*network unreachable"):
             UrlFetcher().fetch("https://models.example/m.bin", destination)
 
     def test_disk_failure_is_reported_as_model_error(self, tmp_path, monkeypatch) -> None:
-        import urllib.request
-
+        from app.models import manager as module
         from app.models.manager import ModelError, UrlFetcher
 
         response = self._Response(200, b"payload")
-        monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: response)
+        monkeypatch.setattr(module, "open_download", lambda request, timeout: response)
         # A directory cannot be opened for appending: must become ModelError.
         destination = tmp_path / "not-a-file"
         destination.mkdir()

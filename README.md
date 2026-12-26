@@ -41,10 +41,10 @@ empty, the first version has not been published yet.
 
 | Computer | File |
 |---|---|
-| Windows 10 or 11 | `VectorForge_0.2.0_x64-setup.exe` |
-| Mac with an M1 or newer chip | `VectorForge_0.2.0_aarch64.dmg` |
-| Mac with an Intel chip | `VectorForge_0.2.0_x64.dmg` |
-| Linux | `VectorForge_0.2.0_amd64.AppImage`, or the `.deb` / `.rpm` package |
+| Windows 10 or 11 | `VectorForge_0.2.1_x64-setup.exe` |
+| Mac with an M1 or newer chip | `VectorForge_0.2.1_aarch64.dmg` |
+| Mac with an Intel chip | `VectorForge_0.2.1_x64.dmg` |
+| Linux | `VectorForge_0.2.1_amd64.AppImage`, or the `.deb` / `.rpm` package |
 
 The app is not signed with a paid certificate, so the system warns you the
 first time:
@@ -121,8 +121,8 @@ python scripts/debug_all.py                     # everything, about 6 minutes
 ./scripts/testing-suite-on-demand.sh all        # real browser, accessibility, HTTP security
 ```
 
-On 26 December 2026: 679 backend tests, 125 interface tests, 20 shell tests
-and 74 geometry tests passed.
+On 26 December 2026: 693 backend tests, 125 interface tests, 20 shell tests
+and 77 geometry tests passed.
 
 ### How the drawing is made
 
@@ -168,8 +168,7 @@ against vtracer are in [`docs/ENGINE_COMPARISON.md`](docs/ENGINE_COMPARISON.md).
 
 ### Known limits
 
-- Two neighbouring colour fills can show a hairline seam at some zoom levels.
-- Very similar dark shades can be merged into one layer.
+- Shades that differ by fewer than ten of 255 brightness levels become one layer.
 - A picture is traced at 2048 px at most.
 
 The images in `testdata/samples` are AI-generated and show nothing real.

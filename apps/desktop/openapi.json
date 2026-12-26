@@ -3,7 +3,7 @@
   "info": {
     "title": "VectorForge Sidecar",
     "description": "Local orchestration API for VectorForge engines and providers.",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "paths": {
     "/health": {

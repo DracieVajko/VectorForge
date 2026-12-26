@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Fixed
+
+- No more thin light lines between neighbouring colours. Every colour now
+  continues a little under the ones above it, in SVG, PDF and EPS and with a
+  transparent background; the outer shape stays the same.
+- Similar dark shades stay separate layers instead of becoming one, also when
+  the background is dark.
+- Edges follow the picture more closely: long arcs are no longer replaced by a
+  few straight lines, and soft edges do not leave specks of a third colour.
+
 ## [0.2.0]
 
 ### New

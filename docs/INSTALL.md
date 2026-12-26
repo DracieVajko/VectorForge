@@ -5,10 +5,10 @@ Files are on the
 
 | System | Recommended file | Also available |
 |---|---|---|
-| Windows 10/11 x64 | `VectorForge_0.2.0_x64-setup.exe` | `VectorForge_0.2.0_x64_en-US.msi` |
-| macOS 11+ Apple Silicon (M1 and newer) | `VectorForge_0.2.0_aarch64.dmg` | |
-| macOS 11+ Intel | `VectorForge_0.2.0_x64.dmg` | |
-| Linux x64 | `VectorForge_0.2.0_amd64.AppImage` | `.deb`, `.rpm` |
+| Windows 10/11 x64 | `VectorForge_0.2.1_x64-setup.exe` | `VectorForge_0.2.1_x64_en-US.msi` |
+| macOS 11+ Apple Silicon (M1 and newer) | `VectorForge_0.2.1_aarch64.dmg` | |
+| macOS 11+ Intel | `VectorForge_0.2.1_x64.dmg` | |
+| Linux x64 | `VectorForge_0.2.1_amd64.AppImage` | `.deb`, `.rpm` |
 
 You do not need Python, Node.js or Rust. The files are not signed with a paid
 certificate, so Windows and macOS warn before the first start. To check a file,
@@ -17,7 +17,7 @@ compare its SHA-256 with `SHA256SUMS` on the same page
 
 ## Windows
 
-1. Run `VectorForge_0.2.0_x64-setup.exe`. It installs for your account only and
+1. Run `VectorForge_0.2.1_x64-setup.exe`. It installs for your account only and
    needs no administrator rights.
 2. If a blue SmartScreen window appears, choose *More info → Run anyway*.
 3. Type **VectorForge** in the Start menu.
@@ -45,14 +45,14 @@ The files are built on Ubuntu 22.04 and need the same or a newer system.
 
 ```bash
 # AppImage
-chmod +x VectorForge_0.2.0_amd64.AppImage
-./VectorForge_0.2.0_amd64.AppImage
+chmod +x VectorForge_0.2.1_amd64.AppImage
+./VectorForge_0.2.1_amd64.AppImage
 
 # Debian, Ubuntu
-sudo apt install ./VectorForge_0.2.0_amd64.deb
+sudo apt install ./VectorForge_0.2.1_amd64.deb
 
 # Fedora
-sudo dnf install ./VectorForge-0.2.0-1.x86_64.rpm
+sudo dnf install ./VectorForge-0.2.1-1.x86_64.rpm
 ```
 
 If the AppImage does not start, install WebKitGTK 4.1

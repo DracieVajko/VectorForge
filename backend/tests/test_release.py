@@ -63,3 +63,11 @@ def test_update_check_downloads_a_file_that_is_released() -> None:
     assert template
     name = template.group(1).replace("{version}", __version__)
     assert name in release.installer_names(__version__)
+
+
+def test_ci_uploads_only_our_installers() -> None:
+    """Tauri keeps its own ``linuxdeploy*.AppImage`` tools beside the bundles."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    uploaded = re.findall(r"release/bundle/(\S+\.(?:exe|msi|dmg|AppImage|deb|rpm))$", workflow, re.M)
+    assert len(uploaded) == len(release.SUFFIXES)
+    assert all(pattern.startswith("*/VectorForge*.") for pattern in uploaded)

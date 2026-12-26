@@ -221,12 +221,12 @@ jobs:
         with:
           name: vectorforge-${{ matrix.artifact }}
           path: |
-            apps/desktop/src-tauri/target/release/bundle/**/*.exe
-            apps/desktop/src-tauri/target/release/bundle/**/*.msi
-            apps/desktop/src-tauri/target/release/bundle/**/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
-            apps/desktop/src-tauri/target/release/bundle/**/*.deb
-            apps/desktop/src-tauri/target/release/bundle/**/*.rpm
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.exe
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.msi
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.dmg
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.deb
+            apps/desktop/src-tauri/target/release/bundle/*/VectorForge*.rpm
           if-no-files-found: error
       - name: Verify no model weights are bundled
         shell: bash

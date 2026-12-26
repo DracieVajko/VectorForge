@@ -68,7 +68,7 @@ pub mod simplify;
 pub mod symmetry;
 pub use bezier::{
     dense_corner_indices, fit_bezier, fit_bezier_with_corner_indices, fit_bezier_with_corners,
-    CubicBezier,
+    fit_closed_contour, CubicBezier,
 };
 pub use constraints::{solve, Constraint, SolveReport};
 pub use ellipse::{ellipse_rms_error, fit_ellipse, Ellipse};

@@ -187,6 +187,18 @@ fn max_error(points: &[Point], curve: &CubicBezier, u: &[f64]) -> (f64, usize) {
 
 const MAX_DEPTH: usize = 24;
 
+/// Deviation from a straight line, in pixels, that tracing alone can cause.
+const ARC_NOISE: f64 = 0.5;
+
+/// Distance of the points a closed contour is fitted to, in pixels.
+const RING_STEP: f64 = 0.75;
+
+/// Newton steps before a run is split.
+const REFINEMENTS: usize = 6;
+
+/// Points of a dense contour between which a direction is measured.
+const TANGENT_REACH: usize = 8;
+
 /// Maximum perpendicular distance of the points from the chord.
 fn chord_deviation(points: &[Point]) -> f64 {
     let p0 = points[0];
@@ -195,7 +207,8 @@ fn chord_deviation(points: &[Point]) -> f64 {
     let dy = p3.y - p0.y;
     let length = (dx * dx + dy * dy).sqrt();
     if length < 1e-9 {
-        return 0.0;
+        // A run that returns to its start is a loop, not a straight line.
+        return points.iter().map(|p| p.distance_to(p0)).fold(0.0, f64::max);
     }
     points
         .iter()
@@ -324,11 +337,39 @@ pub fn dense_corner_indices(
     corners
 }
 
+/// Move every parameter towards the point of the curve nearest to its sample
+/// (one Newton step, as in Schneider's algorithm).
+fn refine(points: &[Point], curve: &CubicBezier, u: &mut [f64]) {
+    let d = [
+        scale(sub(curve.p1, curve.p0), 3.0),
+        scale(sub(curve.p2, curve.p1), 3.0),
+        scale(sub(curve.p3, curve.p2), 3.0),
+    ];
+    for (point, value) in points.iter().zip(u.iter_mut()) {
+        let t = *value;
+        let s = 1.0 - t;
+        let offset = sub(curve.evaluate(t), *point);
+        let first = Point::new(
+            d[0].x * s * s + 2.0 * d[1].x * s * t + d[2].x * t * t,
+            d[0].y * s * s + 2.0 * d[1].y * s * t + d[2].y * t * t,
+        );
+        let second = Point::new(
+            2.0 * ((d[1].x - d[0].x) * s + (d[2].x - d[1].x) * t),
+            2.0 * ((d[1].y - d[0].y) * s + (d[2].y - d[1].y) * t),
+        );
+        let slope = dot(first, first) + dot(offset, second);
+        if slope.abs() > 1e-12 {
+            *value = (t - dot(offset, first) / slope).clamp(0.0, 1.0);
+        }
+    }
+}
+
 fn fit_run(
     points: &[Point],
     max_error_tolerance: f64,
     start_tangent: Point,
     end_tangent: Point,
+    keep_arcs: bool,
     curves: &mut Vec<CubicBezier>,
 ) {
     let mut stack: Vec<(&[Point], Point, Point, usize)> =
@@ -352,14 +393,34 @@ fn fit_run(
         // acquire a visible bow from a flat 1.25px error budget.
         let chord_length = segment[0].distance_to(*segment.last().expect("non-empty"));
         let straight_limit = max_error_tolerance.max(chord_length * 0.01);
-        if chord_deviation(segment) <= straight_limit {
+        let deviation = chord_deviation(segment);
+        if deviation <= straight_limit && !keep_arcs {
             curves.push(straight_curve(segment));
             continue;
         }
 
-        let u = parameterize(segment);
-        let curve = generate_bezier(segment, &u, t1, t2);
-        let (error, split_index) = max_error(segment, &curve, &u);
+        let mut u = parameterize(segment);
+        let mut curve = generate_bezier(segment, &u, t1, t2);
+        let (mut error, mut split_index) = max_error(segment, &curve, &u);
+        if keep_arcs {
+            // The first guess compares points at the same share of the length,
+            // which splits a good arc for no reason. Compare the nearest ones.
+            for _ in 0..REFINEMENTS {
+                if error <= ARC_NOISE {
+                    break;
+                }
+                refine(segment, &curve, &mut u);
+                curve = generate_bezier(segment, &u, t1, t2);
+                (error, split_index) = max_error(segment, &curve, &u);
+            }
+        }
+
+        // A shallow arc is within the limit too. Straight pieces would turn a
+        // circle into a polygon, so a clearly closer curve wins.
+        if deviation <= straight_limit && (deviation <= ARC_NOISE || error > deviation * 0.5) {
+            curves.push(straight_curve(segment));
+            continue;
+        }
 
         if error <= max_error_tolerance || depth >= MAX_DEPTH {
             curves.push(curve);
@@ -367,8 +428,10 @@ fn fit_run(
         }
 
         // Center tangent at the split, pointing from right to left.
-        let center = normalize(sub(segment[split_index - 1], segment[split_index + 1]))
-            .unwrap_or(Point::new(0.0, 1.0));
+        let reach = if keep_arcs { TANGENT_REACH } else { 1 };
+        let before = segment[split_index.saturating_sub(reach)];
+        let after = segment[(split_index + reach).min(segment.len() - 1)];
+        let center = normalize(sub(before, after)).unwrap_or(Point::new(0.0, 1.0));
 
         // Push right first so the left half is processed first (output order).
         stack.push((&segment[split_index..], scale(center, -1.0), t2, depth + 1));
@@ -406,6 +469,7 @@ fn fit_runs(cleaned: &[Point], max_error_tolerance: f64, corners: &[usize]) -> V
                 max_error_tolerance,
                 start_tangent,
                 end_tangent,
+                false,
                 &mut curves,
             );
         }
@@ -421,6 +485,161 @@ fn fit_runs(cleaned: &[Point], max_error_tolerance: f64, corners: &[usize]) -> V
             max_error_tolerance,
             start_tangent,
             end_tangent,
+            false,
+            &mut curves,
+        );
+    }
+    curves
+}
+
+/// Average every point with its neighbours, which removes the steps of the
+/// pixel grid. Corners and both ends stay where they are.
+fn smooth_steps(points: &[Point], corners: &[usize]) -> Vec<Point> {
+    const REACH: usize = 2;
+    let last = points.len() - 1;
+    let mut result = points.to_vec();
+    let mut limits = vec![0];
+    limits.extend_from_slice(corners);
+    limits.push(last);
+    for pair in limits.windows(2) {
+        for index in pair[0] + 1..pair[1] {
+            let reach = REACH.min(index - pair[0]).min(pair[1] - index);
+            let near = &points[index - reach..=index + reach];
+            let count = near.len() as f64;
+            result[index] = Point::new(
+                near.iter().map(|p| p.x).sum::<f64>() / count,
+                near.iter().map(|p| p.y).sum::<f64>() / count,
+            );
+        }
+    }
+    result
+}
+
+/// The same closed contour with points at equal distances of about `step`.
+fn resample_ring(ring: &[Point], step: f64) -> Vec<Point> {
+    let count = ring.len();
+    let length: f64 = (0..count)
+        .map(|index| ring[index].distance_to(ring[(index + 1) % count]))
+        .sum();
+    let parts = (length / step).round().max(3.0) as usize;
+    let step = length / parts as f64;
+    let mut result = Vec::with_capacity(parts);
+    let mut walked = 0.0;
+    for index in 0..count {
+        let (from, to) = (ring[index], ring[(index + 1) % count]);
+        let side = from.distance_to(to);
+        while result.len() < parts && result.len() as f64 * step < walked + side {
+            let t = (result.len() as f64 * step - walked) / side;
+            result.push(lerp(from, to, t.clamp(0.0, 1.0)));
+        }
+        walked += side;
+    }
+    result
+}
+
+/// Corners of a closed contour given without the repeated last point.
+///
+/// Measures the change of direction over a few points on both sides. At a
+/// corner a short look already sees nearly the whole turn; on an arc it grows
+/// with the distance. The steps of the pixel grid are too small to count.
+fn ring_corners(ring: &[Point], min_turn: f64) -> Vec<usize> {
+    const LOOK: usize = 6;
+    let count = ring.len();
+    let look = LOOK.min(count / 6);
+    if look < 2 {
+        return Vec::new();
+    }
+    let turn = |index: usize, reach: usize| {
+        let before = ring[(index + count - reach) % count];
+        let after = ring[(index + reach) % count];
+        match (
+            normalize(sub(ring[index], before)),
+            normalize(sub(after, ring[index])),
+        ) {
+            (Some(a), Some(b)) => dot(a, b).clamp(-1.0, 1.0).acos(),
+            _ => 0.0,
+        }
+    };
+    let turns: Vec<f64> = (0..count).map(|index| turn(index, look)).collect();
+    (0..count)
+        .filter(|&index| {
+            turns[index] >= min_turn
+                && turn(index, look / 2) >= 0.7 * turns[index]
+                && (1..=look / 2 + 1).all(|step| {
+                    turns[index] > turns[(index + count - step) % count]
+                        && turns[index] >= turns[(index + step) % count]
+                })
+        })
+        .collect()
+}
+
+/// Fit a closed contour, checking the curves against every traced point.
+///
+/// Fitting the simplified outline is not enough for shapes that share an edge:
+/// between two distant vertices a curve can bulge unnoticed, and a gentle arc
+/// has already become a few straight lines. `min_turn` is the turn (radians)
+/// that makes a corner.
+pub fn fit_closed_contour(
+    contour: &[Point],
+    max_error_tolerance: f64,
+    min_turn: f64,
+) -> Vec<CubicBezier> {
+    let mut ring = deduplicate(contour);
+    if ring.len() > 1 && ring[0].distance_to(ring[ring.len() - 1]) < 1e-9 {
+        ring.pop();
+    }
+    if ring.len() < 3 {
+        return Vec::new();
+    }
+    // The tracer joins the points of a straight run. Equal steps make "a few
+    // points away" mean the same distance everywhere.
+    let ring = &mut resample_ring(&ring, RING_STEP);
+    // Begin at a corner when there is one, so that no curve crosses it.
+    let mut corners = ring_corners(ring, min_turn);
+    let sharp_start = !corners.is_empty();
+    if sharp_start {
+        let first = corners.remove(0);
+        ring.rotate_left(first);
+        for corner in &mut corners {
+            *corner -= first;
+        }
+    }
+    ring.push(ring[0]);
+
+    let points = smooth_steps(ring, &corners);
+    let last = points.len() - 1;
+    // On a smooth outline both ends continue in the same direction.
+    let seam = normalize(sub(
+        points[TANGENT_REACH.min(last)],
+        points[last - TANGENT_REACH.min(last)],
+    ));
+    let mut limits = vec![0];
+    limits.extend(corners);
+    limits.push(last);
+    let mut curves = Vec::new();
+    for pair in limits.windows(2) {
+        let run = &points[pair[0]..=pair[1]];
+        if run.len() < 2 {
+            continue;
+        }
+        let end = run.len() - 1;
+        let reach = TANGENT_REACH.min(end);
+        let mut start_tangent = normalize(sub(run[reach], run[0]));
+        let mut end_tangent = normalize(sub(run[end - reach], run[end]));
+        if !sharp_start && seam.is_some() {
+            if pair[0] == 0 {
+                start_tangent = seam;
+            }
+            if pair[1] == last {
+                end_tangent = seam.map(|direction| scale(direction, -1.0));
+            }
+        }
+        fit_run(
+            run,
+            max_error_tolerance,
+            start_tangent.unwrap_or(Point::new(1.0, 0.0)),
+            end_tangent.unwrap_or(Point::new(-1.0, 0.0)),
+            true,
             &mut curves,
         );
     }
@@ -510,6 +729,42 @@ mod tests {
         let mid = curve.evaluate(0.5);
         assert!(left.evaluate(1.0).distance_to(mid) < 1e-12);
         assert!(right.evaluate(0.0).distance_to(mid) < 1e-12);
+    }
+
+    #[test]
+    fn closed_contour_without_corners_stays_round() {
+        // Uneven points, as the tracer gives them, and no exact circle.
+        let points: Vec<Point> = (0..=200)
+            .map(|i| {
+                let t = (i % 200) as f64 / 200.0 * std::f64::consts::TAU;
+                let r = 100.0 + 8.0 * (3.0 * t).cos();
+                Point::new((r * t.cos()).round(), (r * t.sin()).round())
+            })
+            .collect();
+        let curves = fit_closed_contour(&points, 1.25, 0.7);
+        assert!(curves.len() >= 3 && curves.len() <= 16, "{}", curves.len());
+        for curve in &curves {
+            for step in 0..=10 {
+                let p = curve.evaluate(step as f64 / 10.0);
+                let t = p.y.atan2(p.x);
+                let r = p.distance_to(Point::new(0.0, 0.0));
+                assert!((r - 100.0 - 8.0 * (3.0 * t).cos()).abs() < 2.0, "{p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn closed_square_keeps_its_corners() {
+        let points: Vec<Point> = [(50, 0), (100, 0), (100, 100), (0, 100), (0, 0), (50, 0)]
+            .iter()
+            .map(|&(x, y)| Point::new(x as f64, y as f64))
+            .collect();
+        let curves = fit_closed_contour(&points, 1.25, 0.7);
+        assert_eq!(curves.len(), 4);
+        for curve in &curves {
+            let (p, q) = (curve.p0.x, curve.p0.y);
+            assert!(p.min(100.0 - p) < 1.0 && q.min(100.0 - q) < 1.0, "{p} {q}");
+        }
     }
 
     #[test]

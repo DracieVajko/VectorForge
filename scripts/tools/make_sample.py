@@ -15,16 +15,19 @@ SCALE = 4  # drawn larger and reduced, which gives smooth edges like a real file
 TARGET = Path(__file__).resolve().parents[2] / "apps/desktop/public/sample.png"
 
 
-def main() -> None:
-    image = Image.new("RGB", (SIZE * SCALE, SIZE * SCALE), "#ffffff")
+def draw_sample(size: int = SIZE) -> Image.Image:
+    """The sample picture, ``size`` pixels wide."""
+    side = size * SCALE
+    scale = side // SIZE
+    image = Image.new("RGB", (side, side), "#ffffff")
     draw = ImageDraw.Draw(image)
 
     def circle(x: int, y: int, radius: int, color: str) -> None:
-        box = [(x - radius) * SCALE, (y - radius) * SCALE, (x + radius) * SCALE, (y + radius) * SCALE]
+        box = [(x - radius) * scale, (y - radius) * scale, (x + radius) * scale, (y + radius) * scale]
         draw.ellipse(box, fill=color)
 
     def polygon(points: list[tuple[int, int]], color: str) -> None:
-        draw.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=color)
+        draw.polygon([(x * scale, y * scale) for x, y in points], fill=color)
 
     circle(320, 320, 250, "#17496b")
     circle(320, 320, 222, "#9ed3e6")
@@ -32,9 +35,13 @@ def main() -> None:
     polygon([(110, 398), (250, 190), (390, 398)], "#5aa469")
     polygon([(260, 398), (380, 250), (500, 398)], "#1f5c4a")
     polygon([(250, 190), (212, 246), (240, 262), (258, 244), (282, 260), (290, 249)], "#ffffff")
-    draw.chord([98 * SCALE, 98 * SCALE, 542 * SCALE, 542 * SCALE], 20, 160, fill="#e4683a")
+    draw.chord([98 * scale, 98 * scale, 542 * scale, 542 * scale], 20, 160, fill="#e4683a")
 
-    image.resize((SIZE, SIZE), Image.Resampling.LANCZOS).save(TARGET, optimize=True)
+    return image.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def main() -> None:
+    draw_sample().save(TARGET, optimize=True)
     print(f"wrote {TARGET} ({TARGET.stat().st_size} bytes)")
 
 

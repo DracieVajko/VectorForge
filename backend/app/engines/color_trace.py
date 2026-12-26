@@ -31,6 +31,12 @@ from defusedxml.common import DefusedXmlException
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 from app.benchmark.metrics import boundary_pixels, kasa_circle
+from app.engines.layer_stack import (
+    extend_under,
+    give_owners,
+    soft_edges,
+    split_flat_shades,
+)
 from app.engines.masktrace import segments_flat, stitch
 from app.engines.regions import IDENTITY, shape_to_path
 from app.engines.vectorize import NativeOptions, VectorizeError, reconstruct_contours
@@ -529,6 +535,7 @@ def _background_indices(
     height: int,
     *,
     smooth: float = 0.06,
+    distinct: frozenset[int] = frozenset(),
 ) -> set[int]:
     """Palette entries that make up the background.
 
@@ -536,7 +543,8 @@ def _background_indices(
     perceptually adjacent (a gradient step is tiny; a logo edge is not). A
     breadth-first walk starts at every border colour, so a smooth gradient
     background is absorbed as one region while the artwork stays separate.
-    This is what makes a transparent cutout possible.
+    This is what makes a transparent cutout possible. ``distinct`` entries are
+    flat areas that must not be joined with each other.
     """
     data = quantized.tobytes()
     present = set(data)
@@ -546,6 +554,8 @@ def _background_indices(
     def link(a: int, b: int) -> None:
         if a == b or a not in labs or b not in labs:
             return
+        if a in distinct and b in distinct:
+            return  # two flat areas, not two steps of a gradient
         lab_a, lab_b = labs[a], labs[b]
         distance = sum((lab_a[channel] - lab_b[channel]) ** 2 for channel in range(3)) ** 0.5
         if distance <= smooth:
@@ -1731,10 +1741,18 @@ def trace_colors(
     quantized, counts = _merge_rare_colors(
         quantized, palette, min_share=min_color_share
     )
+    quantized, distinct = split_flat_shades(
+        processed, quantized, palette, min_share=min_color_share, max_labels=colors
+    )
+    if distinct:
+        counts = {
+            index: count for index, count in enumerate(quantized.histogram()[:256]) if count
+        }
 
     width, height = quantized.size
     scale_x = original_width / width
     scale_y = original_height / height
+    enlarged = max(1, round(width / original_width))
     area_floor = max(min_area, min_area_ratio * original_width * original_height)
 
     if len(counts) < 2:
@@ -1743,7 +1761,9 @@ def trace_colors(
         )
 
     background_index = _border_index(quantized, width, height)
-    background_indices = _background_indices(quantized, palette, width, height)
+    background_indices = _background_indices(
+        quantized, palette, width, height, distinct=distinct
+    )
     if len(background_indices) >= len(counts):
         # A very low-contrast image: the perceptual walk connects the whole
         # palette to the border and nothing would be left to trace. Keep only
@@ -1925,6 +1945,7 @@ def trace_colors(
     centerline_layers: list[ColorLayer] = []
     centerline_shapes = 0
 
+    masks: dict[int, bytearray] = {}
     for index in order:
         translated = row_data.translate(layer_tables[index])
         flat = bytearray(
@@ -1935,10 +1956,23 @@ def trace_colors(
         box = _bbox(flat, width, height)
         if box is None:
             continue
-        flat = _clean_mask(flat, width, height, box) if clean_masks else flat
-        box = _bbox(flat, width, height)
-        if box is None:
-            continue
+        masks[index] = _clean_mask(flat, width, height, box) if clean_masks else flat
+
+    if clean_masks:
+        soft_edges(masks, processed, row_data, source_colours, enlarged)
+    owned_int = 0
+    for flat in masks.values():
+        owned_int |= int.from_bytes(flat, "big")
+    ones_int = int.from_bytes(b"\x01" * len(row_data), "big")
+    unowned = (keep_layers & ones_int & ~owned_int).to_bytes(len(row_data), "big")
+    if masks:
+        give_owners(masks, unowned, processed, row_data, source_colours)
+    # Small details last, so they lie on top of the large areas around them.
+    order = sorted((index for index in masks if any(masks[index])), key=lambda i: -masks[i].count(1))
+
+    # Thin strokes are drawn as lines above everything else.
+    for index in order:
+        flat = masks[index]
         if centerline and counts.get(index, 0) <= 0.15 * width * height:
             from app.engines.centerline import path_markup, stroke_paths
 
@@ -1980,6 +2014,14 @@ def trace_colors(
                     centerline_shapes += len(strokes.paths)
                     per_layer[index] = 0
                     continue
+
+    filled = [index for index in order if index not in per_layer]
+    stacked = extend_under(filled + list(per_layer), masks, (width, height), enlarged)
+    for index in filled:
+        flat = stacked[index]
+        box = _bbox(flat, width, height)
+        if box is None:
+            continue
         rings = stitch(segments_flat(flat, width, height, box))
         kept_rings = _ring_requests(
             rings, scale_x, scale_y, area_floor, simplify_tolerance
@@ -2037,7 +2079,7 @@ def trace_colors(
         layers.append(
             ColorLayer(
                 color=colour,
-                pixels=counts[index],
+                pixels=masks[index].count(1),
                 rings=per_layer.get(index, 0),
                 shapes=len(shapes),
                 path_data=merged,
@@ -2055,8 +2097,8 @@ def trace_colors(
         + (f"<defs>{combined_defs}</defs>" if combined_defs else "")
         + "".join(gradient_parts)
         + "".join(overlap_parts)
-        + "".join(centerline_parts)
         + "".join(parts)
+        + "".join(centerline_parts)
         + text_markup
         + "</svg>"
     )
@@ -2064,7 +2106,7 @@ def trace_colors(
         svg=svg,
         width=original_width,
         height=original_height,
-        layers=gradient_layers + overlap_layers + centerline_layers + layers,
+        layers=gradient_layers + overlap_layers + layers + centerline_layers,
         total_shapes=gradient_shapes + overlap_shapes + centerline_shapes + total_shapes,
         background=background_markup,
         text_markup=text_markup,

@@ -68,6 +68,32 @@ These passes only run in mono/filled mode. Colour layers pass
 | Native resolution | Both mono and colour trace up to 2048 px. `STUDIOS` at 20 px tall is unreadable at 640; at 2048 it is legible. | `test_smaller_max_side_is_faster_and_still_valid` |
 | Small inputs are upscaled | A colour input whose longest side is below 1024 px is upscaled with nearest-neighbour (up to 4x) before tracing. At 275 px a calligraphic stroke is one pixel and mask cleanup erases it; coordinates still map back to the original canvas. | `test_small_colour_image_is_upscaled_for_thin_strokes`, `test_tiny_colour_image_is_capped_at_four_times` |
 
+### Layers without seams (`layer_stack.py`)
+
+- **Every pixel has one owner.** Soft edges and removed specks go to the
+  neighbour with the closest colour, so nothing is left uncovered.
+- **Lower layers continue 5 px or more under the upper ones.** The largest is painted
+  first. One outline alone then decides where two colours meet. The added part
+  stays 1 px inside the artwork, so the outer shape does not change.
+- **Colour layers follow the traced edge.** An exact circle or polygon may
+  differ by one tolerance, not by a share of its size, and curves are checked
+  against the whole contour (`fit_closed_contour`).
+- **Flat shades are not merged.** A colour with many pixels within 4 levels and
+  few up to 10 levels away fills an area; the steps of a gradient do not look
+  like that.
+
+`tests/test_layer_stack.py` counts pixels whose colour does not occur in the
+sample within 1.5 px. SVG, PDF and EPS give the same numbers:
+
+| Sample picture | 0.2.0 | 0.2.1 |
+|---|---|---|
+| 1x (640 px) | 2901 | 1 |
+| 4x (2560 px) | 42298 | 86 |
+
+On the 13 test pictures the mean error fell from 4.81 to 4.76 and the edge
+score rose from 0.962 to 0.973. Two detailed pictures (`IMG_9038`, `IMG_9039`)
+got about 1.3 levels worse.
+
 ## Research basis
 
 The colour rules follow what VTracer does at the source level: agglomerate

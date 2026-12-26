@@ -8,9 +8,12 @@ use std::collections::HashSet;
 
 use vectorforge_geometry_core::{
     dense_corner_indices, detect_polygon, detect_primitive, douglas_peucker_indices,
-    fit_bezier_with_corner_indices, is_closed, Circle, CubicBezier, Ellipse, Line, Point,
-    Primitive,
+    fit_bezier_with_corner_indices, fit_closed_contour, is_closed, Circle, CubicBezier, Ellipse,
+    Line, Point, Primitive,
 };
+
+/// How many tolerances an exact shape may differ from the edge of a colour layer.
+const COLOUR_LAYER_SLACK: f64 = 1.0;
 
 /// Tuning for the reconstruction pipeline.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,7 +37,8 @@ pub struct ReconstructionOptions {
     ///
     /// Colour tracing disables it: each colour layer is a fragment of one
     /// artwork, so translating a fragment opens a crack between fills. The
-    /// per-contour geometry inference still runs.
+    /// per-contour geometry inference still runs, but stays within
+    /// `COLOUR_LAYER_SLACK` tolerances of the traced edge.
     pub design_passes: bool,
 }
 
@@ -264,7 +268,18 @@ pub fn reconstruct_contour(
     // enough that a triangle or square never fits a circle by accident.
     let (min_x, min_y, max_x, max_y) = bounding_box(&sampled);
     let diagonal = ((max_x - min_x).powi(2) + (max_y - min_y).powi(2)).sqrt();
-    let shape_tolerance = options.tolerance.max(diagonal * 0.012);
+    //
+    // A colour layer is different: its neighbours were cut along the same
+    // edge, so an outline that is several pixels off opens a gap between them.
+    let slack = |share: f64| {
+        let scaled = diagonal * share;
+        if options.design_passes {
+            scaled
+        } else {
+            scaled.min(options.tolerance * COLOUR_LAYER_SLACK)
+        }
+    };
+    let shape_tolerance = options.tolerance.max(slack(0.012));
 
     if let Some(primitive) = detect_primitive(&sampled, shape_tolerance) {
         let method = match primitive {
@@ -285,7 +300,7 @@ pub fn reconstruct_contour(
         // Bézier curves and its straight edges bulge. Scale the polygon
         // tolerance with the shape: 0.5% of the diagonal snaps a large
         // triangle to its three corners, while a small glyph keeps its detail.
-        let polygon_tolerance = options.tolerance.max(diagonal * 0.008);
+        let polygon_tolerance = options.tolerance.max(slack(0.008));
         if let Some(vertices) =
             detect_polygon(&simplified, polygon_tolerance, options.polygon_max_vertices)
         {
@@ -299,10 +314,16 @@ pub fn reconstruct_contour(
 
     if options.fit_curves {
         let min_turn = options.corner_threshold.clamp(-1.0, 1.0).acos();
-        let corners = dense_corner_indices(&cleaned, &simplified_indices, min_turn, 4);
-        let curves = fit_bezier_with_corner_indices(&simplified, options.bezier_error, &corners);
+        // Colour layers share their edges, so there every traced point counts.
+        let exact = closed && !options.design_passes;
+        let curves = if exact {
+            fit_closed_contour(&cleaned, options.bezier_error, min_turn)
+        } else {
+            let corners = dense_corner_indices(&cleaned, &simplified_indices, min_turn, 4);
+            fit_bezier_with_corner_indices(&simplified, options.bezier_error, &corners)
+        };
         if !curves.is_empty() {
-            let start = simplified[0];
+            let start = curves[0].p0;
             return ReconstructionResult {
                 svg: curves_svg(&curves, start, closed),
                 reconstruction: Reconstruction::Curves(curves),
@@ -1198,6 +1219,37 @@ mod tests {
             inner_bottoms.iter().all(|y| (y - 86.0).abs() < 1e-6),
             "holes did not follow their letters: {inner_bottoms:?}"
         );
+    }
+
+    #[test]
+    fn colour_layers_keep_a_long_arc_curved() {
+        // A half disc: 0.8% of its size is over four pixels, enough to turn
+        // the arc into a few straight lines that leave gaps to the next layer.
+        let mut points: Vec<Point> = (0..=300)
+            .map(|i| {
+                let t = i as f64 / 300.0 * std::f64::consts::PI;
+                Point::new(222.0 * t.cos(), 222.0 * t.sin())
+            })
+            .collect();
+        points.extend((1..100).map(|i| Point::new(-222.0 + 4.44 * i as f64, 0.0)));
+        points.push(points[0]);
+        let options = ReconstructionOptions {
+            design_passes: false,
+            ..Default::default()
+        };
+        let result = reconstruct_contour(&points, options);
+        assert_eq!(result.method, "bezier");
+        let Reconstruction::Curves(curves) = &result.reconstruction else {
+            panic!("expected curves, got {:?}", result.reconstruction);
+        };
+        // Neither the arc nor the straight side may bulge or lose its shape.
+        for curve in curves {
+            for step in 0..=20 {
+                let p = curve.evaluate(step as f64 / 20.0);
+                let from_arc = (p.distance_to(Point::new(0.0, 0.0)) - 222.0).abs();
+                assert!(from_arc.min(p.y.abs()) < 1.0, "{p:?}");
+            }
+        }
     }
 
     #[test]

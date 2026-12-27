@@ -229,6 +229,16 @@ jobs:
         run: |
           build() { npm run tauri build -- --config src-tauri/tauri.bundle.conf.json; }
           build || { [ "$RUNNER_OS" = macOS ] && sleep 20 && build; }
+      # Ad-hoc signature of the whole app, and the signed helper still runs.
+      - name: Check the packed Mac app
+        if: runner.os == 'macOS'
+        working-directory: .
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" apps/desktop/src-tauri/target/release/bundle/dmg/VectorForge*.dmg
+          ditto "$RUNNER_TEMP/image/VectorForge.app" "$RUNNER_TEMP/VectorForge.app"
+          hdiutil detach -force "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict "$RUNNER_TEMP/VectorForge.app"
+          python scripts/tools/smoke_sidecar.py "$RUNNER_TEMP/VectorForge.app/Contents/MacOS/vectorforge-sidecar"
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:

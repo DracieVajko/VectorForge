@@ -35,7 +35,7 @@ export async function dailyCheck(now = Date.now()): Promise<void> {
   }
 }
 
-/** Windows installs by itself, other systems open the download page. */
+/** Copies built from source open the download page, the others install. */
 export async function getUpdate(): Promise<void> {
   const update = useUi.getState().update;
   if (!update) return;

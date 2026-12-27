@@ -1,8 +1,12 @@
 //! Updates from GitHub releases.
 //!
-//! Security: HTTPS only (redirects too), one fixed repository, and on Windows
-//! the installer must match its line in `SHA256SUMS` of the same release before
-//! it is started. The checksum protects against damaged or swapped downloads.
+//! How a copy is updated depends on how it was installed: the Windows setup and
+//! the Linux packages are installed by their own tools, an AppImage and the
+//! macOS app are replaced. Linux packages belong to the system, so its own
+//! dialog asks for the password.
+//!
+//! Security: HTTPS only (redirects too), one fixed repository, and the file
+//! must match its line in `SHA256SUMS` of the same release before it is used. The checksum protects against damaged or swapped downloads.
 //! It is stored next to the installer, so it does not protect against a
 //! compromised GitHub account; the installers are not code-signed.
 //!
@@ -54,8 +58,103 @@ struct Release {
     checksum_url: Option<String>,
 }
 
-fn installer_name(version: &str) -> String {
-    format!("VectorForge_{version}_x64-setup.exe")
+/// How this copy was installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum Install {
+    /// Windows setup.
+    Setup,
+    /// The AppImage file itself.
+    AppImage(PathBuf),
+    Deb,
+    Rpm,
+    /// The `.app` folder on macOS.
+    MacApp(PathBuf),
+}
+
+/// Name of the release file for this kind of installation.
+fn file_name(install: &Install, version: &str) -> String {
+    match install {
+        Install::Setup => format!("VectorForge_{version}_x64-setup.exe"),
+        Install::AppImage(_) => format!("VectorForge_{version}_amd64.AppImage"),
+        Install::Deb => format!("VectorForge_{version}_amd64.deb"),
+        Install::Rpm => format!("VectorForge-{version}-1.x86_64.rpm"),
+        Install::MacApp(_) => {
+            let arch = if cfg!(target_arch = "aarch64") {
+                "aarch64"
+            } else {
+                "x64"
+            };
+            format!("VectorForge_{version}_{arch}.dmg")
+        }
+    }
+}
+
+/// `None` for a copy built from source or put somewhere this program may not
+/// write; the download page is offered then.
+fn this_install() -> Option<Install> {
+    let exe = std::env::current_exe().ok()?;
+    #[cfg(windows)]
+    {
+        let setup = exe.parent()?.join("uninstall.exe").is_file();
+        setup.then_some(Install::Setup)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = bundle_of(&exe)?;
+        writable(app.parent()?).then_some(Install::MacApp(app))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(image) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
+            return (image.is_file() && writable(image.parent()?))
+                .then_some(Install::AppImage(image));
+        }
+        if !on_path("pkexec") {
+            return None;
+        }
+        let owned_by = |program: &str, option: &str| {
+            Command::new(program)
+                .arg(option)
+                .arg(&exe)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        };
+        if owned_by("dpkg-query", "-S") {
+            Some(Install::Deb)
+        } else if owned_by("rpm", "-qf") {
+            Some(Install::Rpm)
+        } else {
+            None
+        }
+    }
+}
+
+/// The app around the running program. macOS runs an app that was never moved
+/// out of the download from a read-only copy; that one cannot be replaced.
+#[cfg(any(target_os = "macos", test))]
+fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    let app = exe.ancestors().nth(3)?;
+    let moved = !app
+        .components()
+        .any(|part| part.as_os_str() == "AppTranslocation");
+    (moved && app.extension().is_some_and(|end| end == "app")).then(|| app.to_path_buf())
+}
+
+#[cfg(unix)]
+fn writable(folder: &Path) -> bool {
+    let probe = folder.join(format!(".vectorforge-write-test-{}", std::process::id()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(probe);
+    ok
+}
+
+#[cfg(target_os = "linux")]
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// `1.2.3` as numbers. Anything else, such as a pre-release, is not offered.
@@ -70,7 +169,7 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 /// Read GitHub's "latest release" answer.
-fn parse_release(value: &Value) -> Result<Release, UpdateError> {
+fn parse_release(value: &Value, install: Option<&Install>) -> Result<Release, UpdateError> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("");
     let tag = text("tag_name");
     if tag.is_empty() {
@@ -96,7 +195,7 @@ fn parse_release(value: &Value) -> Result<Release, UpdateError> {
             .map(str::to_string)
     };
     Ok(Release {
-        installer_url: find(&installer_name(&version)),
+        installer_url: install.and_then(|install| find(&file_name(install, &version))),
         checksum_url: find(CHECKSUMS),
         version,
     })
@@ -138,7 +237,9 @@ fn curl(url: &str, output: Option<&Path>) -> Result<Vec<u8>, UpdateError> {
     command.args(["-A", "VectorForge"]);
     match output {
         Some(path) => {
-            command.args(["-f", "--max-time", "900", "-o"]).arg(path);
+            // A slow line may take long; only a stalled download is given up.
+            command.args(["-f", "--speed-limit", "1000", "--speed-time", "60"]);
+            command.args(["--max-time", "7200", "-o"]).arg(path);
         }
         None => {
             command.args(["--max-time", "30"]);
@@ -156,32 +257,23 @@ fn curl(url: &str, output: Option<&Path>) -> Result<Vec<u8>, UpdateError> {
     Ok(result.stdout)
 }
 
-fn latest(data_dir: &Path) -> Result<Release, UpdateError> {
+fn latest(data_dir: &Path, install: Option<&Install>) -> Result<Release, UpdateError> {
     if offline(data_dir) {
         return Err(failure("offline_mode", "offline mode is on"));
     }
     let url = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
     let value: Value =
         serde_json::from_slice(&curl(&url, None)?).map_err(|error| failure("network", error))?;
-    parse_release(&value)
-}
-
-/// Only copies made by the Windows setup program are updated in place; MSI,
-/// macOS and Linux copies are updated from the download page.
-fn installed_by_setup() -> bool {
-    cfg!(windows)
-        && std::env::current_exe()
-            .ok()
-            .and_then(|exe| Some(exe.parent()?.join("uninstall.exe")))
-            .is_some_and(|path| path.is_file())
+    parse_release(&value, install)
 }
 
 pub fn check(data_dir: &Path, current: &str) -> Result<Update, UpdateError> {
-    let release = latest(data_dir)?;
+    let install = this_install();
+    let release = latest(data_dir, install.as_ref())?;
     Ok(Update {
         current: current.to_string(),
         newer: is_newer(&release.version, current),
-        installable: installed_by_setup()
+        installable: install.is_some()
             && release.installer_url.is_some()
             && release.checksum_url.is_some(),
         latest: release.version,
@@ -214,15 +306,152 @@ fn verify(file: &Path, name: &str, sums: &str) -> Result<(), UpdateError> {
     }
 }
 
-/// Download and verify the installer; returns its path, ready to be started.
-pub fn download(data_dir: &Path, current: &str) -> Result<PathBuf, UpdateError> {
-    if !installed_by_setup() {
-        return Err(failure(
-            "unsupported",
-            "this copy is updated from the download page",
-        ));
+/// What the app has to do when the update is in place.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    /// The started setup needs the program closed and opens it again.
+    Close,
+    Restart,
+}
+
+/// Download, verify and install the newest version.
+pub fn install(data_dir: &Path, current: &str) -> Result<Next, UpdateError> {
+    let install = this_install()
+        .ok_or_else(|| failure("unsupported", "this copy is updated from the download page"))?;
+    install_as(&install, data_dir, current)
+}
+
+fn install_as(install: &Install, data_dir: &Path, current: &str) -> Result<Next, UpdateError> {
+    let file = download(data_dir, current, install)?;
+    let result = match install {
+        Install::Setup => {
+            Command::new(&file)
+                .spawn()
+                .map_err(|error| failure("disk", error))?;
+            return Ok(Next::Close);
+        }
+        Install::AppImage(image) => replace_file(&file, image),
+        Install::Deb => system_install(&["apt-get", "install", "-y", "--"], &file),
+        Install::Rpm => system_install(&["rpm", "-U", "--"], &file),
+        Install::MacApp(app) => install_dmg(&file, app),
+    };
+    let _ = std::fs::remove_file(&file);
+    result.map(|()| Next::Restart)
+}
+
+fn sibling(path: &Path, end: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(end);
+    path.with_file_name(name)
+}
+
+/// Put a new program file in place of the running one.
+fn replace_file(fresh: &Path, target: &Path) -> Result<(), UpdateError> {
+    let staged = sibling(target, ".new");
+    let result = std::fs::copy(fresh, &staged).and_then(|_| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        std::fs::rename(&staged, target)
+    });
+    result.map_err(|error| {
+        let _ = std::fs::remove_file(&staged);
+        failure("disk", error)
+    })
+}
+
+/// Let the system's package tool install the file. `pkexec` shows the
+/// system's own password dialog; this program never sees the password.
+fn system_install(tool: &[&str], file: &Path) -> Result<(), UpdateError> {
+    let mut command = Command::new("pkexec");
+    crate::sidecar::without_bundled_libraries(&mut command);
+    let result = command
+        .args(tool)
+        .arg(file)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| failure("system_install", error))?;
+    if result.status.success() {
+        return Ok(());
     }
-    let release = latest(data_dir)?;
+    let text = String::from_utf8_lossy(&result.stderr);
+    let last = text.trim().lines().last().unwrap_or("").to_string();
+    Err(failure("system_install", last))
+}
+
+/// Copy the app out of the disk image and swap it with the running one. A
+/// running app may be renamed; [`clean_up`] removes it at the next start.
+fn install_dmg(image: &Path, app: &Path) -> Result<(), UpdateError> {
+    let mount = image.with_extension("mount");
+    std::fs::create_dir_all(&mount).map_err(|error| failure("disk", error))?;
+    let run = |program: &str, args: &[&std::ffi::OsStr]| {
+        let result = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| failure("disk", error))?;
+        if result.status.success() {
+            Ok(())
+        } else {
+            let reason = String::from_utf8_lossy(&result.stderr);
+            Err(failure("disk", reason.trim()))
+        }
+    };
+    let text = std::ffi::OsStr::new;
+    run(
+        "/usr/bin/hdiutil",
+        &[
+            text("attach"),
+            text("-nobrowse"),
+            text("-readonly"),
+            text("-mountpoint"),
+            mount.as_os_str(),
+            image.as_os_str(),
+        ],
+    )?;
+    let staged = sibling(app, ".new");
+    let _ = std::fs::remove_dir_all(&staged);
+    let copied = run(
+        "/usr/bin/ditto",
+        &[
+            mount.join("VectorForge.app").as_os_str(),
+            staged.as_os_str(),
+        ],
+    );
+    let _ = run(
+        "/usr/bin/hdiutil",
+        &[text("detach"), text("-force"), mount.as_os_str()],
+    );
+    copied
+        .and_then(|()| swap_folder(&staged, app))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&staged);
+        })
+}
+
+/// `app` becomes `app.old` and `staged` takes its place, or nothing changes.
+fn swap_folder(staged: &Path, app: &Path) -> Result<(), UpdateError> {
+    let old = sibling(app, ".old");
+    let _ = std::fs::remove_dir_all(&old);
+    std::fs::rename(app, &old).map_err(|error| failure("disk", error))?;
+    std::fs::rename(staged, app).map_err(|error| {
+        let _ = std::fs::rename(&old, app);
+        failure("disk", error)
+    })
+}
+
+/// Remove the version replaced by the last update. Call once at start.
+pub fn clean_up() {
+    if let Some(Install::MacApp(app)) = this_install() {
+        let _ = std::fs::remove_dir_all(sibling(&app, ".old"));
+    }
+}
+
+/// Download and verify the file for this installation; returns its path.
+fn download(data_dir: &Path, current: &str, install: &Install) -> Result<PathBuf, UpdateError> {
+    let release = latest(data_dir, Some(install))?;
     if !is_newer(&release.version, current) {
         return Err(failure("no_release", "this is already the newest version"));
     }
@@ -236,7 +465,7 @@ pub fn download(data_dir: &Path, current: &str) -> Result<PathBuf, UpdateError> 
     let folder = data_dir.join("updates");
     let _ = std::fs::remove_dir_all(&folder); // earlier downloads
     std::fs::create_dir_all(&folder).map_err(|error| failure("disk", error))?;
-    let name = installer_name(&release.version);
+    let name = file_name(install, &release.version);
     let file = folder.join(&name);
     let sums = String::from_utf8_lossy(&curl(&checksum_url, None)?).into_owned();
     curl(&installer_url, Some(&file))?;
@@ -260,6 +489,120 @@ mod tests {
     }
 
     #[test]
+    fn every_installation_has_its_release_file() {
+        let name = |install| file_name(&install, "0.2.1");
+        assert_eq!(name(Install::Setup), "VectorForge_0.2.1_x64-setup.exe");
+        assert_eq!(
+            name(Install::AppImage(PathBuf::new())),
+            "VectorForge_0.2.1_amd64.AppImage"
+        );
+        assert_eq!(name(Install::Deb), "VectorForge_0.2.1_amd64.deb");
+        assert_eq!(name(Install::Rpm), "VectorForge-0.2.1-1.x86_64.rpm");
+        assert!(name(Install::MacApp(PathBuf::new())).ends_with(".dmg"));
+    }
+
+    #[test]
+    fn a_mac_app_is_found_unless_it_runs_from_a_read_only_copy() {
+        let app = Path::new("/Applications/VectorForge.app");
+        let exe = app.join("Contents/MacOS/vectorforge");
+        assert_eq!(bundle_of(&exe).as_deref(), Some(app));
+        let moved = Path::new("/private/var/AppTranslocation/X/d/VectorForge.app/Contents/MacOS/v");
+        assert_eq!(bundle_of(moved), None);
+        assert_eq!(bundle_of(Path::new("/usr/local/bin/vectorforge")), None);
+    }
+
+    #[test]
+    fn programs_are_replaced_whole_or_not_at_all() {
+        let dir = temp("swap");
+        let (fresh, image) = (dir.join("fresh"), dir.join("VectorForge.AppImage"));
+        std::fs::write(&fresh, "new").unwrap();
+        std::fs::write(&image, "old").unwrap();
+        replace_file(&fresh, &image).unwrap();
+        assert_eq!(std::fs::read(&image).unwrap(), b"new");
+        assert!(replace_file(&dir.join("missing"), &image).is_err());
+        assert_eq!(std::fs::read(&image).unwrap(), b"new");
+
+        let (staged, app) = (dir.join("v.app.new"), dir.join("v.app"));
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(app.join("old"), "").unwrap();
+        assert!(swap_folder(&staged, &app).is_err());
+        assert!(app.join("old").is_file());
+        std::fs::create_dir(&staged).unwrap();
+        swap_folder(&staged, &app).unwrap();
+        assert!(!app.join("old").exists() && dir.join("v.app.old/old").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A real disk image, made and opened by the system's own tools.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_is_installed_from_a_disk_image() {
+        let dir = temp("dmg");
+        let source = dir.join("source");
+        std::fs::create_dir_all(source.join("VectorForge.app/Contents")).unwrap();
+        std::fs::write(source.join("VectorForge.app/Contents/new"), "").unwrap();
+        let image = dir.join("update.dmg");
+        let made = Command::new("/usr/bin/hdiutil")
+            .args(["create", "-quiet", "-srcfolder"])
+            .arg(&source)
+            .arg(&image)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let app = dir.join("VectorForge.app");
+        std::fs::create_dir(&app).unwrap();
+        install_dmg(&image, &app).unwrap();
+        assert!(app.join("Contents/new").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Installs the newest published release over an old copy.
+    #[test]
+    #[ignore = "downloads the newest release from GitHub"]
+    fn real_update_replaces_an_old_version() {
+        let dir = temp("real");
+        #[cfg(windows)]
+        {
+            // Starting the setup would install the program on this computer.
+            let file = download(&dir, "0.0.1", &Install::Setup).unwrap();
+            assert!(std::fs::read(file).unwrap().starts_with(b"MZ"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let image = dir.join("VectorForge.AppImage");
+            std::fs::write(&image, "old").unwrap();
+            let install = Install::AppImage(image.clone());
+            assert_eq!(install_as(&install, &dir, "0.0.1").unwrap(), Next::Restart);
+            assert!(std::fs::read(&image).unwrap().starts_with(b"\x7fELF"));
+            let mode = std::fs::metadata(&image).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111);
+            // Root is not asked for a password by pkexec; CI runs it as root.
+            if std::env::var_os("VF_TEST_DEB").is_some() {
+                assert_eq!(
+                    install_as(&Install::Deb, &dir, "0.0.1").unwrap(),
+                    Next::Restart
+                );
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let app = dir.join("VectorForge.app");
+            std::fs::create_dir(&app).unwrap();
+            let install = Install::MacApp(app.clone());
+            assert_eq!(install_as(&install, &dir, "0.0.1").unwrap(), Next::Restart);
+            assert!(app.join("Contents/Info.plist").is_file());
+            let signed = Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep"])
+                .arg(&app)
+                .status()
+                .unwrap();
+            assert!(signed.success());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn versions_compare_by_number() {
         assert!(is_newer("0.10.0", "0.9.9"));
         assert!(!is_newer("0.2.0", "0.2.0"));
@@ -273,10 +616,13 @@ mod tests {
         let good = format!(
             "https://github.com/{REPOSITORY}/releases/download/v1.2.3/VectorForge_1.2.3_x64-setup.exe"
         );
-        let release = parse_release(&json!({"tag_name": "v1.2.3", "assets": [
-            {"name": "VectorForge_1.2.3_x64-setup.exe", "browser_download_url": good},
-            {"name": "SHA256SUMS", "browser_download_url": "https://evil.example/SHA256SUMS"}
-        ]}))
+        let release = parse_release(
+            &json!({"tag_name": "v1.2.3", "assets": [
+                {"name": "VectorForge_1.2.3_x64-setup.exe", "browser_download_url": good},
+                {"name": "SHA256SUMS", "browser_download_url": "https://evil.example/SHA256SUMS"}
+            ]}),
+            Some(&Install::Setup),
+        )
         .unwrap();
         assert_eq!(release.version, "1.2.3");
         assert_eq!(release.installer_url, Some(good));
@@ -285,9 +631,9 @@ mod tests {
 
     #[test]
     fn missing_release_and_strange_tags_are_errors() {
-        let missing = parse_release(&json!({"message": "Not Found"})).unwrap_err();
+        let missing = parse_release(&json!({"message": "Not Found"}), None).unwrap_err();
         assert_eq!(missing.code, "no_release");
-        assert!(parse_release(&json!({"tag_name": "v1.0/../../x"})).is_err());
+        assert!(parse_release(&json!({"tag_name": "v1.0/../../x"}), None).is_err());
     }
 
     #[test]

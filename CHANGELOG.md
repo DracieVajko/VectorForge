@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- macOS and Linux: Settings > Updates installs the new version (the app in
+  Applications, AppImage, deb and rpm) and opens VectorForge again. Before, only
+  Windows could do it; other systems opened the download page.
+
+### Fixed
+
+- An update no longer fails after 15 minutes on a slow connection. The download
+  stops only when it stalls.
+
 ### Fixed
 
 - Windows: a job no longer disappears from the list until the next start, and

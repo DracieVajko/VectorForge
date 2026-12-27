@@ -69,9 +69,9 @@ Your work is saved in the app and is on the start screen next time.
 ## Update
 
 *Menu → Settings → Updates* has a button that checks for a new version. A daily
-check is off until you turn it on. On Windows the app downloads the installer,
-compares its checksum with the published one and starts it. On Mac and Linux it
-opens the download page. Projects and settings stay.
+check is off until you turn it on. The app downloads the new version,
+compares its checksum with the published one, installs it and opens again. Linux
+packages (deb, rpm) ask for the system password. Projects and settings stay.
 
 ## Uninstall
 

@@ -52,21 +52,17 @@ async fn check_update(
     update::check(&shell.data_dir, &app.package_info().version.to_string())
 }
 
-/// Download, verify and start the Windows installer, then close the app.
+/// Download, verify and install the newest version, then close or restart.
 #[tauri::command]
 async fn install_update(
     app: tauri::AppHandle,
     shell: tauri::State<'_, Shell>,
 ) -> Result<(), update::UpdateError> {
     let version = app.package_info().version.to_string();
-    let installer = update::download(&shell.data_dir, &version)?;
-    std::process::Command::new(installer)
-        .spawn()
-        .map_err(|error| update::UpdateError {
-            code: "disk",
-            detail: error.to_string(),
-        })?;
-    app.exit(0);
+    match update::install(&shell.data_dir, &version)? {
+        update::Next::Close => app.exit(0),
+        update::Next::Restart => app.request_restart(),
+    }
     Ok(())
 }
 
@@ -215,6 +211,7 @@ pub fn run() {
             // and projects; the sidecar inherits it through an env variable.
             let data_dir = user_data_dir(app.handle());
             integration::maintain_launch_integration(Some(&data_dir));
+            update::clean_up();
             let sidecar = Arc::new(sidecar::Sidecar::new());
             sidecar.start(data_dir.clone());
             app.manage(sidecar);

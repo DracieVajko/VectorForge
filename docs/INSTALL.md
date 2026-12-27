@@ -61,10 +61,12 @@ If the AppImage does not start, install WebKitGTK 4.1
 
 ## Updating
 
-*Menu → Settings → Updates → Look for updates*. On Windows the app downloads the
-installer, compares it with `SHA256SUMS` and starts it. On macOS and Linux it
-opens the download page; install the new file over the old one. Projects and
-settings stay.
+*Menu → Settings → Updates → Look for updates*. The app downloads the
+new version, compares it with `SHA256SUMS`, installs it and opens again. On
+Linux a deb or rpm asks for the system password; the AppImage must be in a folder
+you can write to. On a Mac, move VectorForge to Applications first. A copy built
+from source and the Windows MSI open the download page. Projects and settings
+stay.
 
 The checksum shows that the file arrived undamaged. It does not protect you if
 someone took over the GitHub account, because the checksum is published there

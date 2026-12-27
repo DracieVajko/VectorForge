@@ -345,7 +345,7 @@ export const sk: Record<keyof typeof en, string> = {
   "update.page": "Otvoriť stránku na stiahnutie",
   "update.install_title": "Nainštalovať verziu {version}?",
   "update.install_text":
-    "Inštalátor sa stiahne a overí sa jeho kontrolný súčet. Potom sa VectorForge zavrie a spustí sa inštalácia. Projekty a nastavenia ostanú.",
+    "Nová verzia sa stiahne a overí sa jej kontrolný súčet. Potom sa VectorForge zavrie a znova otvorí. Balíky v Linuxe si môžu vypýtať heslo systému. Projekty a nastavenia ostanú.",
   "update.downloading": "Aktualizácia sa sťahuje…",
 
   "count.layers_one": "{count} vrstva",
@@ -390,6 +390,7 @@ export const sk: Record<keyof typeof en, string> = {
   "error.offline_mode": "Internet je vypnutý v časti Nastavenia → Súkromie.",
   "error.no_release": "Zatiaľ nebola zverejnená žiadna verzia.",
   "error.network": "GitHub nie je dostupný. Skontrolujte pripojenie.",
+  "error.system_install": "Systém aktualizáciu nenainštaloval.",
   "error.curl_missing": "Chýba systémový program curl, preto sa aktualizácie nedajú overiť.",
   "error.checksum": "Stiahnutý súbor nesedí s kontrolným súčtom, preto sa nespustil.",
   "error.unsupported": "V tomto systéme stiahnite novú verziu z webovej stránky.",

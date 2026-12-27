@@ -132,6 +132,19 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      # Installs the newest published release over an old copy.
+      - name: Real update
+        if: runner.os != 'Linux'
+        run: cargo test --lib real_update -- --ignored
+      - name: Real update (AppImage and deb)
+        if: runner.os == 'Linux'
+        env:
+          VF_TEST_DEB: "1"
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+        run: |
+          command -v pkexec || sudo apt-get install -y policykit-1
+          cargo test --lib real_update -- --ignored
+          dpkg-query -W -f '${Package} ${Version} ${Status}\n' 'vector*' | grep 'ok installed'
 
   tauri:
     name: Desktop installers (${{ matrix.artifact }})

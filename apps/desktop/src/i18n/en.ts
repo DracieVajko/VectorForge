@@ -343,7 +343,7 @@ export const en = {
   "update.page": "Open the download page",
   "update.install_title": "Install version {version}?",
   "update.install_text":
-    "The installer is downloaded and its checksum verified. Then VectorForge closes and the installation starts. Projects and settings stay.",
+    "The new version is downloaded and its checksum verified. Then VectorForge closes and opens again. Linux packages may ask for the system password. Projects and settings stay.",
   "update.downloading": "Downloading the update…",
 
   "count.layers_one": "{count} layer",
@@ -388,6 +388,7 @@ export const en = {
   "error.offline_mode": "The internet is switched off in Settings → Privacy.",
   "error.no_release": "No version has been published yet.",
   "error.network": "GitHub cannot be reached. Check the connection.",
+  "error.system_install": "The system did not install the update.",
   "error.curl_missing": "The system program curl is missing, so updates cannot be checked.",
   "error.checksum": "The downloaded file does not match its checksum, so it was not started.",
   "error.unsupported": "On this system, download the new version from the web page.",

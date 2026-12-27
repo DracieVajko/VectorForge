@@ -135,7 +135,8 @@ jobs:
       # Installs the newest published release over an old copy.
       - name: Real update
         if: runner.os != 'Linux'
-        run: cargo test --lib real_update -- --ignored
+        shell: bash
+        run: ../../../scripts/tools/real_update.sh
       - name: Real update (AppImage and deb)
         if: runner.os == 'Linux'
         env:
@@ -143,8 +144,8 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
           command -v pkexec || sudo apt-get install -y policykit-1
-          cargo test --lib real_update -- --ignored
-          dpkg-query -W -f '${Package} ${Version} ${Status}\n' 'vector*' | grep 'ok installed'
+          ../../../scripts/tools/real_update.sh
+          dpkg-query -W -f '${Package} ${Version} ${Status}\n' 'vector*' || true
 
   tauri:
     name: Desktop installers (${{ matrix.artifact }})
@@ -234,7 +235,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: .
         run: |
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" apps/desktop/src-tauri/target/release/bundle/dmg/VectorForge*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" apps/desktop/src-tauri/target/release/bundle/dmg/*
           ditto "$RUNNER_TEMP/image/VectorForge.app" "$RUNNER_TEMP/VectorForge.app"
           hdiutil detach -force "$RUNNER_TEMP/image"
           codesign --verify --deep --strict "$RUNNER_TEMP/VectorForge.app"

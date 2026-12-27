@@ -14,9 +14,6 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 - An update no longer fails after 15 minutes on a slow connection. The download
   stops only when it stalls.
-
-### Fixed
-
 - Windows: a job no longer disappears from the list until the next start, and
   saving it no longer fails, when its file is locked for a moment by another
   program or thread.

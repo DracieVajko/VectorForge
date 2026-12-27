@@ -235,7 +235,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: .
         run: |
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" apps/desktop/src-tauri/target/release/bundle/dmg/*
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$(ls apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg)"
           ditto "$RUNNER_TEMP/image/VectorForge.app" "$RUNNER_TEMP/VectorForge.app"
           hdiutil detach -force "$RUNNER_TEMP/image"
           codesign --verify --deep --strict "$RUNNER_TEMP/VectorForge.app"

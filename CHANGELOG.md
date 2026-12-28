@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+## [0.2.2]
+
 ### Added
 
 - macOS and Linux: Settings > Updates installs the new version (the app in

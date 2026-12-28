@@ -264,7 +264,21 @@ fn latest(data_dir: &Path, install: Option<&Install>) -> Result<Release, UpdateE
     let url = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
     let value: Value =
         serde_json::from_slice(&curl(&url, None)?).map_err(|error| failure("network", error))?;
+    #[cfg(test)]
+    let value = match value["message"].as_str() {
+        Some(text) if text.contains("rate limit") => prepared_release().unwrap_or(value),
+        _ => value,
+    };
     parse_release(&value, install)
+}
+
+/// Tests on GitHub's shared machines: the release description fetched by the
+/// workflow, for the times when anonymous questions are over the limit.
+#[cfg(test)]
+fn prepared_release() -> Option<Value> {
+    let path = std::env::var_os("UPDATE_TEST_RELEASE")?;
+    println!("GitHub's limit is used up; the prepared release description is used");
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
 pub fn check(data_dir: &Path, current: &str) -> Result<Update, UpdateError> {

@@ -132,11 +132,20 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      # GitHub's machines share addresses, so anonymous questions are sometimes
+      # refused. The test asks like a user first and reads this file only then.
+      # The token stays in this step; no program or test gets it.
+      - name: Description of the newest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '{tag_name, html_url, draft, prerelease, body: "", assets: [.assets[] | {name, size, browser_download_url}]}' > "$RUNNER_TEMP/release.json"
+          echo "UPDATE_TEST_RELEASE=$RUNNER_TEMP/release.json" >> "$GITHUB_ENV"
       # Installs the newest published release over an old copy.
       - name: Real update
         if: runner.os != 'Linux'
-        shell: bash
-        run: ../../../scripts/tools/real_update.sh
+        run: cargo test --lib real_update -- --ignored --nocapture
       - name: Real update (AppImage and deb)
         if: runner.os == 'Linux'
         env:
@@ -144,8 +153,8 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
           command -v pkexec || sudo apt-get install -y policykit-1
-          ../../../scripts/tools/real_update.sh
-          dpkg-query -W -f '${Package} ${Version} ${Status}\n' 'vector*' || true
+          cargo test --lib real_update -- --ignored --nocapture
+          dpkg-query -W -f '${Package} ${Version} ${Status}\n' 'vector*' | grep 'ok installed'
 
   tauri:
     name: Desktop installers (${{ matrix.artifact }})

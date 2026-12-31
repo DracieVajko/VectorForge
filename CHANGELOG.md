@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+## [0.2.3]
+
+### Fixed
+
+- Messages, file paths and errors can be selected and copied again; buttons,
+  menus, tabs, toolbars and the canvas stay non-selectable.
+- Windows: uninstalling also removes the Start Menu and Startup shortcuts and
+  the registry key the app creates itself. Projects and settings are kept.
+
 ## [0.2.2]
 
 ### Added

@@ -41,10 +41,10 @@ empty, the first version has not been published yet.
 
 | Computer | File |
 |---|---|
-| Windows 10 or 11 | `VectorForge_0.2.2_x64-setup.exe` |
-| Mac with an M1 or newer chip | `VectorForge_0.2.2_aarch64.dmg` |
-| Mac with an Intel chip | `VectorForge_0.2.2_x64.dmg` |
-| Linux | `VectorForge_0.2.2_amd64.AppImage`, or the `.deb` / `.rpm` package |
+| Windows 10 or 11 | `VectorForge_0.2.3_x64-setup.exe` |
+| Mac with an M1 or newer chip | `VectorForge_0.2.3_aarch64.dmg` |
+| Mac with an Intel chip | `VectorForge_0.2.3_x64.dmg` |
+| Linux | `VectorForge_0.2.3_amd64.AppImage`, or the `.deb` / `.rpm` package |
 
 The app is not signed with a paid certificate, so the system warns you the
 first time:

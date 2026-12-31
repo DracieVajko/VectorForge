@@ -45,7 +45,8 @@
     "longDescription": "Opens a PNG, JPEG or WEBP picture, redraws it as editable vector layers and saves it as SVG, PDF or EPS. Everything runs on your computer.",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "macOS": {

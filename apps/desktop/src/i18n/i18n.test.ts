@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SETTING_IDS, SECTIONS, definition } from "../settings/schema";
 import { TOOLS } from "../canvas/tools";
 import { en } from "./en";
-import { resolveLanguage, translate, translateCount, type MessageKey } from "./index";
+import { DICTIONARIES, LANGUAGES, resolveLanguage, translate, translateCount, type MessageKey } from "./index";
 import { sk } from "./sk";
 
 const files = import.meta.glob("../**/*.{ts,tsx}", {
@@ -11,17 +11,32 @@ const files = import.meta.glob("../**/*.{ts,tsx}", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-const sources = Object.entries(files).filter(([path]) => !/\.test\.|\.\/(en|sk)\.ts|\/test\//.test(path));
+const sources = Object.entries(files).filter(([path]) => !/\.test\.|\.\/(en|sk|cs|de|pl|hu|uk|es|fr|it)\.ts|\/test\//.test(path));
 const code = sources.map(([, text]) => text).join("\n");
 const keys = Object.keys(en) as MessageKey[];
 const names = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("texts", () => {
-  it("has the same keys and placeholders in both languages", () => {
-    expect(Object.keys(sk)).toEqual(keys);
+  it("has the ten languages of the UI standard", () => {
+    expect([...LANGUAGES].sort()).toEqual(["cs", "de", "en", "es", "fr", "hu", "it", "pl", "sk", "uk"]);
+  });
+
+  it.each(LANGUAGES)("has every key, filled, with the same placeholders in %s", (language) => {
+    const dictionary = DICTIONARIES[language];
+    expect(Object.keys(dictionary)).toEqual(keys);
     for (const key of keys) {
-      expect(sk[key].trim(), key).not.toBe("");
-      expect(names(sk[key]), key).toEqual(names(en[key]));
+      expect(typeof dictionary[key], `${language} ${key}`).toBe("string");
+      expect(dictionary[key].trim(), `${language} ${key}`).not.toBe("");
+      expect(names(dictionary[key]), `${language} ${key}`).toEqual(names(en[key]));
+    }
+  });
+
+  it("names every language in its own language", () => {
+    for (const language of LANGUAGES) {
+      const own = DICTIONARIES[language][`option.general.language.${language}` as MessageKey];
+      for (const other of LANGUAGES) {
+        expect(DICTIONARIES[other][`option.general.language.${language}` as MessageKey]).toBe(own);
+      }
     }
   });
 
@@ -74,8 +89,10 @@ describe("texts", () => {
 
   it("follows the system and fills placeholders", () => {
     expect(resolveLanguage("system", ["sk-SK"])).toBe("sk");
-    expect(resolveLanguage("system", ["cs"])).toBe("sk");
-    expect(resolveLanguage("system", ["de-DE"])).toBe("en");
+    expect(resolveLanguage("system", ["cs"])).toBe("cs");
+    expect(resolveLanguage("system", ["de-DE"])).toBe("de");
+    expect(resolveLanguage("system", ["ja-JP", "pl"])).toBe("pl");
+    expect(resolveLanguage("system", ["ja-JP"])).toBe("en");
     expect(resolveLanguage("sk", ["en"])).toBe("sk");
     expect(translate("en", "export.done", { path: "a.svg" })).toBe("Saved: a.svg");
   });

@@ -1,26 +1,41 @@
 /**
- * Texts of the app in Slovak and English.
+ * Texts of the app in ten languages (docs/UI-STANDARD.md).
  *
- * `en.ts` defines the keys; `sk.ts` must have exactly the same ones, which the
- * compiler checks. Counted texts end in `_one`, `_few` and `_other`.
+ * `en.ts` defines the keys; every other dictionary must have exactly the same
+ * ones, which the compiler checks. Counted texts end in `_one`, `_few` and `_other`.
  */
 import { useSetting, setting } from "../stores/settings";
 import { en } from "./en";
 import { sk } from "./sk";
+import { cs } from "./cs";
+import { de } from "./de";
+import { pl } from "./pl";
+import { hu } from "./hu";
+import { uk } from "./uk";
+import { es } from "./es";
+import { fr } from "./fr";
+import { it } from "./it";
 
 export type MessageKey = keyof typeof en;
-export type Language = "en" | "sk";
+export const LANGUAGES = ["en", "sk", "cs", "de", "pl", "hu", "uk", "es", "fr", "it"] as const;
+export type Language = (typeof LANGUAGES)[number];
 export type Params = Record<string, string | number>;
 
 type CountedKey<K> = K extends `${infer Base}_other` ? Base : never;
 export type PluralKey = CountedKey<MessageKey>;
 
-export const DICTIONARIES: Record<Language, Record<MessageKey, string>> = { en, sk };
+export const DICTIONARIES: Record<Language, Record<MessageKey, string>> = {
+  en, sk, cs, de, pl, hu, uk, es, fr, it,
+};
 
 export function resolveLanguage(choice: string, system = navigator.languages): Language {
-  if (choice === "en" || choice === "sk") return choice;
-  // Czech readers understand Slovak better than English.
-  return /^(sk|cs)\b/i.test(system[0] ?? "") ? "sk" : "en";
+  const known = (code: string) => (LANGUAGES as readonly string[]).includes(code);
+  if (known(choice)) return choice as Language;
+  for (const tag of system) {
+    const code = tag.toLowerCase().split(/[-_]/)[0];
+    if (known(code)) return code as Language;
+  }
+  return "en";
 }
 
 export function currentLanguage(): Language {

@@ -41,7 +41,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         format === "png"
           ? await artworkToPng(artwork)
           : format === "html"
-            ? await createManual({ svg, brand_name: brand.trim() || name, tagline, language })
+            ? await createManual({ svg, brand_name: brand.trim() || name, tagline, language: language === "sk" ? "sk" : "en" })
             : await exportArtwork({ svg, format, profile, width, height });
       const path = await saveFile({
         blob,

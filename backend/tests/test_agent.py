@@ -306,7 +306,8 @@ def test_integrate_codex_and_opencode(fake_home: Path) -> None:
     opencode.write_text(json.dumps({"mcp": {"other": {"type": "local"}}}))
     results = integration.integrate("all", write=True)
     names = {r["target"] for r in results["targets"]}
-    assert {"codex", "opencode"} <= names and "cursor" not in names
+    assert {"codex", "opencode"} <= names
+    assert "cursor" not in names and "claude-code" not in names  # not installed
     parsed = tomllib.loads(codex.read_text())
     assert parsed["model"] == "x" and set(parsed["mcp_servers"]) == {"other", "vectorforge"}
     assert json.loads(opencode.read_text())["mcp"]["vectorforge"]["type"] == "local"

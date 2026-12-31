@@ -11,7 +11,7 @@ from typing import Any
 from app import __version__
 from app.agent import integrate as integration
 from app.agent import providers as provider_store
-from app.agent.client import Backend, BackendError
+from app.agent.client import Backend, BackendError, find_running
 from app.agent.discovery import read_discovery
 from app.agent.settings_defaults import write_default_settings
 from app.engines.vectorize import find_cli_executable
@@ -56,8 +56,8 @@ def doctor(data_dir: Path, backend: Backend | None, backend_error: str = "") -> 
             "fix": "winget install UB-Mannheim.TesseractOCR (or set VECTORFORGE_TESSERACT)",
         })
 
-    running = read_discovery(data_dir)
-    report["app_running"] = running is not None
+    # agent.json can outlive a killed engine; only a live /health counts.
+    report["app_running"] = read_discovery(data_dir) is not None and find_running(data_dir) is not None
     if backend is None:
         report["engine"] = {"ok": False, "error": backend_error}
         problems.append({"id": "engine_unreachable", "message": backend_error or "engine down",

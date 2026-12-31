@@ -53,10 +53,11 @@ class Target:
     config: Path
     kind: str  # "mcpServers" | "opencode" | "codex"
     skill_dir: Path | None = None
+    detect: Path | None = None  # folder whose presence means "installed"
 
     @property
     def installed(self) -> bool:
-        return self.config.parent.is_dir()
+        return (self.detect or self.config.parent).is_dir()
 
 
 def targets() -> dict[str, Target]:
@@ -71,7 +72,7 @@ def targets() -> dict[str, Target]:
     return {
         "claude-desktop": Target("claude-desktop", desktop, "mcpServers"),
         "claude-code": Target("claude-code", home / ".claude.json", "mcpServers",
-                              home / ".claude" / "skills" / SERVER),
+                              home / ".claude" / "skills" / SERVER, home / ".claude"),
         "codex": Target("codex", home / ".codex" / "config.toml", "codex"),
         "opencode": Target("opencode", xdg / "opencode" / "opencode.json", "opencode",
                            xdg / "opencode" / "skills" / SERVER),

@@ -518,7 +518,7 @@ def _read_strip(strip: Image.Image, ocr_engine) -> tuple[str, float]:
 
     directory = Path(temp_dir())
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"curved-{uuid.uuid4().hex}.png"
+    path = directory / f"vectorforge-curved-{uuid.uuid4().hex}.png"
     try:
         strip.save(path)
         regions = ocr_engine.recognize(path)

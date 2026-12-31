@@ -14,6 +14,8 @@ vi.mock("./services/api", () => ({
   fetchProjects: vi.fn(),
   loadSettings: vi.fn(),
   saveSettings: vi.fn(),
+  fetchTempSize: vi.fn(() => Promise.resolve({ files: 0, bytes: 0, busy: false })),
+  cleanTemp: vi.fn(),
 }));
 
 beforeEach(() => {

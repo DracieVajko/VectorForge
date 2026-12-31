@@ -379,6 +379,12 @@ class JobManager:
             )
             return [self._summary(record) for record in records]
 
+    def busy(self) -> bool:
+        """True while any job is queued, running or being cancelled."""
+        active = (JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.CANCELLING)
+        with self._lock:
+            return any(record.status in active for record in self._records.values())
+
     def summary(self, record: JobRecord) -> dict[str, Any]:
         return self._summary(record)
 

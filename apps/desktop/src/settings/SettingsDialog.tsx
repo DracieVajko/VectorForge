@@ -12,6 +12,7 @@ import { getUpdate } from "../updates";
 import { SECTIONS, SETTING_IDS, definition, type SettingsSection } from "./schema";
 import SettingRow from "./SettingRow";
 import SystemIntegrationSettings from "./SystemIntegrationSettings";
+import TempFilesSettings from "./TempFilesSettings";
 
 export default function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { t } = useT();
@@ -76,7 +77,14 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
 
 function SectionExtra({ section }: { section: SettingsSection }) {
   const { t } = useT();
-  if (section === "general") return <SystemIntegrationSettings />;
+  if (section === "general") {
+    return (
+      <>
+        <SystemIntegrationSettings />
+        <TempFilesSettings />
+      </>
+    );
+  }
   if (section === "updates") return <Updates />;
   if (section === "privacy" && isDesktopShell()) {
     return (

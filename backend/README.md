@@ -77,7 +77,7 @@ system font set. XML parsing in SVG/manual/region/colour-trace paths uses
 `defusedxml` with DTD, entities and external references forbidden. Request
 bodies are capped at 32 MB. Details are in
 [`docs/14_SECURITY_PRIVACY_AND_LICENSING.md`](../docs/14_SECURITY_PRIVACY_AND_LICENSING.md)
-and [`SECURITY_AUDIT_REPORT.md`](../SECURITY_AUDIT_REPORT.md).
+and [`SECURITY_AUDIT_REPORT.md`](../docs/SECURITY_AUDIT_REPORT.md).
 
 ## Project layout
 

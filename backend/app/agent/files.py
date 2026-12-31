@@ -15,7 +15,11 @@ def restrict_to_user(path: Path) -> None:
     except OSError:
         pass
     if os.name == "nt":
-        user = os.environ.get("USERNAME") or getpass.getuser()
+        # A bare user name can resolve to a same-named computer account;
+        # DOMAIN\\user names exactly this user.
+        name = os.environ.get("USERNAME") or getpass.getuser()
+        domain = os.environ.get("USERDOMAIN")
+        user = f"{domain}\\{name}" if domain else name
         try:
             subprocess.run(
                 ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],

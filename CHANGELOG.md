@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Agent interface (`AGENTS.md`, `docs/agent-quickstart.md`): `vectorforge-sidecar agent
+  doctor | setup | providers | integrate | mcp`. An MCP server (official `mcp` SDK)
+  exposes vectorize, OCR, convert/export, projects, jobs, models and settings to
+  Claude, Codex, OpenCode, Cursor and Windsurf. Deleting and downloads over 1 GB
+  need `confirm=true`; every change is logged to `agent-audit.log`. The engine
+  writes a user-only `agent.json` discovery file so agents can find it.
+
 ## [0.2.3]
 
 ### Fixed

@@ -16,6 +16,9 @@ import importlib.util
 from PyInstaller.utils.hooks import collect_submodules
 
 hiddenimports = collect_submodules("uvicorn")
+# The agent interface (``vectorforge-sidecar agent ...``) is imported lazily,
+# and the MCP SDK loads parts of itself by name.
+hiddenimports += collect_submodules("app.agent") + collect_submodules("mcp")
 
 # uvicorn imports its event loop and HTTP implementations by name at runtime;
 # include the accelerated ones only when they are installed.
@@ -27,7 +30,8 @@ a = Analysis(
     ["sidecar_entry.py"],
     pathex=[],
     binaries=[],
-    datas=[],
+    # The agent skill that ``agent integrate`` installs for Claude Code / OpenCode.
+    datas=[("../skills/vectorforge/SKILL.md", "skills/vectorforge")],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

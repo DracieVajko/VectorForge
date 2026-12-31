@@ -133,7 +133,7 @@ def reconstruct_bytes(
     if not data:
         raise ReconstructionError("empty image payload")
 
-    with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="vectorforge-", dir=str(app_temp_dir())) as tmpdir:
         path = Path(tmpdir) / "input.bin"
         path.write_bytes(data)
         try:
@@ -329,7 +329,7 @@ def reconstruct_color_bytes(
         native["corner_threshold"] = tuned["corner_threshold"]
     config = replace(config, native_options=native)
 
-    with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="vectorforge-", dir=str(app_temp_dir())) as tmpdir:
         path = Path(tmpdir) / "input.bin"
         path.write_bytes(data)
         try:

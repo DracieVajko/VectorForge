@@ -305,3 +305,20 @@ export function deleteDataset(datasetId: string): Promise<void> {
 
 export type { ReconstructResponse as Reconstruction };
 export type ColorLayer = NonNullable<ReconstructResponse["layers"]>[number];
+
+export interface TempSize {
+  files: number;
+  bytes: number;
+  skipped?: number;
+  busy?: boolean;
+}
+
+/** Size of the app's own temporary files; `busy` while a task runs. */
+export function fetchTempSize(): Promise<TempSize> {
+  return request("/api/v1/temp");
+}
+
+/** Remove the app's own temporary files; returns what was freed. */
+export function cleanTemp(): Promise<TempSize> {
+  return post("/api/v1/temp/clean");
+}

@@ -35,6 +35,7 @@ from app.api.reconstruct_routes import register_reconstruct_routes
 from app.api.scene_routes import register_scene_routes
 from app.api.settings_routes import register_settings_routes
 from app.api.system_routes import register_system_routes
+from app.api.temp_routes import register_temp_routes
 from app.config import SidecarConfig
 from app.core.registry import EngineRegistry
 from app.datasets.store import DatasetStore
@@ -47,6 +48,7 @@ from app.net import set_offline_policy
 from app.projects.store import ProjectStore
 from app.providers.routing import RoutingError, RoutingTable
 from app.settings import SETTINGS_FILE, SettingsStore
+from app.tempclean import purge_stale
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,12 @@ def create_app(
     set_offline_policy(lambda: settings.engine.offline)
     configure_logging(data_dir / "logs")
     prune_logs(data_dir / "logs", settings.engine.log_retention_days)
+    temp_folders = {
+        "data_dir": data_dir,
+        "temp_dir": Path(config.resolved_temp_dir),
+        "models_dir": Path(config.resolved_models_dir),
+    }
+    purge_stale(**temp_folders)
 
     config_warnings: list[str] = []
     catalog = _load_catalog(config, config_warnings)
@@ -200,5 +208,6 @@ def create_app(
     register_image_jobs(app, job_manager, lambda: settings.engine)
     register_job_routes(app, job_manager)
     register_dataset_routes(app, dataset_store)
+    register_temp_routes(app, temp_folders, lambda: job_manager.busy())
     app.router.on_shutdown.append(job_manager.shutdown)
     return app

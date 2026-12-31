@@ -67,7 +67,7 @@ def register_ocr_routes(app: FastAPI, settings: Callable[[], EngineSettings]) ->
         engine = TesseractOcr()
         require_ocr(current, engine)
 
-        with tempfile.TemporaryDirectory(dir=str(app_temp_dir())) as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="vectorforge-", dir=str(app_temp_dir())) as tmpdir:
             path = Path(tmpdir) / "input.bin"
             path.write_bytes(data)
             try:

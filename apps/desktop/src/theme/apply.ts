@@ -5,7 +5,7 @@ import { useSettings } from "../stores/settings";
 import type { SettingsValues } from "../settings/schema";
 import { ACCENTS, PALETTES, type AccentName, type ThemeName } from "./palette";
 
-const TEXT_SIZE: Record<string, string> = { normal: "15px", large: "17px", larger: "19px" };
+const TEXT_SIZE: Record<string, string> = { normal: "16px", large: "18px", larger: "20px" };
 
 const darkSystem = () => window.matchMedia?.("(prefers-color-scheme: dark)");
 const calmSystem = () => window.matchMedia?.("(prefers-reduced-motion: reduce)");

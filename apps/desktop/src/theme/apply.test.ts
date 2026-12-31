@@ -13,7 +13,7 @@ it("puts every look setting on the page at once", () => {
   set("general.accent", "blue");
   expect(root.style.getPropertyValue("--accent")).not.toBe(green);
   set("general.text_size", "larger");
-  expect(root.style.fontSize).toBe("19px");
+  expect(root.style.fontSize).toBe("20px");
   set("general.reduce_motion", true);
   expect(root.dataset.motion).toBe("reduce");
   set("general.language", "sk");

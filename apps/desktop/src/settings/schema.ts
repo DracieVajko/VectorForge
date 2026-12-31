@@ -44,7 +44,7 @@ export const SETTINGS = define({
   "general.language": {
     section: "general",
     type: "choice",
-    options: ["system", "en", "sk"],
+    options: ["system", "en", "sk", "cs", "de", "pl", "hu", "uk", "es", "fr", "it"],
     default: "system" as string,
   },
   "general.theme": {

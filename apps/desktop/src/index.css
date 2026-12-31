@@ -20,8 +20,6 @@ body {
   color: var(--text);
   font-size: 1rem;
   overflow: hidden;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 h1, h2, h3, h4, p, ul, ol, dl, dd, fieldset {
@@ -36,6 +34,11 @@ ul, ol { list-style: none; }
 fieldset { border: 0; min-width: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 input, textarea, code { -webkit-user-select: text; user-select: text; }
+/* Text stays copyable (errors, paths, messages); only controls and the canvas are not. */
+button, [role="menuitem"], [role="tab"], [role="toolbar"], #canvas, svg {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .icon { flex: none; display: block; }
 
 :focus-visible {

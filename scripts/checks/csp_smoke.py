@@ -37,6 +37,14 @@ def parse_csp(policy: str) -> dict[str, list[str]]:
     return directives
 
 
+
+def atomic_write_text(target: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_text(text, encoding=encoding)
+    temp.replace(target)
+
 def main() -> int:
     failures: list[str] = []
     notes: list[str] = []
@@ -109,7 +117,7 @@ def main() -> int:
         "notes": notes,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    atomic_write_text(OUT, json.dumps(payload, indent=2))
 
     if failures:
         print("CSP smoke: FAIL")

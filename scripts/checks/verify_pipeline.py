@@ -35,6 +35,14 @@ def build_document(svg_elements: list[str], width: int, height: int) -> str:
     return SVG_HEADER.format(w=width, h=height) + body + "\n</svg>\n"
 
 
+
+def atomic_write_text(target: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_text(text, encoding=encoding)
+    temp.replace(target)
+
 def main() -> int:
     files = sorted(p for p in SAMPLES.iterdir() if p.suffix.lower() in SUFFIXES)
     if not files:
@@ -57,7 +65,7 @@ def main() -> int:
             document = build_document([r.svg for r in batch.results], width, height)
 
             target = OUTPUT / f"{path.stem}.svg"
-            target.write_text(document, encoding="utf-8")
+            atomic_write_text(target, document)
 
             # Validate: XML must parse, root must be svg, sanitizer accepts it.
             etched = ET.fromstring(document)

@@ -62,6 +62,14 @@ def resolve() -> dict[str, str]:
     return pins
 
 
+
+def atomic_write_text(target: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_text(text, encoding=encoding)
+    temp.replace(target)
+
 def main() -> int:
     pins = resolve()
     lines = [
@@ -73,7 +81,7 @@ def main() -> int:
     ]
     for name in sorted(pins):
         lines.append(f"{name}=={pins[name]}")
-    LOCK.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    atomic_write_text(LOCK, "\n".join(lines) + "\n")
     print(f"wrote {LOCK} ({len(pins)} pins)")
     return 0
 

@@ -107,6 +107,14 @@ def build_row(path: Path) -> tuple[str, dict[str, int]] | None:
     return row, summary
 
 
+
+def atomic_write_text(target: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_text(text, encoding=encoding)
+    temp.replace(target)
+
 def main() -> int:
     files = sorted(p for p in SAMPLES.iterdir() if p.suffix.lower() in SUFFIXES)
     if not files:
@@ -134,7 +142,7 @@ def main() -> int:
         + f'<p class="lead">Totals: {totals.get("total", 0)} shapes — {summary_line}</p>'
         + "\n</body>\n</html>\n"
     )
-    (OUT / "index.html").write_text(page, encoding="utf-8")
+    atomic_write_text(OUT / "index.html", page)
     print(f"\nwrote {OUT / 'index.html'}")
     print(f"totals: {summary_line}")
     return 0

@@ -223,6 +223,14 @@ def run_browser(browser: Path, timeout: float) -> dict:
     return payload
 
 
+
+def atomic_write_text(target: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write via a same-directory temp file so a crash never leaves a torn file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    temp.write_text(text, encoding=encoding)
+    temp.replace(target)
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", help="path to the built VectorForge executable")
@@ -245,7 +253,7 @@ def main() -> int:
         else:
             payload = run_browser(browser, args.timeout)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    atomic_write_text(OUT, json.dumps(payload, indent=2))
     status = payload.get("status")
     if status == "passed":
         print(f"window smoke: PASS ({payload.get('mode')})")

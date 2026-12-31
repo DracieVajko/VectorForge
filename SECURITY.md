@@ -2,7 +2,7 @@
 
 See [`docs/14_SECURITY_PRIVACY_AND_LICENSING.md`](docs/14_SECURITY_PRIVACY_AND_LICENSING.md) for the threat model.
 
-The last audit is in [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md).
+The last audit is in [`SECURITY_AUDIT_REPORT.md`](docs/SECURITY_AUDIT_REPORT.md).
 
 ## What the app guarantees
 

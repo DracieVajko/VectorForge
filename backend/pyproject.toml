@@ -12,6 +12,8 @@ dependencies = [
   "pillow>=13",
   "defusedxml>=0.7",
   "certifi>=2024.7.4",
+  # Official MCP Python SDK: the agent MCP server (app/agent, AGENTS.md).
+  "mcp>=2.4,<3",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +27,9 @@ dev = [
 packaging = [
   "pyinstaller>=6.16",
 ]
+
+[project.scripts]
+vectorforge-agent = "app.agent.cli:main"
 
 [build-system]
 requires = ["hatchling"]

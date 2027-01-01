@@ -66,6 +66,13 @@ something does not work.
 
 Your work is saved in the app and is on the start screen next time.
 
+## Use it from an AI agent
+
+Tell Claude, Codex, OpenCode or Cursor *"set up VectorForge"*: it runs
+`vectorforge-sidecar agent doctor`, `setup` and `integrate`, then can vectorize
+and export files for you. See [docs/agent-quickstart.md](docs/agent-quickstart.md)
+and [AGENTS.md](AGENTS.md).
+
 ## Update
 
 *Menu → Settings → Updates* has a button that checks for a new version. A daily

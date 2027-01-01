@@ -114,17 +114,17 @@ You need Python 3.12+, Node.js 22.19+, Rust stable and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-python scripts/setup_dev.py
+python scripts/setup_dev.py                     # creates backend/.venv, used below
 cd apps/desktop && npm run tauri dev
 ```
 
 Tests:
 
 ```bash
-cd backend && python -m pytest -q
+cd backend && .venv/Scripts/python -m pytest -q  # Linux/macOS: .venv/bin/python
 cd native && cargo test
 cd apps/desktop && npm test
-python scripts/debug_all.py                     # everything, about 6 minutes
+backend/.venv/Scripts/python scripts/debug_all.py  # everything, about 6 minutes
 ./scripts/testing-suite-on-demand.sh all        # real browser, accessibility, HTTP security
 ```
 

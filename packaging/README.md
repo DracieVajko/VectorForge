@@ -46,8 +46,11 @@ stops when the tag, the version in the code and the installer names differ
   weights**. The default catalogue is empty; a model from a custom catalogue
   is downloaded only on request and its checksum is verified.
 - Nothing is downloaded during installation; first launch needs no network.
-- Project/model/user data lives outside the installation directory and
-  survives updates and uninstall.
+- Project/model/user data lives in the platform data directory and survives
+  updates and uninstall. On Windows that is `%LOCALAPPDATA%\VectorForge`, the
+  same folder the per-user installer puts the program in, so it is **not**
+  outside the installation directory there; the uninstaller removes only the
+  program files. See [`docs/INSTALL.md`](../docs/INSTALL.md#where-your-work-is-kept).
 - Unsigned builds may trigger SmartScreen (Windows) or Gatekeeper (macOS);
   see [`docs/INSTALL.md`](../docs/INSTALL.md) for user-facing notes.
 - Installers are per-user on Windows (no admin prompt), the desktop shell
@@ -58,7 +61,9 @@ stops when the tag, the version in the code and the installer names differ
 
 ## Local build
 
-On Windows, macOS or Linux (after `python scripts/setup_dev.py --with-packaging`):
+On Windows, macOS or Linux, from the repository root, after
+`python scripts/setup_dev.py --with-packaging` (same prerequisites as the root
+README: Python 3.12+, Node.js 22.19+, Rust stable, Tauri prerequisites):
 
 ```bash
 python scripts/package_local.py

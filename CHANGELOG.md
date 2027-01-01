@@ -13,6 +13,20 @@ All notable changes to this project are documented here. Format based on Keep a 
   need `confirm=true`; every change is logged to `agent-audit.log`. The engine
   writes a user-only `agent.json` discovery file so agents can find it.
 
+## [0.3.0]
+
+### Added
+
+- Settings > General > Remove temporary files shows how much space leftover
+  files take and removes them after you confirm. Models, projects, settings and
+  results are never touched. Old leftovers are also removed when the app starts.
+- The app is available in ten languages.
+
+### Changed
+
+- One consistent font and set of text sizes across the whole app.
+- Maintenance and security review: dependencies updated and smaller fixes.
+
 ## [0.2.3]
 
 ### Fixed
